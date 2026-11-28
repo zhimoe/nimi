@@ -1,3 +1,4 @@
+## @platforms: all
 import std/unittest
 import nimi/platform/windows/menuplan
 

@@ -1,3 +1,4 @@
+## @platforms: windows
 ## End-to-end Windows slice: real Win32 paint, the new environment app and
 ## HKCU. It only touches a unique disposable variable, never PATH or HKLM.
 import std/[options, os, tempfiles, times]

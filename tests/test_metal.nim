@@ -1,3 +1,4 @@
+## @platforms: darwin
 import std/[os, unittest]
 
 import nimi/ui

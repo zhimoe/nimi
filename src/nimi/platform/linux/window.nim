@@ -3,7 +3,7 @@
 when not defined(linux):
   {.error: "The Linux window backend requires Linux".}
 
-import std/[math, monotimes, strutils, tables, unicode, uri]
+import std/[monotimes, strutils, tables, unicode, uri]
 
 import ../contract
 import ../unsupported
@@ -13,7 +13,6 @@ import ./[ffi, menu, state]
 const
   GdkEventPropagate = 0
   GdkEventStop = 1
-  GdkButtonPress = 4
   Gdk2ButtonPress = 5
   Gdk3ButtonPress = 6
 
@@ -39,7 +38,6 @@ const
   GdkScrollDown = 1
   GdkScrollLeft = 2
   GdkScrollRight = 3
-  GdkScrollSmooth = 4
 
   WebKitUserContentInjectAllFrames = 0
   WebKitUserScriptInjectionAtDocumentStart = 0

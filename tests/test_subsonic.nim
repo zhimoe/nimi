@@ -1,3 +1,5 @@
+## @platforms: darwin,linux
+## @fixture: python3 subsonic_fixture.py
 import std/[unittest, uri, strutils, md5, os, json, tempfiles]
 when defined(macosx) or defined(linux):
   import nimi/audio

@@ -1,3 +1,4 @@
+## @platforms: all
 import std/[strutils, unittest]
 import nimi/platform/contract
 import nimi/platform/windows/[input, clipboardhtml]

@@ -47,7 +47,8 @@ thread = threading.Thread(target=server.serve_forever, daemon=True)
 thread.start()
 try:
     env = dict(os.environ, NIMI_TEST_SUBSONIC=f'http://127.0.0.1:{server.server_port}')
-    result = subprocess.run(['/tmp/nimi_test_subsonic'], env=env)
+    bin_path = os.environ.get('NIMI_TEST_BIN', '/tmp/nimi_test_subsonic')
+    result = subprocess.run([bin_path], env=env)
 finally:
     server.shutdown()
     server.server_close()

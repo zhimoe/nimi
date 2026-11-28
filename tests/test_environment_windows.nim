@@ -1,3 +1,4 @@
+## @platforms: windows
 ## Windows integration: only a unique temporary HKCU value is touched.
 import std/[os, times, strutils, unittest]
 import ../examples/environment/win_envstore

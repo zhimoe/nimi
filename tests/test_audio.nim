@@ -1,3 +1,4 @@
+## @platforms: darwin,linux
 import std/[unittest, os, tempfiles, monotimes, times]
 import nimi/audio
 when defined(macosx):

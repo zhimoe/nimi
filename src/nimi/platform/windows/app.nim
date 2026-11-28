@@ -71,7 +71,6 @@ proc hostDisplays(items: ptr NimiDisplay, capacity: cint): cint {.cdecl, importc
 proc hostCursor(x, y: ptr cfloat): cint {.cdecl, importc: "nimi_host_cursor", header: hostHeader.}
 proc hostAppsDark(): cint {.cdecl, importc: "nimi_host_apps_dark", header: hostHeader.}
 proc hostSetTitleBarDark(w: pointer, dark: cint): cint {.cdecl, importc: "nimi_host_set_titlebar_dark", header: hostHeader.}
-proc hostTitleBarDark(w: pointer): cint {.cdecl, importc: "nimi_host_titlebar_dark", header: hostHeader.}
 proc hostTextScale(): cdouble {.cdecl, importc: "nimi_host_text_scale", header: hostHeader.}
 proc hostHighContrast(): cint {.cdecl, importc: "nimi_host_high_contrast", header: hostHeader.}
 proc hostIsElevated(): cint {.cdecl, importc: "nimi_host_is_elevated", header: hostHeader.}

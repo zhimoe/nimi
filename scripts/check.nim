@@ -1,0 +1,101 @@
+## Fast cross-platform static type & unused-import check across macOS, Linux, and Windows.
+##
+## Usage:
+##   nim r --hints:off scripts/check.nim              # check all 3 OS targets (~2s)
+##   nim r --hints:off scripts/check.nim <file.nim>   # check specific module(s)
+
+import std/[os, osproc, strutils]
+
+const WarningFlags =
+  " --hints:off" &
+  " --warningAsError:UnusedImport:on"
+
+const TargetUmbrellas = [
+  (label: "darwin", flags: "--os:macosx --cpu:arm64", imports: """
+{.push warning[UnusedImport]: off.}
+import nimi
+import nimi/[ui, cli, audio, effects, log, paths, shell]
+import nimi/core/tasks
+import nimi/media/[queue, lyrics]
+import nimi/render/[cg, metal]
+import nimi/platform/[contract, unsupported, loginargs]
+import nimi/platform/darwin/app
+{.pop.}
+"""),
+  (label: "linux", flags: "--os:linux --cpu:amd64", imports: """
+{.push warning[UnusedImport]: off.}
+import nimi
+import nimi/[ui, cli, audio, effects, log, paths, shell]
+import nimi/core/tasks
+import nimi/media/[queue, lyrics]
+import nimi/render/cairo
+import nimi/platform/[contract, unsupported, loginargs]
+import nimi/platform/linux/app
+{.pop.}
+"""),
+  (label: "windows", flags: "--os:windows --cpu:amd64", imports: """
+{.push warning[UnusedImport]: off.}
+import nimi
+import nimi/[ui, cli, effects, log, paths, shell]
+import nimi/core/tasks
+import nimi/media/[queue, lyrics]
+import nimi/render/gdi
+import nimi/platform/[contract, unsupported, loginargs]
+import nimi/platform/windows/app
+{.pop.}
+"""),
+]
+
+proc runCheck(nimExe, flags, filePath: string): bool =
+  let cmd = quoteShell(nimExe) & " check --path:src" & WarningFlags & " " &
+            flags & " " & quoteShell(filePath)
+  let (output, code) = execCmdEx(cmd)
+  if code != 0:
+    stderr.write(output)
+    return false
+  true
+
+proc main() =
+  let repoRoot = parentDir(parentDir(currentSourcePath()))
+  setCurrentDir(repoRoot)
+  let nimExe = getEnv("NIM", "nim")
+  var files: seq[string]
+  for arg in commandLineParams():
+    if arg != "--":
+      files.add arg
+
+  if files.len > 0:
+    var ok = true
+    for f in files:
+      echo "=== nim check " & f & " ==="
+      var osFlag = ""
+      let norm = f.replace('\\', '/')
+      if "/platform/linux/" in norm or norm.endsWith("/cairo.nim"):
+        osFlag = "--os:linux --cpu:amd64"
+      elif "/platform/windows/" in norm or norm.endsWith("/gdi.nim"):
+        osFlag = "--os:windows --cpu:amd64"
+      elif "/platform/darwin/" in norm or norm.endsWith("/cg.nim") or norm.endsWith("/metal.nim"):
+        osFlag = "--os:macosx --cpu:arm64"
+      if not runCheck(nimExe, osFlag, f):
+        ok = false
+    if not ok:
+      quit(1)
+    return
+
+  let tmpDir = getTempDir() / "nimi_check"
+  createDir(tmpDir)
+  var failed: seq[string]
+  for item in TargetUmbrellas:
+    echo "=== static check [" & item.label & "] ==="
+    let probe = tmpDir / ("check_" & item.label & ".nim")
+    writeFile(probe, item.imports)
+    if not runCheck(nimExe, item.flags, probe):
+      failed.add item.label
+
+  if failed.len > 0:
+    stderr.writeLine("STATIC CHECK FAILED: " & failed.join(", "))
+    quit(1)
+  echo "All 3 platform targets passed static check."
+
+when isMainModule:
+  main()

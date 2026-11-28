@@ -47,6 +47,9 @@ jobs:
             libglib2.0-bin xvfb dbus dbus-x11 fonts-dejavu-core \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
+      - name: Run static checks
+        run: ./scripts/check.sh
+
       - name: Run the Linux test suite
         run: xvfb-run -a dbus-run-session -- ./scripts/test-linux.sh
 

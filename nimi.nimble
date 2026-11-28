@@ -7,5 +7,11 @@ bin           = @[]
 
 requires "nim >= 2.4.0"
 
+task check, "Run cross-platform static checks":
+  exec "nim r --hints:off scripts/check.nim"
+
 task test, "Run the full unit test suite":
-  exec "./scripts/test.sh"
+  when defined(windows):
+    exec "nim r --hints:off scripts/run_tests.nim"
+  else:
+    exec "./scripts/test.sh"

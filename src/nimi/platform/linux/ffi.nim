@@ -65,12 +65,6 @@ proc candidateNames(pattern: string): seq[string] =
     if name.len > 0:
       result.add name
 
-proc openFirst(names: openArray[string]): LibHandle =
-  for name in names:
-    result = loadLib(name)
-    if result != nil:
-      return
-
 proc openGroup(pattern: string): LibGroup =
   for name in candidateNames(pattern):
     let handle = loadLib(name)

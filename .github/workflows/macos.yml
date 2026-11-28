@@ -39,6 +39,9 @@ jobs:
           nim-version: "2.4.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Run static checks
+        run: ./scripts/check.sh
+
       - name: Run test suite
         run: ./scripts/test.sh
 

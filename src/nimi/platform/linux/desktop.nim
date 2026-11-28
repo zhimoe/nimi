@@ -1,7 +1,5 @@
 ## GDK display/theme queries and libnotify integration.
 
-import std/[math]
-
 import ../contract
 import ./[ffi, state]
 
