@@ -4,12 +4,12 @@
 
 ## IPC 与 WebView
 
-优先补流式交付的端到端用例，覆盖背压、终止、页面离开与窗口关闭。
+优先补双向流式 Channel 的背压控制与页面导航边界：
 
-- 流式 IPC/Channel、批处理与 AbortSignal 启停。
+- 带窗口流控 ack 的双向 `Channel[T]` 与消息批处理（单向流式 `sendChunk` / `stream` 与 `AbortSignal` 已落地）。
 - preload、trusted/untrusted、页面下载/权限、`WebViewAvailable`。
-- 复杂类型的自动 TypeScript 映射；当前基础标量之外为 `unknown`。
-- 自定义协议异步/流式响应、Range、CORS、缓存与多 scheme/多 root。
+- 变体对象（discriminated union）的自动 TypeScript 映射（结构体、枚举、数组、`Option`、`Table` 已落地）。
+- 自定义协议异步/流式响应、Range、CORS 与缓存（多挂载点与 SPA fallback 已落地）。
 
 ## 原生 UI
 
@@ -23,11 +23,11 @@
 
 ## 工具链与发布
 
-- 完善 `nimi init --native` 自绘模板、`nimi dev` 前端资源监听与 `doctor` 诊断。
-- 自动更新（manifest/delta/签名）、release workflow、更新窗口。
-- macOS 实际公证、Windows 安装器、Linux PKGBUILD/AppImage。
-- 崩溃日志、干净机器启动、升级/回滚验收。
-- 无窗口 Tester 与真实 GUI E2E 的覆盖边界说明；性能/内存基线。
+- 完善 `nimi init` Web 独立前端工程模板与前端静态资源热刷新（`--native` 自绘模板已落地）。
+- 自动更新（Ed25519 manifest/delta/签名）与更新窗口（GitHub Actions 三端 Release 自动构建工作流已落地）。
+- macOS 实际 Developer ID 公证、Windows 安装器编译签名、Linux PKGBUILD/AppImage。
+- 干净机器首次启动与升级/回滚人工验收。
+- 真实 GUI E2E 自动化与性能/内存基线。
 
 ## 应用与示例
 
@@ -42,6 +42,5 @@
 - 新增或变更 API 时同步 README、官网快速开始和迁移说明。
 - 多页文档与站内搜索;Windows/Linux 与浅色主题截图。
 - Pages workflow 前的链接检查/HTML 校验;继续保持零第三方脚本。
-- 许可证文件与自身许可定稿（当前 `nimi.nimble` 标注 MIT）。
 
 详见 [实施路线图](../05-roadmap.md) 与 [整改基线](../28-remediation-status.md)。

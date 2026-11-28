@@ -1,6 +1,6 @@
 # Nimi 架构设计
 
-> 2026-11-24 复核。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo。执行契约和平台差异见 [开发基线](28-remediation-status.md)。
+> 2026-11-29 复核（v0.6.0）。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo；模块边界、单向依赖与独立验证命令详见各核心包目录下的 `README.md`（[core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md)）及 [开发基线](28-remediation-status.md)。
 
 > 2026-11-06 重评：本文包含目标设计，不能作为当前 API/线程安全/兼容性承诺。实现边界与后续验收以 [整改基线](28-remediation-status.md) 为准；历史工期不作为剩余工期。
 
@@ -153,12 +153,7 @@ nimi/
 └── docs/
 ```
 
-> 现状提示:上图是目标布局。当前切片实际实现的是 `core/` 的
-> app/window/content/ipc/loop/events/menu/dialog/clipboard/fileserver/
-> document/watch/cookie/screen/theme/tray/notification/shortcut,
-> `ui/context.nim` + `ui/tester.nim`(尚未拆成 element/layout/paint),
-> `scene/scene.nim`、`render/cg.nim`、`render/metal.nim`、`effects/shred.nim`。
-> 未列出的模块是路线图目标,不应把本文当成“已实现清单”。
+> 现状提示：上图为早期目标草图。截至 v0.6.0，实际源码已按单向职责拆分为：`core/`（`app`、`window`/`window_{state,base,bridge}`、`content`、`ipc`/`ipc_{registry,macros,tsgen}`、`ipcpool`、`sharedqueue`、`pageevents`、`fileserver`、`vfs`、`menu`、`dialogs`、`clipboard`、`document`、`watch`、`cookie`、`screen`、`theme`、`tray`、`notification`、`shortcuts`、`nowplaying`、`paths`、`log`、`shell`、`tasks`）、`platform/`（共享契约 `contract`/`loop`/`bridge`/`scheme`/`accel`/`unsupported` 与 `darwin/`、`windows/`、`linux/` 三端实现，零 `core/*` 逆向依赖）、`ui/`（`node`、`widgets`、`layout`、`paint`、`editor`、`input`、`context`、`view`、`tester`）、`scene/`、`render/`（`cg`/`cairo`/`gdi`/`metal`）、`text/`（`grapheme`/`measure`/`range`）、`effects/` 与模块化 `cli/`。
 
 > 命名空间用 Nim 的点路径:`import nimi/core/[app, window, ipc]`。门面 `nimi.nim` re-export 常用符号,应用通常 `import nimi` + `import nimi/ui`。
 

@@ -1,6 +1,6 @@
 # Linux Preview：GTK3、Cairo 与 WebKitGTK
 
-> 当前为 Linux Preview。CI 与容器验证覆盖 Xvfb 和 D-Bus，GNOME/KDE、原生 Wayland 与实际安装另见 [Linux backlog](backlog/linux.md)。
+> 2026-11-29 复核（v0.6.0）。当前为 Linux Preview；动态绑定与窗口层已拆分为 `ffi_{core,gtk,webkit}`、`ime`、`webview`、`window` 模块，自动发现 40 个 Linux 测试文件，CI 与容器验证覆盖 Xvfb 和 D-Bus，GNOME/KDE、原生 Wayland 与实际安装另见 [Linux backlog](backlog/linux.md)。
 
 > 日期：2026-11-22 · 状态：第一切片已实现，待实机桌面复核
 > 关联：[Windows/Linux 规划](06-windows-linux.md)、[平台契约](../src/nimi/platform/contract.nim)、[Linux CI](../.github/workflows/linux.yml)
@@ -24,11 +24,16 @@ Linux 已经可以作为**可用后端**启动 Nimi 应用：
 
 ```text
 src/nimi/platform/linux/
-├── ffi.nim        # dlopen：GLib/GObject/GIO/GDK/GTK/Cairo/Pango/GdkPixbuf/WebKit/JSC/libsoup/libnotify
+├── ffi.nim        # 动态绑定门面（re-export ffi_core / ffi_gtk / ffi_webkit）
+├── ffi_core.nim   # dlopen：GLib / GObject / GIO / Cairo / Pango / GdkPixbuf / libnotify
+├── ffi_gtk.nim    # dlopen：GDK3 / GTK3 / X11 / XTest
+├── ffi_webkit.nim # dlopen：WebKitGTK 4.1/4.0 / JavaScriptCoreGTK / libsoup
 ├── pangohelper.nim# Pango 字体描述、布局、测量、绘制
 ├── state.nim      # 后端/窗口共享状态（避免模块环）
 ├── app.nim        # 生命周期、dispatch/wake、契约装配
-├── window.nim     # GtkWindow、drawing area、输入、动画、WebKitGTK、自定义 scheme
+├── window.nim     # GtkWindow、drawing area、鼠标键盘滚轮与动画帧
+├── ime.nim        # GtkIMMulticontext 组合串、光标位置与周围文本
+├── webview.nim    # WebKitGTK 页面视图、JS 桥接与自定义 URI scheme
 ├── menu.nim       # GtkMenuBar、角色、快捷键、测试钩子
 ├── clipboard.nim  # UTF-8 文本 + text/html selection
 ├── cookie.nim     # WebKitCookieManager + libsoup

@@ -2,7 +2,7 @@
 
 **用 Nim 重实现 [MyGo](https://github.com/egoist/mygo) 的桌面应用框架。**
 
-> 官网：<https://nimi.zhi.moe> · 仓库：<https://github.com/zhimoe/nimi>
+> 官网：<https://nimi.zhi.moe> · 仓库：<https://github.com/zhimoe/nimi> · 当前版本：**v0.6.0（Preview）**
 >
 > **Preview**：macOS、Windows、Linux 三平台均可运行。API 仍可能调整；
 > 查看 [平台能力与验证](docs/28-remediation-status.md)、[实施路线图](docs/05-roadmap.md#当前执行计划) 和 [项目 backlog](docs/backlog/README.md)。
@@ -18,8 +18,8 @@ Nimi 保留 MyGo 的架构与开发体验——系统 WebView + 类型化 IPC + 
   菜单和事件。原生 UI 提供布局、滚动、文本输入和 Tester。
 - **类型化与流式 IPC**：`bindService`、`bindBackground`、流式分块（`sendChunk` / `stream`）、`AbortSignal` 单请求取消、跨线程事件推送（`emitWindow` / `broadcastPage`）、secret/token，以及覆盖结构体/枚举/可选/数组的编译期 TypeScript 类型生成。
 - **桌面 API 与宿主基建**：菜单与原生右键弹出菜单（`popupMenu`）、托盘、通知、全局快捷键、文件对话框、剪贴板、屏幕、主题、Now Playing、登录项、单实例/深链、降噪文件监视、VFS 静态内嵌与多挂载点 `FileServer`、OS Shell 集成（`nimi/shell`）、规范化数据目录与便携模式（`nimi/paths`）、脱敏滚动日志（`nimi/log`）、窗口尺寸位置记忆（`autosaveName`）及平台能力探针（`app.supports`）。
-- **打包与跨平台构建**：macOS `.app`（自动捆绑第三方 `.dylib`） / DMG / 签名与公证钩子，Windows exe / manifest / `zig cc` 交叉编译绿色版与 Inno Setup 脚本，Linux `.desktop` / `.deb`。
-- **验证**：本地 macOS 192 项、Ubuntu 24.04 容器 200 项自动化测试通过。Windows CI 运行原生回归，另有 Windows 11 ARM64 虚拟机的部分 GUI 验证。构建和人工验收记录见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
+- **打包与跨平台构建**：macOS `.app`（自动捆绑第三方 `.dylib`） / DMG / 签名与公证钩子，Windows exe / manifest / `zig cc` 交叉编译绿色版与 Inno Setup 脚本，Linux `.desktop` / `.deb`，并提供 GitHub Actions 三平台 Release 自动构建与资产发布。
+- **验证**：三平台 ~2s 静态类型与未使用导入门禁（`./scripts/check.sh`）通过；本地 macOS 36 个测试文件（202 项断言）与 11 项窗口/WebView/Metal 冒烟通过，Linux 40 个测试文件、Windows 42 个测试文件自动发现执行。构建和人工验收记录见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
 
 ## 为什么
 
@@ -125,25 +125,28 @@ macOS 使用 `./scripts/test.sh`。Linux headless 依赖和 Windows CI 测试入
 
 ```text
 nimi/
+├── .github/workflows/      # macOS / Linux / Windows CI、Pages 部署与三端 Release 构建
 ├── docs/                   # 设计、实现与 backlog
 │   └── backlog/            # Preview 版本范围与平台差异
+├── scripts/                # check.sh（三端静态门禁）、test.sh / run_tests.nim（测试自动发现）
 ├── site/                   # 官网（GitHub Pages）
 ├── src/nimi/
-│   ├── core/               # app/window/ipc/loop/events/bridge/content/menu/dialog
+│   ├── core/               # app / window_* / ipc_* / ipcpool / fileserver / menu / dialog / paths / log / shell
 │   ├── platform/
-│   │   ├── contract.nim    # 平台契约
-│   │   ├── darwin/         # ObjC/AppKit/WKWebView/CoreGraphics/CoreText
-│   │   ├── windows/        # Win32/WebView2/GDI/IME/menu/tray/watch
-│   │   └── linux/          # GTK3/Cairo/Pango/WebKitGTK/menu/clipboard/watch
-│   ├── scene/              # rect/text/clip/image/imageQuad/polygon display list
+│   │   ├── contract.nim    # 唯一跨平台宿主契约（辅以 loop / bridge / scheme / accel / unsupported）
+│   │   ├── darwin/         # ObjC / AppKit / WKWebView / surface / menu / shortcuts / watch / nowplaying
+│   │   ├── windows/        # Win32 / WebView2 / GDI / IME / window / desktop / clipboard / shortcuts / watch
+│   │   └── linux/          # dlopen(ffi_*) / GTK3 / WebKitGTK / ime / webview / menu / mpris / gst / watch
+│   ├── scene/              # rect / text / clip / image / imageQuad / polygon display list
 │   ├── render/             # cg / cairo / gdi / metal
-│   ├── text/               # CoreText / Pango / GDI 测量与换行
-│   ├── effects/            # 可复用效果（碎纸物理等）
-│   ├── ui/                 # Context/控件/Tester
-│   └── cli.nim             # init/generate/dev/build/doctor
-├── tests/                  # IPC/loop/ui/render/desktop/platform 测试
-├── examples/               # 可运行验收示例
-└── spikes/                 # 可行性原型
+│   ├── text/               # CoreText / Pango / GDI 测量、grapheme 与换行
+│   ├── effects/            # 可复用视觉物理效果（shred 等）
+│   ├── ui/                 # node / widgets / layout / paint / editor / input / view / tester
+│   ├── cli/                # config / init / generate / dev / doctor / winres / build_{macos,windows,linux}
+│   └── cli.nim             # nimi CLI 入口（version 统一自 src/nimi/version.nim）
+├── tests/                  # 核心框架单元测试（零业务示例反向耦合）
+├── examples/               # 14 个可运行验收示例（含各自独立测试套件）
+└── spikes/                 # 早期可行性原型
 ```
 
 公开仓库不包含 `mygo/`。本地开发时可把 MyGo v0.10.0 的只读副本放在

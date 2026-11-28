@@ -7,7 +7,7 @@
   <title>Nimi — 用 Nim 构建原生桌面应用</title>
   <meta name="description" content="用 Nim 构建 macOS、Windows、Linux 桌面应用。系统 WebView、类型化 IPC、自绘原生 UI 和平台打包。">
   <meta property="og:title" content="Nimi — 用 Nim 构建原生桌面应用">
-  <meta property="og:description" content="系统 WebView + 类型化 IPC + 自绘原生 UI。macOS、Windows、Linux Preview。">
+  <meta property="og:description" content="系统 WebView + 类型化/流式 IPC + 自绘原生 UI。v0.6.0 Preview（macOS / Windows / Linux）。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://nimi.zhi.moe/">
   <meta property="og:image" content="https://nimi.zhi.moe/assets/nimi-notes.png">
@@ -48,7 +48,7 @@
       <div class="hero-glow" aria-hidden="true"></div>
       <div class="wrap hero-grid">
         <div class="hero-copy reveal">
-          <p class="eyebrow"><span class="pulse"></span> Nim 2.4 · Preview · macOS / Windows / Linux</p>
+          <p class="eyebrow"><span class="pulse"></span> Nim 2.4 · v0.6.0 Preview · macOS / Windows / Linux</p>
           <h1>用 <em>Nim</em> 构建<br>原生桌面应用。</h1>
           <p class="lede">
             Nimi 将 MyGo 的桌面开发模型带到 Nim。用系统 WebView 或自绘原生 UI 构建界面，通过同一套核心操作窗口、菜单和事件。
@@ -220,7 +220,7 @@ app.run()</code></pre>
             </div>
             <p>
               WKWebView、WebView2 或 WebKitGTK 承载应用页面。
-              <code>window.nimi.call</code> 调用显式注册的 Nim 服务，耗时工作可交给后台池。
+              支持 <code>bindService</code>、后台工作池 <code>bindBackground</code>、流式分块与 <code>AbortSignal</code> 取消，以及结构体/枚举/可选类型的 TypeScript 生成。
             </p>
             <div class="mini-code"><code>page → secret + token → JSON dispatch → Nim proc</code></div>
           </article>
@@ -254,8 +254,7 @@ app.run()</code></pre>
             </div>
             <p>
               <code>nimi init / generate / dev / build / doctor</code>。
-              Nim 源码变更可自动重启应用。构建命令输出 macOS .app/DMG、
-              Windows exe 或 Linux .desktop/.deb。
+              Nim 源码变更自动重启应用；支持本机产出 macOS .app/DMG、Linux .desktop/.deb、Windows exe，以及通过 <code>zig cc</code> 跨平台交叉构建。
             </p>
           </article>
 

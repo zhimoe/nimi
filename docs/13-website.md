@@ -1,6 +1,6 @@
 # 官网与 GitHub Pages
 
-> 更新于 2026-11-24。源目录 `site/`，官网域名 `nimi.zhi.moe`。
+> 更新于 2026-11-29（v0.6.0）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
 
 ---
 
@@ -74,9 +74,8 @@ http://127.0.0.1:8765/?reveal=1
 
 ```text
 push main (site/** 或 workflow 变更)
-  → actions/configure-pages
-  → actions/upload-pages-artifact (path: site)
-  → actions/deploy-pages
+  → build job: actions/configure-pages + actions/upload-pages-artifact@v5 (path: site)
+  → deploy job (needs: build, actions: read): actions/deploy-pages@v5
 ```
 
 仓库 Pages 设置需要:

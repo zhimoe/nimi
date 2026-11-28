@@ -1,6 +1,6 @@
 # Windows 框架开发：契约、桌面 API、输入
 
-> 2026-11-24 复核。Windows CI 最近一次运行（2026-11-22）通过原生测试及 CLI、hello、environment 构建。实机验收按 [Windows backlog](backlog/windows.md) 继续。[CI 运行记录](https://github.com/zhimoe/nimi/actions/runs/44978288254)
+> 2026-11-29 复核（v0.6.0）。Win32 宿主已拆分为 `host_ffi` / `state` / `clipboard` / `desktop` / `shortcuts` / `window` / `app` 模块，自动发现 42 个 Windows 测试目标并通过 `amd64` / `arm64` 双架构 `zig cc` 交叉构建与 GitHub Actions Windows CI。实机验收按 [Windows backlog](backlog/windows.md) 继续。
 
 目标日期：2026-11-12。主线是框架；环境变量管理器用于回归验证。
 

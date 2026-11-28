@@ -1,6 +1,6 @@
 # 实施路线图
 
-> 更新于 2026-11-24。当前基线是 macOS、Windows、Linux 三平台 Preview。
+> 更新于 2026-11-29 · 当前基线为 **v0.6.0**（macOS、Windows、Linux 三平台 Preview）。
 > 本页前半记录近期执行顺序和验收条件。M0–M10 的工作包保留最初的设计范围、历史工期和当时的验收记录。
 
 ## 当前执行计划
@@ -38,7 +38,7 @@
 | M4 | 桌面 API:菜单/托盘/通知/快捷键/对话框/剪贴板/登录项 | 8–12 周 | 9–13 月 | 切片(macOS 桌面 API 大部分;登录项与首次激活点击已落地;剪贴板图片/通知点击/托盘图标未完成) |
 | M5 | 文档/会话/Cookie/协议/文件监视/深链/单实例 | 8–12 周 | 11–16 月 | 切片(协议/FileServer/深链/Session/FSEvents/Cookie/文档;Linux 单实例已落地;其余未开始) |
 | M6 | 文本编辑/IME/可访问性 + Metal 完整 | 12–20 周 | 14–21 月 | Preview（TextInput/TextArea、grapheme 编辑、IME、滚动及固定行高虚拟列表已实现） |
-| M7 | 打包/签名/公证/DMG/更新/CI | 6–10 周 | 16–23 月 | 切片(.app/DMG/签名/图标/CI 构建;更新/release/公证验证未完成) |
+| M7 | 打包/签名/公证/DMG/更新/CI | 6–10 周 | 16–23 月 | 切片(.app/DMG/签名/图标/三端 CI 与自动 Release 工作流已落地;自更新与公证实测待补) |
 | M8 | Windows:Win32 + WebView2 + D3D11 + 打包 | 4–8 月 | 20–31 月 | 切片(Win32/WebView2/GDI/菜单/IME/打包已落地;D3D11/实机验收待补) |
 | M9 | Linux:GTK3 + WebKitGTK + GL + 打包 | 4–8 月 | 24–39 月 | 切片(GTK3/WebKitGTK/Cairo/Pango/桌面 API/.deb 已落地;GL/ATK/Wayland 待补) |
 | M10 | 插件/i18n/音频/自动化/浏览器后端 | 持续 | | |

@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to upload artifacts to (optional; Leave empty for dry-run build)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Nim
+        uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: "2.4.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run static checks
+        run: ./scripts/check.sh
+
+      - name: Build CLI and macOS release DMGs
+        run: |
+          mkdir -p release-out
+          nim c -d:release --hints:off -o:nimi src/nimi/cli.nim
+          ./nimi version
+          tar -czf release-out/nimi-cli-darwin-arm64.tar.gz nimi LICENSE README.md
+          ./nimi build examples/notes
+          ./nimi build examples/music
+          for dmg in examples/notes/dist/darwin-*/*.dmg examples/music/dist/darwin-*/*.dmg; do
+            hdiutil verify "$dmg" || (sleep 2 && hdiutil verify "$dmg")
+          done
+          cp examples/notes/dist/darwin-*/*.dmg release-out/nimi-notes-darwin-arm64.dmg
+          cp examples/music/dist/darwin-*/*.dmg release-out/nimi-music-darwin-arm64.dmg
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-darwin-arm64
+          path: release-out/*
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Nim
+        uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: "2.4.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev
+
+      - name: Run static checks
+        run: ./scripts/check.sh
+
+      - name: Build CLI and Linux .deb packages
+        run: |
+          mkdir -p release-out
+          nim c -d:release --hints:off -o:nimi src/nimi/cli.nim
+          ./nimi version
+          tar -czf release-out/nimi-cli-linux-amd64.tar.gz nimi LICENSE README.md
+          ./nimi build examples/notes
+          ./nimi build examples/counter-native
+          cp examples/notes/dist/linux-*/*.deb release-out/nimi-notes-linux-amd64.deb
+          cp examples/counter-native/dist/linux-*/*.deb release-out/nimi-counter-linux-amd64.deb
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-amd64
+          path: release-out/*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Nim
+        uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: "2.4.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enlarge the Nim compiler stack
+        run: |
+          $path = "$env:GITHUB_WORKSPACE\.nim_runtime\bin\nim.exe"
+          $bytes = [System.IO.File]::ReadAllBytes($path)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $magic = [BitConverter]::ToUInt16($bytes, $pe + 24)
+          if ($magic -ne 0x20B) { throw "nim.exe is not PE32+" }
+          $offset = $pe + 96
+          [BitConverter]::GetBytes([UInt64]8388608).CopyTo($bytes, $offset)
+          [System.IO.File]::WriteAllBytes($path, $bytes)
+
+      - name: Run static checks
+        run: nim r --hints:off scripts/check.nim
+
+      - name: Build CLI and Windows portable packages
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          nim c -d:release --hints:off -o:nimi.exe src/nimi/cli.nim
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\nimi.exe version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path nimi.exe, LICENSE, README.md -DestinationPath release-out\nimi-cli-windows-amd64.zip -Force
+          .\nimi.exe build examples/hello --portable
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\nimi.exe build examples/environment --portable
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Compress-Archive -Path examples\hello\dist\windows-amd64-portable\* -DestinationPath release-out\hello-nimi-windows-amd64.zip -Force
+          Compress-Archive -Path examples\environment\dist\windows-amd64-portable\* -DestinationPath release-out\nimi-environment-windows-amd64.zip -Force
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-amd64
+          path: release-out/*
+          if-no-files-found: error
+
+  publish:
+    needs: [macos, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS and upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+        run: |
+          cd dist-release
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release create "$TARGET_TAG" --title "$TARGET_TAG" --generate-notes
+          fi
+          gh release upload "$TARGET_TAG" * --clobber

@@ -26,10 +26,12 @@ Image 和 ScrollView 演示位于 `widgets-native`。沿用 `NIMI_SMOKE=image` �
 
 ## 自动化验证
 
-| 平台 | 测试与 CI 构建 |
+| 平台 / 阶段 | 测试与 CI 构建 |
 |---|---|
-| macOS | `./scripts/test.sh`。CI 构建并校验 `desktop-native`、`protocol-native`、`notes`、`music`、`shred-native`、`shred-metal` 的 DMG。 |
-| Windows | [Windows workflow](../.github/workflows/windows.yml) 运行原生测试并构建 `hello` 与 `environment`。用 Zig 执行 `./scripts/windows-cross-build.sh amd64` 或 `./scripts/windows-cross-build.sh arm64` 验证交叉编译。 |
-| Linux | `./scripts/test-linux.sh`。无显示环境时用 Xvfb + D-Bus，安装依赖见 [Linux 后端](../docs/33-linux-framework.md#31-本地)。CI 构建 `counter-native`、`widgets-native`、`desktop-native`、`hello`、`notes`、`shred-native` 并检查 `.deb`。 |
+| 三端静态门禁 | `./scripts/check.sh` 在 ~2s 内完成 `darwin`、`linux`、`windows` 静态编译与 `UnusedImport` 零警告校验，同时校验 `nimi.nimble` 与 `src/nimi/version.nim` 版本一致。 |
+| macOS | `./scripts/test.sh` 自动发现并运行 36 个测试文件（支持 `--core-only` 与子串过滤）。[macOS CI](../.github/workflows/macos.yml) 构建并校验 `desktop-native`、`protocol-native`、`notes`、`music`、`shred-native`、`shred-metal` 的 DMG。 |
+| Windows | [Windows workflow](../.github/workflows/windows.yml) 自动发现运行 42 个 Windows 测试文件并构建 `hello` 与 `environment`。本地可用 Zig 执行 `./scripts/windows-cross-build.sh amd64` 或 `arm64` 验证全套交叉编译。 |
+| Linux | `./scripts/test-linux.sh` 自动发现运行 40 个 Linux 测试文件（无显示环境时自动接入 Xvfb + D-Bus，依赖见 [Linux 后端](../docs/33-linux-framework.md#31-本地)）。[Linux CI](../.github/workflows/linux.yml) 构建 6 个示例并检查 `.deb`。 |
+| 版本发布 | 推送 `v*` 标签触发 [Release workflow](../.github/workflows/release.yml)，并行构建 macOS / Linux / Windows CLI 压缩包与代表性安装包并自动挂载至 GitHub Release。 |
 
 各平台最近一次 CI 结果与人工验收项见 [开发基线](../docs/28-remediation-status.md#自动化与实机验收)。

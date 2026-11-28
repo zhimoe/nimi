@@ -1,6 +1,6 @@
 # Nimi 设计文档
 
-> 更新于 2026-11-24。macOS、Windows、Linux 均已进入 Preview。
+> 更新于 2026-11-29 · 当前版本 **v0.6.0**（macOS、Windows、Linux 三平台 Preview）。
 
 | 需求 | 入口 |
 |---|---|
@@ -84,3 +84,5 @@
 | 2026-11-22 | macOS 增量：SMAppService/LaunchAgent 登录项、首次激活点击、MyGo `9b0ae9ef` 回检;同步 README、00/02/03/04/05/07/11/14/18/24/28/30/32/33 的状态、规模与测试计数 |
 | 2026-11-22 | 官网与 README 改为三平台 Preview;未完成项集中到 `docs/backlog/`，新增 backlog 索引与平台清单 |
 | 2026-11-24 | 全量回检文档、官网和计划，补充跨平台快速开始、实现矩阵与 CI 证据。 |
+| 2026-11-28 | 发布 v0.2.0：补齐无 GC 跨线程 `SharedQueue`、类型化后台流式 IPC 与 `AbortSignal`、三端内存/动态多挂载点 VFS `FileServer`、桌面宿主标准库（`paths`/`shell`/`log`）及 `zig cc` 跨平台打包。 |
+| 2026-11-29 | 发布 v0.6.0：全库架构降熵、规范化归一与单向依赖解耦（拆分 `cli/`、`core/window_*`、`core/ipc_*`、`ui/widgets` 与三端宿主子模块，消除全部逆向依赖）；新增 `scripts/check.sh` 三端 ~2s 静态门禁、`scripts/run_tests.nim` 测试自动发现、核心包局部 `README.md` 及 GitHub Actions 三平台 Release 自动发布工作流。 |

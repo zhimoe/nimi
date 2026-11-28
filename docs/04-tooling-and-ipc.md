@@ -1,6 +1,6 @@
 # 工具链、IPC 与构建发布
 
-> 2026-11-24 复核。可直接运行的命令见 [快速开始](../README.md#快速开始)。当前配置由 [CLI](../src/nimi/cli.nim) 读取 `nimi.json`，`generate` 写入绑定和运行时客户端，`dev` 监听 Nim 源码和清单，`build` 按当前平台输出。下面的模板、配置和协议表包含扩展设计。
+> 2026-11-29 复核（v0.6.0）。可直接运行的命令见 [快速开始](../README.md#快速开始)。当前 CLI 已按职责拆分为 [src/nimi/cli/](../src/nimi/cli/README.md) 子模块，支持 `nimi build --target:windows-amd64|windows-arm64 [--portable] [--installer]`、`./scripts/check.sh` 三端 ~2s 静态检查、`scripts/run_tests.nim` 测试自动发现以及 `.github/workflows/release.yml` 标签自动发布。下面的模板、配置和协议表包含扩展设计。
 
 > 2026-11-06 重评：本文包含目标设计，不能作为当前 API/线程安全/兼容性承诺。实现边界与后续验收以 [整改基线](28-remediation-status.md) 为准；历史工期不作为剩余工期。
 >

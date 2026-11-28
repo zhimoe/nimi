@@ -32,12 +32,10 @@
 
 ## 打包与发布
 
-- 复核现有 macOS CI 的 `hdiutil verify` 失败，恢复 DMG artifact 上传。[CI 记录](https://github.com/zhimoe/nimi/actions/runs/44978676441)
-
-- 自动更新（manifest/delta）、release workflow、Sparkle 风格更新窗口。
-- DMG 背景/布局/Applications 链接。
+- 自动更新（manifest/delta）与 Sparkle 风格更新窗口（macOS CI DMG 校验重试与三端 Release workflow 已落地）。
+- DMG 自定义背景与图标布局（`/Applications` 软链接已落地）。
 - 实际 Developer ID 签名与 notarytool 公证验证。
-- 崩溃日志 `crash.log` 与干净机器启动/升级回滚验收。
+- 干净机器首次启动与升级回滚人工验收。
 
 ## 验证
 

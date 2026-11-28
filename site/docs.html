@@ -45,7 +45,7 @@
         <h1>Nimi 文档<span class="accent">.</span></h1>
         <p class="lede">
           从源码运行第一个窗口,到 WebView IPC、原生 UI、三平台后端与打包。
-          macOS、Windows、Linux 均已进入 Preview;API 仍可能调整。
+          当前版本为 <strong>v0.6.0 Preview</strong>（macOS / Windows / Linux）;API 仍可能调整。
         </p>
       </div>
     </section>
@@ -134,11 +134,11 @@ bindService(greeter, greet)</code></pre>
           <pre><code><span class="kw">const</span> text = <span class="kw">await</span> window.nimi.call(<span class="st">"Greeter.greet"</span>, <span class="st">"Nim"</span>);</code></pre>
           <p>
             Bridge 在文档开始时注入，IPC 请求携带窗口的 secret 与 token。
-            为应用自己的页面注册服务，耗时操作可用 <code>bindBackgroundService</code>。
+            耗时或流式任务可用 <code>bindBackground</code> 注册到后台工作池，通过 <code>ctx.sendChunk</code> 与前端 <code>window.nimi.stream(..., { signal })</code> 实现流式回传和单请求取消。
           </p>
           <p>
             运行 <code>./nimi generate my-app</code> 会生成
-            <code>frontend/nimi.ts</code> 和运行时客户端。生成器识别基础标量，其他类型映射为 <code>unknown</code>。
+            <code>frontend/nimi.ts</code> 和运行时客户端，自动映射结构体（<code>interface</code>）、枚举联合、数组、<code>Option[T]</code> 与字典类型。
           </p>
         </section>
 
@@ -188,13 +188,14 @@ app.run()</code></pre>
               <tr><th>路径</th><th>作用</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>src/nimi/core/</code></td><td>app、window、IPC、loop、events、bridge、menu、dialog、clipboard</td></tr>
-              <tr><td><code>src/nimi/platform/</code></td><td>平台契约与 Darwin / Windows / Linux 后端</td></tr>
-              <tr><td><code>src/nimi/ui/</code></td><td>原生 UI 布局、控件、输入、焦点与 Tester</td></tr>
-              <tr><td><code>src/nimi/scene/</code></td><td>rect/text/clip/image 等绘制操作</td></tr>
-              <tr><td><code>src/nimi/render/</code></td><td>CoreGraphics / Cairo / GDI 与专用 Metal 效果</td></tr>
-              <tr><td><code>src/nimi/text/</code></td><td>CoreText / Pango / GDI 测量与换行</td></tr>
-              <tr><td><code>src/nimi/cli.nim</code></td><td>init / generate / dev / build / doctor</td></tr>
+              <tr><td><code>src/nimi/core/</code></td><td>app、window、同步/后台/流式 IPC、VFS FileServer、menu、dialog、paths、log、shell</td></tr>
+              <tr><td><code>src/nimi/platform/</code></td><td>平台契约（contract / loop / bridge / scheme / accel）与 Darwin / Windows / Linux 后端</td></tr>
+              <tr><td><code>src/nimi/ui/</code></td><td>原生 UI 布局、控件、编辑/IME、虚拟列表、uiView 适配器与 Tester</td></tr>
+              <tr><td><code>src/nimi/scene/</code></td><td>rect/text/clip/image/imageQuad/polygon 等显示列表</td></tr>
+              <tr><td><code>src/nimi/render/</code></td><td>CoreGraphics / Cairo / GDI 与 Metal 渲染器</td></tr>
+              <tr><td><code>src/nimi/text/</code></td><td>CoreText / Pango / GDI 测量、grapheme 与换行</td></tr>
+              <tr><td><code>src/nimi/cli/</code></td><td>init / generate / dev / build / doctor 与三平台打包工具链</td></tr>
+              <tr><td><code>scripts/</code></td><td><code>check.sh</code> 三端静态门禁、<code>test.sh</code> / <code>run_tests.nim</code> 测试自动发现</td></tr>
               <tr><td><code>docs/</code></td><td>可行性、架构、平台后端、路线图与实现记录</td></tr>
               <tr><td><code>docs/backlog/</code></td><td>Preview 版本范围与平台差异</td></tr>
               <tr><td><code>examples/notes/</code></td><td>Nimi Notes:WebView-first 完整应用</td></tr>

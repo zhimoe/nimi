@@ -1,6 +1,6 @@
 # 框架整改与后续开发基线
 
-更新于 2026-11-24。当前开发基线为三平台 Preview。设计参考 MyGo v0.10.0（`ebde9399`），已对照的本地快照为 `9b0ae9ef`。参阅 [MyGo 能力对照](30-mygo-alignment.md)。
+更新于 2026-11-29。当前开发基线为 **v0.6.0**（三平台 Preview）。设计参考 MyGo v0.10.0（`ebde9399`），已对照的本地快照为 `9b0ae9ef`。参阅 [MyGo 能力对照](30-mygo-alignment.md)。
 
 ## 平台能力
 
@@ -23,7 +23,7 @@
 | Windows | Windows 原生测试、CLI 和示例构建通过。[运行记录](https://github.com/zhimoe/nimi/actions/runs/44978288254) | 微软拼音/日语 IME、混合 DPI、WebView2 Runtime 安装场景 |
 | Linux | Xvfb/D-Bus 测试、CLI 和示例构建与打包检查通过。[运行记录](https://github.com/zhimoe/nimi/actions/runs/44978676429) | GNOME/KDE、原生 Wayland、输入法、媒体键、实际安装 |
 
-2026-11-24 本地复跑通过 macOS 192 项、Ubuntu 24.04 arm64 容器 200 项测试。macOS CI 清单内六个 DMG 均在本地通过校验。
+2026-11-29（v0.6.0）本地复核通过 `./scripts/check.sh` 三平台 ~2s 静态门禁、macOS 36 个测试文件（202 项断言）、11 项真实窗口/WebView/Metal 冒烟、8 个示例 DMG `hdiutil verify` 校验，以及 `zig cc` Windows `amd64`/`arm64` 双架构全套交叉构建；Linux 套件自动发现 40 个测试文件，Windows 套件自动发现 42 个测试文件。
 
 后续顺序见 [路线图](05-roadmap.md#当前执行计划)，未完成项见 [各平台 backlog](backlog/README.md)。
 
@@ -41,8 +41,8 @@ CG renderer 新增 clearImageCache、setImageCacheLimit、imageCacheStats。原�
 ## 当前契约
 
 - 应用状态、控件树、服务注册与平台操作应在主线程使用；不能承诺所有公开 API 任意线程安全。后台结果通过 postMain 投递，捕获对象的所有权仍由调用者保证。
-- IPC 分为两条路径：`bindService` 方法仍在 UI 线程同步执行，适合短小状态操作；`bindBackgroundService` 方法进入有界工作池，以 JSON 字符串跨线程，结果通过主线程回投。后台调用已有 per-call 超时、窗口关闭取消和迟到结果丢弃；仍缺流式 Channel 和批处理。详见 [异步 IPC](29-async-ipc.md)。
-- TS 生成仅覆盖基础标量，其他类型为 unknown。window.mygo 别名不构成上游 runtime 或 wire protocol 的完整兼容保证。
+- IPC 分为两条路径：`bindService` 方法仍在 UI 线程同步执行，适合短小状态操作；`bindBackground` / `bindBackgroundService` 方法进入有界工作池，基于无 GC 跨线程队列 `SharedQueue` 传递字节载荷，支持 `ctx.sendChunk` 流式分块回传、前端 `window.nimi.stream(..., { signal })` 单请求取消、per-call 超时、窗口关闭取消与跨线程事件推送（`emitWindow` / `broadcastPage`）。详见 [异步 IPC](29-async-ipc.md)。
+- 编译期 TypeScript 生成已覆盖结构体（`interface`）、枚举字面量联合、`seq[T]`、`Option[T]`（`| null`）与 `Table[string, T]`。`window.mygo` 别名不构成上游 runtime 或 wire protocol 的完整兼容保证。
 - 原生 UI 每帧建树、遍历布局；已有固定行高虚拟列表和换行行偏移；尚无可变行高虚拟化和布局缓存。通用渲染器分别是 CoreGraphics、GDI 和 Cairo。Metal 路径用于 macOS 碎纸专用效果。
 - 单元和离屏测试不等于真实窗口、输入法、网络、音频与发布验收。
 
@@ -127,3 +127,10 @@ Music 新增后台 Subsonic token 认证和 search3 曲库搜索。系统 curl �
 - 新增 `WindowOptions.consumeActivationClick`；Darwin 的 `NimiWebView`/`NimiSurfaceView` 按窗口选项覆盖 `acceptsFirstMouse:`。Linux/Windows 暂忽略该选项。
 - Linux/Windows 的 `setOpenAtLogin` 抛 `UnsupportedBackendError`；两个查询返回 false，命令行标记仍由共享层识别。
 - 测试：`tests/test_window_options.nim`、`tests/test_darwin_login.nim`；macOS 套件 192 项通过。真实 `.app` 的登录项注册/系统审批仍需人工验收。
+
+## v0.6.0 架构降熵、模块解耦与发布流水线（2026-11-29）
+
+- **单向依赖不变量**：彻底清零 `platform/** → core/*`、`core/* → ui/*`（`UiContent`/`uiView` 迁至 `ui/view`）、`render/metal → effects/shred`、`examples/** → nimi/core/*` 及 `tests/** → ../examples/*` 的全部逆向耦合；纯 WebView 应用不再连带编译 `ui/*` 引擎。
+- **单一事实来源（SSOT）**：统一版本号（`src/nimi/version.nim` ↔ `nimi.nimble`）、环境与启动标记常量（`src/nimi/env.nim`）、跨平台快捷键词法解析（`platform/accel.nim`）、自定义协议磁盘资源服务（`platform/scheme.nim`）与 JS 桥接注入（`platform/bridge.nim`）。
+- **大文件拆分与状态收敛**：将 `cli.nim`、`core/window.nim`、`core/ipc.nim`、`ui/node.nim` 及三端宿主（`windows/app.nim`、`linux/ffi.nim`、`linux/window.nim`、`darwin/window.nim`）拆分为高内聚子模块，全库最大源码文件降至 673 行；`DarwinState` 剥离 17 个单域私有状态字段。
+- **快速验证与 Release 自动化**：新增 `./scripts/check.sh`（~2s 校验三平台静态类型与 `UnusedImport`）、`scripts/run_tests.nim`（零配置自动发现与过滤）、5 个核心包局部 `README.md` 边界说明，以及 `.github/workflows/release.yml` 三平台标签自动构建与 GitHub Release 上传流水线。
