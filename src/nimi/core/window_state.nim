@@ -1,0 +1,84 @@
+## Window geometry autosave persistence and multi-display visibility clamping.
+
+import std/[json, os]
+
+import ./paths
+import ../platform/contract
+
+type
+  SavedWindowState* = object
+    width*, height*: int
+    x*, y*: int
+    hasPosition*: bool
+    maximized*: bool
+
+var windowStateSlug*: string = "nimi"
+
+proc windowStatePath*(autosaveName: string, slug: string = ""): string =
+  let cleanApp = sanitizeSlug(if slug.len > 0: slug else: windowStateSlug)
+  let cleanWin = sanitizeSlug(autosaveName)
+  appDataDir(cleanApp) / ("window-" & cleanWin & ".json")
+
+proc loadSavedWindowState*(autosaveName: string,
+                           slug: string = ""): tuple[found: bool, state: SavedWindowState] =
+  if autosaveName.len == 0:
+    return (false, SavedWindowState())
+  let path = windowStatePath(autosaveName, slug)
+  if not fileExists(path):
+    return (false, SavedWindowState())
+  try:
+    let node = parseFile(path)
+    if node.kind != JObject:
+      return (false, SavedWindowState())
+    let w = node{"width"}.getInt(0)
+    let h = node{"height"}.getInt(0)
+    if w <= 0 or h <= 0:
+      return (false, SavedWindowState())
+    result.found = true
+    result.state = SavedWindowState(
+      width: max(200, w),
+      height: max(150, h),
+      x: node{"x"}.getInt(0),
+      y: node{"y"}.getInt(0),
+      hasPosition: node.hasKey("x") and node.hasKey("y"),
+      maximized: node{"maximized"}.getBool(false))
+  except CatchableError:
+    return (false, SavedWindowState())
+
+proc saveWindowState*(autosaveName: string, state: SavedWindowState,
+                      slug: string = "") =
+  if autosaveName.len == 0 or state.width <= 0 or state.height <= 0:
+    return
+  var node = %*{
+    "width": state.width,
+    "height": state.height,
+    "maximized": state.maximized,
+  }
+  if state.hasPosition:
+    node["x"] = %state.x
+    node["y"] = %state.y
+  try:
+    atomicWriteJson(windowStatePath(autosaveName, slug), node)
+  except CatchableError:
+    discard
+
+proc clampToDisplays*(x, y, w, h: int): tuple[ok: bool, x, y: int] =
+  if currentBackend == nil or currentBackend.screens == nil:
+    return (true, x, y)
+  try:
+    let list = currentBackend.screens()
+    if list.len == 0:
+      return (true, x, y)
+    for d in list:
+      let dw = if d.workWidth > 0: d.workWidth else: d.width
+      let dh = if d.workHeight > 0: d.workHeight else: d.height
+      let dx = if d.workWidth > 0: d.workX else: d.x
+      let dy = if d.workHeight > 0: d.workY else: d.y
+      # Accept if at least an 80x24 header strip of the window intersects a display.
+      let overlapX = min(float32(x + w), dx + dw) - max(float32(x), dx)
+      let overlapY = min(float32(y + 60), dy + dh) - max(float32(y), dy)
+      if overlapX >= 80 and overlapY >= 24:
+        return (true, x, y)
+  except CatchableError:
+    return (true, x, y)
+  (false, 0, 0)

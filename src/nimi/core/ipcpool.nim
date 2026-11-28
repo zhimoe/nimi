@@ -6,7 +6,7 @@
 
 import std/[atomics, monotimes, os, tables, times]
 
-import ./[ipc, loop, sharedqueue]
+import ./[ipc_registry, loop, sharedqueue]
 
 type
   RawIpcRequest = object

@@ -1,7 +1,8 @@
 ## UI frame orchestration facade.
 ##
 ## Submodules:
-## - `ui/node`:    data model, constructors, fluent modifiers, IME offsets
+## - `ui/node`:    data model, IME offsets, and box/scrollbar geometry
+## - `ui/widgets`: widget constructors, fluent style modifiers, virtualList
 ## - `ui/layout`:  two-pass flex, scroll, and text measurement & arrangement
 ## - `ui/paint`:   scene display-list emission and hit-region collection
 ## - `ui/editor`:  text editing, undo/redo, clipboard, and IME composition
@@ -9,9 +10,9 @@
 
 import std/tables
 
-import ./[editor, input, layout, node, paint]
+import ./[editor, input, layout, node, paint, widgets]
 
-export node, layout, paint, editor, input
+export node, widgets, layout, paint, editor, input
 
 proc render*(engine: Engine, view: proc(c: Context),
              width, height: float32): Scene =
