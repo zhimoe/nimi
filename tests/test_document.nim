@@ -10,6 +10,7 @@ suite "document":
     defer:
       if fileExists(path): removeFile(path)
     let doc = openDocument(path)
+    defer: doc.close()
     check doc.text == "hello"
     check not doc.dirty
     doc.setText("hello world")
@@ -29,6 +30,7 @@ suite "document":
     defer:
       if fileExists(path): removeFile(path)
     let doc = openDocument(path)
+    defer: doc.close()
     doc.setText("local draft")
     writeFile(path, "external v2")
     doc.checkExternal()
@@ -44,6 +46,7 @@ suite "document":
     defer:
       if fileExists(path): removeFile(path)
     let doc = newDocument()
+    defer: doc.close()
     doc.setText("born in memory")
     check doc.save(path)
     check fileExists(path)
@@ -68,9 +71,12 @@ suite "document":
     defer: removeDir(directory)
     writeFile(path, "old")
     setFilePermissions(path, {fpUserRead, fpUserWrite})
+    let expected = getFilePermissions(path)
+    when not defined(windows):
+      check expected == {fpUserRead, fpUserWrite}
     let doc = openDocument(path)
     defer: doc.close()
     doc.setText("new")
     check doc.save()
     check readFile(path) == "new"
-    check getFilePermissions(path) == {fpUserRead, fpUserWrite}
+    check getFilePermissions(path) == expected

@@ -150,50 +150,51 @@ proc handleCommand*(content: Content, selector: string): bool =
 
 proc uiView*(view: proc(c: Context)): UiContent =
   let u = UiContent(view: view, engine: Engine())
+  let uc {.cursor.} = u
   u.attachSurface = proc(windowId: uint64): SurfaceHandler =
     SurfaceHandler(
       windowId: windowId,
       draw: proc(ctx: pointer, width, height: float32) =
-        discard drawContent(u, ctx, width, height),
+        discard drawContent(uc, ctx, width, height),
       mouseDown: proc(x, y: float32, clicks: int) =
-        u.handleMouseDown(x, y, clicks),
-      mouseUp: proc(x, y: float32) = u.handleMouseUp(x, y),
-      mouseMoved: proc(x, y: float32) = u.handleMouseMove(x, y),
-      scroll: proc(x, y, dy: float32) = u.handleScroll(x, y, dy),
+        uc.handleMouseDown(x, y, clicks),
+      mouseUp: proc(x, y: float32) = uc.handleMouseUp(x, y),
+      mouseMoved: proc(x, y: float32) = uc.handleMouseMove(x, y),
+      scroll: proc(x, y, dy: float32) = uc.handleScroll(x, y, dy),
       scrollHorizontal: proc(x, y, dx: float32): bool =
-        u.handleHorizontalScroll(x, y, dx),
+        uc.handleHorizontalScroll(x, y, dx),
       keyDown: proc(key: string, modifiers: uint32) =
-        u.handleKeyDown(key, modifiers),
-      copy: proc() = u.copySelection(),
-      cut: proc() = u.cutSelection(),
-      paste: proc() = u.paste(),
-      selectAll: proc() = u.selectAll(),
-      cancelInput: proc(composition: bool) = u.cancelInput(composition),
-      undo: proc() = u.undo(),
-      redo: proc() = u.redo(),
+        uc.handleKeyDown(key, modifiers),
+      copy: proc() = uc.copySelection(),
+      cut: proc() = uc.cutSelection(),
+      paste: proc() = uc.paste(),
+      selectAll: proc() = uc.selectAll(),
+      cancelInput: proc(composition: bool) = uc.cancelInput(composition),
+      undo: proc() = uc.undo(),
+      redo: proc() = uc.redo(),
       insertText: proc(text: string, replacement: TextRange) =
-        u.insertText(text, replacement),
+        uc.insertText(text, replacement),
       setMarkedText: proc(text: string, selected, replacement: TextRange) =
-        u.setMarkedText(text, selected, replacement),
-      unmarkText: proc() = u.unmarkText(),
-      hasMarkedText: proc(): bool = u.hasMarkedText(),
-      textInputActive: proc(): bool = u.textInputActive(),
-      markedRange: proc(): TextRange = u.markedRange(),
-      selectedRange: proc(): TextRange = u.selectedRange(),
+        uc.setMarkedText(text, selected, replacement),
+      unmarkText: proc() = uc.unmarkText(),
+      hasMarkedText: proc(): bool = uc.hasMarkedText(),
+      textInputActive: proc(): bool = uc.textInputActive(),
+      markedRange: proc(): TextRange = uc.markedRange(),
+      selectedRange: proc(): TextRange = uc.selectedRange(),
       attributedSubstring: proc(range: TextRange): string =
-        u.attributedSubstring(range),
-      textLength: proc(): int = u.textLength(),
+        uc.attributedSubstring(range),
+      textLength: proc(): int = uc.textLength(),
       characterIndexAt: proc(x, y: float32): int =
-        u.characterIndexAt(x, y),
-      caretRect: proc(): PlatformRect = u.caretRect(),
-      command: proc(selector: string): bool = u.handleCommand(selector),
+        uc.characterIndexAt(x, y),
+      caretRect: proc(): PlatformRect = uc.caretRect(),
+      command: proc(selector: string): bool = uc.handleCommand(selector),
     )
   u.bindWindow = proc(requestFrame: proc(),
                       clipboardRead: proc(): string,
                       clipboardWrite: proc(text: string)) =
-    u.engine.requestFrame = requestFrame
+    uc.engine.requestFrame = requestFrame
     if clipboardRead != nil:
-      u.engine.clipboardRead = clipboardRead
+      uc.engine.clipboardRead = clipboardRead
     if clipboardWrite != nil:
-      u.engine.clipboardWrite = clipboardWrite
+      uc.engine.clipboardWrite = clipboardWrite
   result = u
