@@ -3,6 +3,7 @@
 import std/os
 
 import ./[content, ipc, ipcpool, log, loop, menu, pageevents, paths, window]
+import ../[env, version]
 import ../platform/[contract, loginargs]
 
 when defined(macosx):
@@ -40,7 +41,7 @@ var app* = App(
   name: "Nimi",
   slug: "nimi",
   identifier: "com.nimi.app",
-  version: "0.2.0",
+  version: NimiVersion,
   fixGuiPathOnStart: true,
 )
 
@@ -186,18 +187,18 @@ proc exit*(a: App, code: int) =
 proc reportFirstPaint*(a: App, metadata: string = "") =
   ## Standardized first-paint smoke protocol (`--smoke` / `NIMI_SMOKE_OUT`).
   let line = if metadata.len > 0: "first_paint " & metadata else: "first_paint"
-  let smokeOut = getEnv("NIMI_SMOKE_OUT")
+  let smokeOut = getEnv(EnvNimiSmokeOut)
   if smokeOut.len > 0:
     try:
       writeFile(smokeOut, line & "\n")
     except CatchableError:
       discard
-  if a.smokeQuitOnReady or getEnv("NIMI_SMOKE") == "quit":
+  if a.smokeQuitOnReady or getEnv(EnvNimiSmoke) == "quit":
     discard postMain(proc() = a.quit())
 
 proc run*(a: App) =
   ## Must be called from the process main thread.
-  let generatePath = getEnv("NIMI_GENERATE")
+  let generatePath = getEnv(EnvNimiGenerate)
   if generatePath.len > 0:
     if services.len > 0 or backgroundServices.len > 0:
       writeFile(generatePath, generateTypeScript())
@@ -208,7 +209,7 @@ proc run*(a: App) =
   if a.fixGuiPathOnStart:
     fixGuiPath()
   for arg in commandLineParams():
-    if arg in ["--smoke", "--nimi-smoke"]:
+    if arg in [ArgSmoke, ArgNimiSmoke]:
       a.smokeQuitOnReady = true
 
   when defined(macosx) or defined(windows) or defined(linux):

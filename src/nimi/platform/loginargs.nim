@@ -1,6 +1,8 @@
 ## The command line a login item starts the app with.
 
-const openedAtLoginArg* = "--nimi-opened-at-login"
+import ../env
+
+const openedAtLoginArg* = ArgOpenedAtLogin
 
 proc hasOpenedAtLoginArg*(args: openArray[string]): bool =
   ## Whether the system started this process as a login item. macOS 12's

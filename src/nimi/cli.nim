@@ -3,8 +3,10 @@
 
 import std/[algorithm, dynlib, json, os, osproc, strtabs, strutils, tables, times]
 
+import ./[env, paths, version]
+
 const
-  Version = "0.2.0"
+  Version = NimiVersion
   HelpText = """nimi — desktop apps in Nim
 
 Usage:
@@ -49,7 +51,7 @@ proc fail(msg: string): ref CatchableError =
   newException(CatchableError, msg)
 
 proc libraryPath(): string =
-  let fromEnv = getEnv("NIMI_LIB")
+  let fromEnv = getEnv(EnvNimiLib)
   if fromEnv.len > 0:
     return absolutePath(fromEnv)
   let local = getAppDir() / "src"
@@ -63,17 +65,6 @@ proc runChecked(cmd: string, workingDir: string = ""): string =
     stderr.write(output)
     raise fail("command failed (" & $code & "): " & cmd)
   result = output
-
-proc slugify(s: string): string =
-  var prevDash = false
-  for ch in s.toLowerAscii:
-    if ch in {'a'..'z', '0'..'9'}:
-      result.add ch
-      prevDash = false
-    elif not prevDash:
-      result.add '-'
-      prevDash = true
-  result = result.strip(chars = {'-'})
 
 proc strSeqField(node: JsonNode, key: string): seq[string] =
   let arr = node{key}
@@ -94,7 +85,8 @@ proc loadConfig*(dir: string): Config =
     else:
       default
   result.name = strField(node, "name", "Nimi")
-  result.slug = strField(node, "slug", slugify(result.name))
+  result.slug = strField(node, "slug",
+    sanitizeSlug(result.name, allowExtra = {}, fallback = ""))
   result.identifier = strField(node, "identifier", "com.example." & result.slug)
   result.version = strField(node, "version", "0.1.0")
   result.main = strField(node, "main", "src/main.nim")
@@ -208,7 +200,7 @@ proc runGenerate(dir: string) =
       var e = newStringTable()
       for k, v in envPairs():
         e[k] = v
-      e["NIMI_GENERATE"] = bindingsPath
+      e[EnvNimiGenerate] = bindingsPath
       e)
   if code != 0:
     stderr.write(output)
@@ -947,9 +939,9 @@ proc spawnDevApp(cfg: Config, exe: string): Process =
   var env = newStringTable()
   for k, v in envPairs():
     env[k] = v
-  env["NIMI_DEV"] = "1"
+  env[EnvNimiDev] = "1"
   if cfg.devUrl.len > 0:
-    env["NIMI_DEV_URL"] = cfg.devUrl
+    env[EnvNimiDevUrl] = cfg.devUrl
   startProcess(exe, workingDir = cfg.projectDir, env = env,
                options = {poParentStreams})
 

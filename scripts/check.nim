@@ -6,6 +6,8 @@
 
 import std/[os, osproc, strutils]
 
+import ../src/nimi/version
+
 const WarningFlags =
   " --hints:off" &
   " --warningAsError:UnusedImport:on"
@@ -14,9 +16,7 @@ const TargetUmbrellas = [
   (label: "darwin", flags: "--os:macosx --cpu:arm64", imports: """
 {.push warning[UnusedImport]: off.}
 import nimi
-import nimi/[ui, cli, audio, effects, log, paths, shell]
-import nimi/core/tasks
-import nimi/media/[queue, lyrics]
+import nimi/[ui, cli, audio, effects, log, media, paths, shell, tasks, env, version]
 import nimi/render/[cg, metal]
 import nimi/platform/[contract, unsupported, loginargs]
 import nimi/platform/darwin/app
@@ -25,9 +25,7 @@ import nimi/platform/darwin/app
   (label: "linux", flags: "--os:linux --cpu:amd64", imports: """
 {.push warning[UnusedImport]: off.}
 import nimi
-import nimi/[ui, cli, audio, effects, log, paths, shell]
-import nimi/core/tasks
-import nimi/media/[queue, lyrics]
+import nimi/[ui, cli, audio, effects, log, media, paths, shell, tasks, env, version]
 import nimi/render/cairo
 import nimi/platform/[contract, unsupported, loginargs]
 import nimi/platform/linux/app
@@ -36,15 +34,27 @@ import nimi/platform/linux/app
   (label: "windows", flags: "--os:windows --cpu:amd64", imports: """
 {.push warning[UnusedImport]: off.}
 import nimi
-import nimi/[ui, cli, effects, log, paths, shell]
-import nimi/core/tasks
-import nimi/media/[queue, lyrics]
+import nimi/[ui, cli, effects, log, media, paths, shell, tasks, env, version]
 import nimi/render/gdi
 import nimi/platform/[contract, unsupported, loginargs]
 import nimi/platform/windows/app
 {.pop.}
 """),
 ]
+
+proc verifyVersionSync(repoRoot: string): bool =
+  let nimblePath = repoRoot / "nimi.nimble"
+  for line in lines(nimblePath):
+    let trimmed = line.strip()
+    if trimmed.startsWith("version") and '=' in trimmed:
+      let rhs = trimmed.split('=', 1)[1].strip().strip(chars = {'"'})
+      if rhs != NimiVersion:
+        stderr.writeLine("Version mismatch: nimi.nimble=" & rhs &
+                         " vs src/nimi/version.nim=" & NimiVersion)
+        return false
+      return true
+  stderr.writeLine("Could not parse version in nimi.nimble")
+  false
 
 proc runCheck(nimExe, flags, filePath: string): bool =
   let cmd = quoteShell(nimExe) & " check --path:src" & WarningFlags & " " &
@@ -81,6 +91,9 @@ proc main() =
     if not ok:
       quit(1)
     return
+
+  if not verifyVersionSync(repoRoot):
+    quit(1)
 
   let tmpDir = getTempDir() / "nimi_check"
   createDir(tmpDir)

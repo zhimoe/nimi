@@ -2,8 +2,8 @@
 ## Version 2 stores track metadata; version 1 files (plain paths) still load.
 import std/[json, math, os]
 
+import nimi
 import nimi/media/queue
-import nimi/core/document
 
 type MusicSession* = object
   queue*: PlaybackQueue

@@ -1,11 +1,7 @@
 ## Native music integration slice. Local queue first; service adapters follow.
 import std/[os, tables, times, json]
 import nimi
-import nimi/ui
-import nimi/audio
-import nimi/core/tasks
-import nimi/media/lyrics
-import nimi/media/queue as queueModule
+import nimi/[audio, media, tasks, ui]
 import ./session
 import ./services/subsonic
 

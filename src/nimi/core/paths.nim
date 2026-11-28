@@ -3,10 +3,14 @@
 
 import std/[json, monotimes, os, strutils]
 
-proc sanitizeSlug*(name: string): string =
+import ../env
+
+proc sanitizeSlug*(name: string, allowExtra: set[char] = {'_', '.'},
+                   fallback: string = "nimi-app"): string =
   var prevDash = false
+  let allowed = {'a'..'z', '0'..'9'} + allowExtra
   for ch in name.toLowerAscii():
-    if ch in {'a'..'z', '0'..'9', '_', '.'}:
+    if ch in allowed:
       result.add ch
       prevDash = false
     elif not prevDash:
@@ -14,7 +18,7 @@ proc sanitizeSlug*(name: string): string =
       prevDash = true
   result = result.strip(chars = {'-', '.'})
   if result.len == 0:
-    result = "nimi-app"
+    result = fallback
 
 proc canWriteDirectory*(dir: string): bool =
   try:
@@ -49,7 +53,7 @@ proc appDataDir*(slug: string = "nimi"): string =
   let specificOverride = getEnv(envKey)
   if specificOverride.len > 0:
     return specificOverride
-  let genericOverride = getEnv("NIMI_DATA_DIR")
+  let genericOverride = getEnv(EnvNimiDataDir)
   if genericOverride.len > 0:
     return genericOverride
   if isPortableMode(clean):
@@ -72,7 +76,7 @@ proc ensureAppDataDir*(slug: string = "nimi"): string =
 
 proc appConfigDir*(slug: string = "nimi"): string =
   let clean = sanitizeSlug(slug)
-  if isPortableMode(clean) or getEnv("NIMI_DATA_DIR").len > 0:
+  if isPortableMode(clean) or getEnv(EnvNimiDataDir).len > 0:
     return appDataDir(clean)
   when defined(windows):
     result = appDataDir(clean)
@@ -87,7 +91,7 @@ proc appConfigDir*(slug: string = "nimi"): string =
 
 proc appCacheDir*(slug: string = "nimi"): string =
   let clean = sanitizeSlug(slug)
-  if isPortableMode(clean) or getEnv("NIMI_DATA_DIR").len > 0:
+  if isPortableMode(clean) or getEnv(EnvNimiDataDir).len > 0:
     return appDataDir(clean) / "cache"
   when defined(windows):
     let base = getEnv("LOCALAPPDATA", getHomeDir() / "AppData" / "Local")
@@ -103,7 +107,7 @@ proc appCacheDir*(slug: string = "nimi"): string =
 
 proc appLogDir*(slug: string = "nimi"): string =
   let clean = sanitizeSlug(slug)
-  if isPortableMode(clean) or getEnv("NIMI_DATA_DIR").len > 0:
+  if isPortableMode(clean) or getEnv(EnvNimiDataDir).len > 0:
     return appDataDir(clean) / "logs"
   when defined(windows):
     let base = getEnv("LOCALAPPDATA", getHomeDir() / "AppData" / "Local")

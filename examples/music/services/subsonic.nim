@@ -2,7 +2,7 @@
 ## are sent to system curl through stdin, never command-line arguments/logs.
 import std/[json, uri, strutils, md5, sysrand, osproc, streams, os, tempfiles, sha1]
 
-import nimi/core/tasks
+import nimi/tasks
 
 type
   ServerConfig* = object

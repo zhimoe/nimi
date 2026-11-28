@@ -8,6 +8,7 @@ when defined(macosx):
   type InitAudio = proc(a: Id, s: SEL, url: Id, error: ptr Id): Id {.cdecl.}
   type SetFloat = proc(a: Id, s: SEL, value: float32) {.cdecl.}
 elif defined(linux):
+  import ./env
   import ./platform/linux/gst
 
 type AudioPlayer* = ref object
@@ -125,7 +126,7 @@ proc openAudio*(path: string): AudioPlayer =
       raise newException(IOError, "GStreamer bus is unavailable")
     var opened = false
     try:
-      let sinkName = getEnv("NIMI_AUDIO_SINK")
+      let sinkName = getEnv(EnvNimiAudioSink)
       if sinkName.len > 0:
         let sink = gst.gst_element_factory_make(sinkName.cstring, nil)
         if sink != nil:
