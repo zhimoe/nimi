@@ -1,0 +1,70 @@
+## `nimi init`: scaffold a new WebView or native UI Nimi application.
+
+import std/os
+
+import ./config
+
+proc runInit*(dir: string, native: bool) =
+  let root = absolutePath(dir)
+  var nonEmpty = false
+  if dirExists(root):
+    for _ in walkDir(root):
+      nonEmpty = true
+      break
+  if nonEmpty:
+    raise fail("directory is not empty: " & root)
+  createDir(root / "src")
+  createDir(root / "resources")
+  let name = "My App"
+  writeFile(root / "nimi.json", """{
+  "name": """" & name & """",
+  "slug": "my-app",
+  "identifier": "com.example.my-app",
+  "version": "0.1.0",
+  "main": "src/main.nim",
+  "bindings": "frontend/nimi.ts"
+}
+""")
+  if native:
+    writeFile(root / "src" / "main.nim", """import nimi
+import nimi/ui
+
+var count = 0
+
+proc view(c: Context) =
+  c.column().fill().padding(24, 24).gap(12).children(c, proc() =
+    c.text("Hello from Nimi Native UI", size = 18, bold = true)
+    c.button("Count: " & $count, proc() = inc count)
+  )
+
+app.whenReady(proc() =
+  discard newWindow(WindowOptions(
+    title: "My App",
+    width: 480,
+    height: 320,
+    content: uiView(view)
+  ))
+)
+app.run()
+""")
+  else:
+    writeFile(root / "src" / "main.nim", """import nimi
+
+type
+  Greeter = ref object
+
+proc greet(self: Greeter, name: string): string =
+  "Hello " & name & "!"
+
+let greeter = Greeter()
+bindService(greeter, greet)
+
+const page = "<!doctype html><html><body><h1>Hello Nimi</h1><p id='out'>...</p><script>window.nimi.call('Greeter.greet', 'world').then(function(t){document.getElementById('out').textContent=t})</script></body></html>"
+
+app.whenReady(proc() =
+  discard newWindow(WindowOptions(html: page))
+)
+app.run()
+""")
+  echo "Created " & root
+  echo "Next: nimi dev " & dir
