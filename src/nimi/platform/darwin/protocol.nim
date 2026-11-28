@@ -2,8 +2,7 @@
 
 import std/[strutils, tables]
 
-import ../contract
-import ../../core/fileserver
+import ../[contract, scheme]
 import ./[objc, types]
 
 const NimiSchemeHandlerClass = "NimiSchemeHandler"
@@ -23,8 +22,7 @@ proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
     if cb != nil:
       cb(path)
     else:
-      let r = serve(newFileServer(root), path)
-      PlatformResource(status: r.status, mime: r.mime, data: r.data)
+      diskSchemeHandler(root)(path)
   when defined(nimiProtocolDebug):
     stderr.writeLine("protocol: " & path & " status=" & $served.status &
       " mime=" & served.mime & " len=" & $served.data.len)

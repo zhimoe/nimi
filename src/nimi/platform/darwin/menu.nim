@@ -1,8 +1,8 @@
 ## NSMenu construction from the platform menu description.
 
-import std/[strutils, tables]
+import std/tables
 
-import ../contract
+import ../[accel, contract]
 import ./[objc, types]
 
 const
@@ -56,21 +56,15 @@ proc roleSelector(role: string): SEL =
   else: default(SEL)
 
 proc parseAccel(acc: string): tuple[key: string, mods: NSUInteger] =
-  var key = ""
+  let parsed = parseAccelTokens(acc)
+  if not parsed.ok:
+    return ("", NSUInteger(0))
   var mods = NSUInteger(0)
-  for part in acc.split('+'):
-    let p = part.strip.toLowerAscii
-    case p
-    of "cmd", "command", "super", "meta": mods = mods or ModCommand
-    of "shift": mods = mods or ModShift
-    of "alt", "option": mods = mods or ModOption
-    of "ctrl", "control": mods = mods or ModControl
-    else:
-      if part.strip.len > 0:
-        key = part.strip
-  if key.len == 0 and acc.len == 1:
-    key = acc
-  result = (key, mods)
+  if parsed.cmd: mods = mods or ModCommand
+  if parsed.shift: mods = mods or ModShift
+  if parsed.alt: mods = mods or ModOption
+  if parsed.ctrl: mods = mods or ModControl
+  result = (parsed.key, mods)
 
 const appRoles = ["quit", "about", "hide", "hideOthers", "showAll",
                   "bringAllToFront"]

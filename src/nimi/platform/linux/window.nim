@@ -5,9 +5,7 @@ when not defined(linux):
 
 import std/[monotimes, strutils, tables, unicode, uri]
 
-import ../contract
-import ../unsupported
-import ../../core/[bridge, fileserver]
+import ../[bridge, contract, scheme, unsupported]
 import ./[ffi, menu, state]
 
 const
@@ -46,7 +44,6 @@ const
 type
   SchemeRoot = ref object
     scheme: string
-    server: FileServer
     callback: PlatformSchemeHandler
 
 var
@@ -540,9 +537,6 @@ proc onSchemeRequest(request, data: pointer) {.cdecl.} =
   let served =
     if info.callback != nil:
       info.callback(path)
-    elif info.server != nil:
-      let r = info.server.serve(path)
-      PlatformResource(status: r.status, mime: r.mime, data: r.data)
     else:
       PlatformResource(status: 404, mime: "text/plain", data: "not found")
   var bytes: pointer
@@ -570,12 +564,14 @@ proc ensureScheme(context: pointer, scheme, fileRoot: string,
   if target == nil:
     raise newException(BackendError, "WebKitGTK context is unavailable")
   let key = $cast[uint](target) & ":" & scheme
+  let effectiveCb =
+    if serveCb != nil: serveCb
+    elif fileRoot.len > 0: diskSchemeHandler(fileRoot)
+    else: nil
   if registeredSchemes.hasKey(key):
     let existing = schemeRoots.getOrDefault(key)
     if existing != nil:
-      existing.callback = serveCb
-      if fileRoot.len > 0:
-        existing.server = newFileServer(fileRoot, scheme)
+      existing.callback = effectiveCb
     return
   let security = webkit_web_context_get_security_manager(target)
   if security != nil:
@@ -583,10 +579,7 @@ proc ensureScheme(context: pointer, scheme, fileRoot: string,
                                                           scheme.cstring)
     webkit_security_manager_register_uri_scheme_as_cors_enabled(security,
                                                                 scheme.cstring)
-  let info = SchemeRoot(
-    scheme: scheme,
-    server: (if fileRoot.len > 0: newFileServer(fileRoot, scheme) else: nil),
-    callback: serveCb)
+  let info = SchemeRoot(scheme: scheme, callback: effectiveCb)
   schemeRoots[key] = info
   webkit_web_context_register_uri_scheme(target, scheme.cstring,
                                          cast[pointer](onSchemeRequest),
@@ -632,8 +625,7 @@ proc createWebView(w: LinuxWindow, opts: PlatformWindowOptions) =
       manager, NimiMessageHandlerName.cstring) == 0:
     raise newException(BackendError,
       "Cannot register the WebKit nimi message handler")
-  let source = bridgeJs.replace("__NIMI_SECRET__", opts.secret)
-    .replace("__NIMI_TOKEN__", opts.token)
+  let source = renderBridgeJs(opts.secret, opts.token)
   let script = webkit_user_script_new(source.cstring,
     WebKitUserContentInjectAllFrames, WebKitUserScriptInjectionAtDocumentStart,
     cast[ptr cstring](nil), cast[ptr cstring](nil))

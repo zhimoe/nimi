@@ -1,6 +1,6 @@
 ## Pure Windows menu planning: IDs, roles, effective enabled state and shortcuts.
 import std/[strutils, sets]
-import ../contract
+import ../[accel, contract]
 export contract
 
 type
@@ -24,45 +24,38 @@ type
     shortcuts*: seq[MenuShortcut]
 
 proc parseShortcut*(text: string): MenuShortcut =
+  let parsed = parseAccelTokens(text)
+  if not parsed.ok:
+    raise newException(BackendError, parsed.error)
   result.flags = 1
-  var found = false
-  for token in text.toLowerAscii.split('+'):
-    let part = token.strip
-    case part
-    of "ctrl", "control", "cmd", "command", "meta", "super": result.flags = result.flags or 8
-    of "shift": result.flags = result.flags or 4
-    of "alt", "option": result.flags = result.flags or 16
-    else:
-      if found or part.len == 0: raise newException(BackendError, "Invalid menu shortcut: " & text)
-      found = true
-      if part.len == 1 and part[0] in {'a'..'z', '0'..'9'}:
-        result.key = uint16(ord(part[0].toUpperAscii))
-      elif part.len >= 2 and part[0] == 'f':
-        var n: int
-        try: n = parseInt(part[1..^1])
-        except ValueError: discard
-        if n notin 1..24: raise newException(BackendError, "Invalid function key: " & text)
-        result.key = uint16(111 + n)
-      else:
-        result.key = case part
-          of "enter", "return": 13
-          of "tab": 9
-          of "escape", "esc": 27
-          of "space": 32
-          of "backspace": 8
-          of "delete", "del": 46
-          of "insert": 45
-          of "home": 36
-          of "end": 35
-          of "pageup": 33
-          of "pagedown": 34
-          of "left": 37
-          of "up": 38
-          of "right": 39
-          of "down": 40
-          else: 0
-        if result.key == 0: raise newException(UnsupportedBackendError, "Unsupported menu key: " & part)
-  if not found: raise newException(BackendError, "Shortcut has no key: " & text)
+  if parsed.cmd or parsed.ctrl: result.flags = result.flags or 8
+  if parsed.shift: result.flags = result.flags or 4
+  if parsed.alt: result.flags = result.flags or 16
+  let part = parsed.key
+  if part.len == 1 and part[0] in {'a'..'z', '0'..'9'}:
+    result.key = uint16(ord(part[0].toUpperAscii))
+  elif parsed.fnIndex > 0:
+    result.key = uint16(111 + parsed.fnIndex)
+  else:
+    result.key = case part
+      of "enter", "return": 13
+      of "tab": 9
+      of "escape", "esc": 27
+      of "space": 32
+      of "backspace": 8
+      of "delete", "del": 46
+      of "insert": 45
+      of "home": 36
+      of "end": 35
+      of "pageup": 33
+      of "pagedown": 34
+      of "left": 37
+      of "up": 38
+      of "right": 39
+      of "down": 40
+      else: 0
+    if result.key == 0:
+      raise newException(UnsupportedBackendError, "Unsupported menu key: " & part)
 
 proc planMenu*(menu: PlatformMenu, accelerators = true): MenuPlan =
   var commands: seq[MenuCommand]

@@ -3,8 +3,7 @@
 
 import std/[math, monotimes, strutils, tables]
 
-import ../contract
-import ../../core/bridge
+import ../[bridge, contract, unsupported]
 import ./[menu, objc, protocol, types]
 
 const
@@ -610,9 +609,7 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     let ucc = send0(config, sel("userContentController"))
     sendVoidId2(ucc, sel("addScriptMessageHandler:name:"), delegate,
                 nsString(NimiMessageHandlerName))
-    let scriptSource = bridgeJs
-      .replace("__NIMI_SECRET__", opts.secret)
-      .replace("__NIMI_TOKEN__", opts.token)
+    let scriptSource = renderBridgeJs(opts.secret, opts.token)
     let userScript = cast[MsgSendInitUserScript](msgSend)(
       send0(loadClass("WKUserScript"), sel("alloc")),
       sel("initWithSource:injectionTime:forMainFrameOnly:"),
@@ -643,7 +640,7 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
   sendVoidId(win, sel("makeKeyAndOrderFront:"), nil)
   sendVoidBool(state.nsApp, sel("activateIgnoringOtherApps:"), true)
 
-  result = NativeWindow()
+  result = newUnsupportedNativeWindow("darwin")
   result.id = id
   result.setTitle = proc(title: string) =
     sendVoidId(win, sel("setTitle:"), nsString(title))

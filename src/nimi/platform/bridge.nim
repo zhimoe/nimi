@@ -1,4 +1,4 @@
-## The page-side bridge injected at document start.
+## The page-side bridge injected at document start across WebView backends.
 ##
 ## Protocol:
 ##   page -> app: {t:"call", id, k, method, args}
@@ -8,6 +8,8 @@
 ##                window.__nimi._reject(id, message)
 ##                window.__nimi._chunk(id, chunk)
 ##                window.__nimi._event(name, payload)
+
+import std/strutils
 
 const bridgeJs* = """
 (function () {
@@ -105,5 +107,11 @@ const bridgeJs* = """
 })();
 """
 
-# Kept for code that still asks for the old name.
-const bridgeScript* = bridgeJs
+proc renderBridgeJs*(secret, token: string, preamble: string = ""): string =
+  let injected = bridgeJs
+    .replace("__NIMI_SECRET__", secret)
+    .replace("__NIMI_TOKEN__", token)
+  if preamble.len > 0:
+    preamble & "\n" & injected
+  else:
+    injected

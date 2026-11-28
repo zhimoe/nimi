@@ -8,8 +8,8 @@ when not defined(windows):
 
 import std/[os, strutils, tables, tempfiles, widestrs]
 
-import ../../core/[bridge, fileserver, loop, paths]
-import ../contract
+import ../../paths
+import ../[bridge, contract, loop, scheme]
 
 const
   header = (currentSourcePath.parentDir / "webview2" / "webview2.h")
@@ -101,9 +101,7 @@ const webView2Shim = """
 """
 
 proc bridgeScript*(secret, token: string): string =
-  webView2Shim & "\n" & bridgeJs
-    .replace("__NIMI_SECRET__", secret)
-    .replace("__NIMI_TOKEN__", token)
+  renderBridgeJs(secret, token, webView2Shim)
 
 proc completeReadiness(view: WebView2, ok: bool) =
   let pending = move(view.readyCallbacks)
@@ -211,10 +209,7 @@ proc newWebView2*(parent: pointer, userId: uint64, handler: WindowHandler,
     raise newException(BackendError, "WebView2 requires a parent window")
   var effectiveServe = serveScheme
   if effectiveServe == nil and scheme.len > 0 and fileRoot.len > 0:
-    let fs = newFileServer(fileRoot, scheme)
-    effectiveServe = proc(path: string): PlatformResource {.gcsafe.} =
-      let r = fs.serve(path)
-      PlatformResource(status: r.status, mime: r.mime, data: r.data)
+    effectiveServe = diskSchemeHandler(fileRoot)
 
   result = WebView2(
     userId: userId,

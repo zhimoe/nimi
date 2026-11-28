@@ -1,8 +1,8 @@
 ## GtkMenuBar translation, accelerators and menu role dispatch.
 
-import std/[strutils, tables]
+import std/tables
 
-import ../contract
+import ../[accel, contract]
 import ./[dialogs, ffi, state]
 
 const
@@ -17,52 +17,39 @@ type
     ok*: bool
 
 proc parseAccelerator*(text: string): ParsedAccelerator =
-  var found = false
-  for token in text.toLowerAscii.split('+'):
-    let part = token.strip
-    case part
-    of "ctrl", "control", "cmd", "command", "meta", "super":
-      result.modifiers = result.modifiers or GdkControlMask
-    of "shift":
-      result.modifiers = result.modifiers or GdkShiftMask
-    of "alt", "option":
-      result.modifiers = result.modifiers or GdkMod1Mask
-    else:
-      if found or part.len == 0:
-        return
-      found = true
-      if part.len == 1 and part[0] in {'a'..'z', '0'..'9'}:
-        result.keyval = gdk_unicode_to_keyval(uint32(ord(part[0])))
-      elif part.len >= 2 and part[0] == 'f':
-        var n = 0
-        try:
-          n = parseInt(part[1 .. ^1])
-        except ValueError:
-          discard
-        if n notin 1 .. 24:
-          return
-        result.keyval = cuint(0xffbe + n - 1)
-      else:
-        result.keyval = case part
-          of "enter", "return": 0xff0d'u32
-          of "tab": 0xff09'u32
-          of "escape", "esc": 0xff1b'u32
-          of "space": 0x0020'u32
-          of "backspace": 0xff08'u32
-          of "delete", "del": 0xffff'u32
-          of "insert": 0xff63'u32
-          of "home": 0xff50'u32
-          of "end": 0xff57'u32
-          of "pageup": 0xff55'u32
-          of "pagedown": 0xff56'u32
-          of "left": 0xff51'u32
-          of "up": 0xff52'u32
-          of "right": 0xff53'u32
-          of "down": 0xff54'u32
-          else: 0'u32
-      if result.keyval == 0:
-        return
-  result.ok = found
+  let parsed = parseAccelTokens(text)
+  if not parsed.ok:
+    return
+  if parsed.cmd or parsed.ctrl:
+    result.modifiers = result.modifiers or GdkControlMask
+  if parsed.shift:
+    result.modifiers = result.modifiers or GdkShiftMask
+  if parsed.alt:
+    result.modifiers = result.modifiers or GdkMod1Mask
+  let part = parsed.key
+  if part.len == 1 and part[0] in {'a'..'z', '0'..'9'}:
+    result.keyval = gdk_unicode_to_keyval(uint32(ord(part[0])))
+  elif parsed.fnIndex > 0:
+    result.keyval = cuint(0xffbe + parsed.fnIndex - 1)
+  else:
+    result.keyval = case part
+      of "enter", "return": 0xff0d'u32
+      of "tab": 0xff09'u32
+      of "escape", "esc": 0xff1b'u32
+      of "space": 0x0020'u32
+      of "backspace": 0xff08'u32
+      of "delete", "del": 0xffff'u32
+      of "insert": 0xff63'u32
+      of "home": 0xff50'u32
+      of "end": 0xff57'u32
+      of "pageup": 0xff55'u32
+      of "pagedown": 0xff56'u32
+      of "left": 0xff51'u32
+      of "up": 0xff52'u32
+      of "right": 0xff53'u32
+      of "down": 0xff54'u32
+      else: 0'u32
+  result.ok = result.keyval != 0
 
 proc quitApplication() =
   if linuxState != nil and linuxState.initialized:

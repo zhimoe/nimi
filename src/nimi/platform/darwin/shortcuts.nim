@@ -2,9 +2,9 @@
 ## least-friction system-wide shortcut API on macOS and does not require
 ## Input Monitoring permission.
 
-import std/[dynlib, strutils, tables]
+import std/[dynlib, tables]
 
-import ../contract
+import ../[accel, contract]
 import ./[objc, types]
 
 type
@@ -87,7 +87,7 @@ proc ensureHandler(): bool =
   result = true
 
 proc keyCode(key: string): int =
-  case key.toLowerAscii
+  case key
   of "a": 0
   of "s": 1
   of "d": 2
@@ -163,21 +163,15 @@ proc keyCode(key: string): int =
   else: -1
 
 proc parseAccel(accel: string): tuple[code: int, mods: uint32] =
-  var key = ""
+  let parsed = parseAccelTokens(accel)
+  if not parsed.ok:
+    return (-1, 0'u32)
   var mods = 0'u32
-  for part in accel.split('+'):
-    let p = part.strip.toLowerAscii
-    case p
-    of "cmd", "command", "super", "meta": mods = mods or ModCmd
-    of "shift": mods = mods or ModShift
-    of "alt", "option": mods = mods or ModOption
-    of "ctrl", "control": mods = mods or ModControl
-    else:
-      if part.strip.len > 0:
-        key = part.strip
-  if key.len == 0 and accel.len == 1:
-    key = accel
-  result = (keyCode(key), mods)
+  if parsed.cmd: mods = mods or ModCmd
+  if parsed.shift: mods = mods or ModShift
+  if parsed.alt: mods = mods or ModOption
+  if parsed.ctrl: mods = mods or ModControl
+  result = (keyCode(parsed.key), mods)
 
 proc registerShortcut(accel: string, fn: proc()): bool =
   if gState == nil or not ensureHandler():

@@ -1,6 +1,6 @@
 ## NSApplication lifecycle and the macOS Backend implementation.
 
-import ../contract
+import ../[contract, unsupported]
 import ./[clipboard, cookie, desktop, dialogs, login, menu, nowplaying, objc, shortcuts, tray, types, watch, window]
 
 const
@@ -124,7 +124,9 @@ proc newDarwinBackend*(): Backend =
   if not dispatchAvailable():
     raise newException(BackendError, "libdispatch main queue is unavailable")
   let state = DarwinState(nextWindowId: 1, nextTrayId: 1, nextWatchId: 1)
-  result = Backend(name: "darwin/wkwebview")
+  result = newUnsupportedBackend("darwin")
+  result.name = "darwin/wkwebview"
+  result.shutdown = proc() = discard
   result.capabilities = proc(): set[PlatformCapability] =
     {pcWebView, pcNativeUI, pcCustomScheme, pcTray, pcNotification,
      pcGlobalShortcut, pcLoginItem, pcNowPlaying, pcFileWatch,
