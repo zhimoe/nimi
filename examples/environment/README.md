@@ -51,17 +51,18 @@ macOS 可以运行离屏截图工具验证共享布局，但不能运行 Windows
 ./scripts/test.sh
 
 # 仅环境变量相关
-nim c -r --hints:off --path:src tests/test_environment_model.nim
-nim c -r --hints:off --path:src tests/test_environment_storage.nim
-nim c -r --hints:off --path:src tests/test_environment_app.nim
-nim c -r --hints:off --path:src tests/test_environment_ui.nim   # macOS 写出 /tmp/nimi-env-ui-*.png
+./scripts/test.sh environment
+nim c -r --hints:off --path:src examples/environment/tests/test_environment_model.nim
+nim c -r --hints:off --path:src examples/environment/tests/test_environment_storage.nim
+nim c -r --hints:off --path:src examples/environment/tests/test_environment_app.nim
+nim c -r --hints:off --path:src examples/environment/tests/test_environment_ui.nim   # macOS 写出 /tmp/nimi-env-ui-*.png
 
 # Windows 交叉编译（需要 Zig）
 ./scripts/windows-cross-build.sh amd64
 ./scripts/windows-cross-build.sh arm64
 ```
 
-Windows CI 会运行真实 Win32 绘制与 HKCU 临时变量测试 `tests/test_environment_app_windows.nim`，并构建 `nimi build examples/environment`。
+Windows CI 会运行真实 Win32 绘制与 HKCU 临时变量测试 `examples/environment/tests/test_environment_app_windows.nim`，并构建 `nimi build examples/environment`。
 
 ### 离屏截图
 

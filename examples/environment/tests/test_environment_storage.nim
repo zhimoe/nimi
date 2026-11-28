@@ -1,6 +1,6 @@
 import std/[os, tempfiles, unittest]
 
-import ../examples/environment/[model, storage, theme]
+import ../[model, storage, theme]
 
 proc v(name, value: string,
        kind: EnvironmentKind = ekString): Variable =

@@ -1,5 +1,5 @@
 import std/[json, os, tempfiles, unittest]
-import ../examples/music/session
+import ../session
 import nimi/media/queue
 
 suite "music session":

@@ -2,7 +2,7 @@
 
 import std/[options, strutils]
 
-import ../examples/environment/[envstore, model, service, state, storage]
+import ../[envstore, model, service, state, storage]
 
 type
   MemoryBackend* = ref object

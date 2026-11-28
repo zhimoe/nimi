@@ -1,6 +1,6 @@
 import std/[strutils, unittest]
 
-import ../examples/environment/model
+import ../model
 
 proc v(name, value: string,
        kind: EnvironmentKind = ekString): Variable =

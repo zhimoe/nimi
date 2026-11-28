@@ -6,7 +6,7 @@ import nimi/ui
 when defined(macosx):
   import nimi/render/cg
 
-import ../examples/environment/[model, state, storage, theme, view]
+import ../[model, state, storage, theme, view]
 import ./environment_fixture
 
 proc checkHits(t: Tester) =

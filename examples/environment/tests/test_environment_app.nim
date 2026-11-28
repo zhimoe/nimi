@@ -4,7 +4,7 @@ import std/[os, tables, tempfiles, unittest]
 
 import nimi/ui
 
-import ../examples/environment/[model, state, storage, view]
+import ../[model, state, storage, view]
 import ./environment_fixture
 
 suite "environment app":

@@ -174,9 +174,9 @@ suite "VFS FileServer, multi-mount, and SPA fallback":
     check fs.serve("/missing.js").status == 404
     check fs.serve("/../etc/passwd").status == 404
 
-    # compile-time embedAssets macro test against examples/hello
-    const embedded = embedAssets("../examples/hello")
-    check embedded.len > 0
+    # compile-time embedAssets macro test against local fixture
+    const embedded = embedAssets("fixtures/vfs")
+    check embedded.len == 1
 
 suite "paths, atomic writes, shell safety, logger redaction, watch, window autosave & popup":
   test "atomicWriteFile, window autosave round-trip, and logger secret/path redaction":

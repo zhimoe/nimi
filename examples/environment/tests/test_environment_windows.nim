@@ -1,7 +1,7 @@
 ## @platforms: windows
 ## Windows integration: only a unique temporary HKCU value is touched.
 import std/[os, times, strutils, unittest]
-import ../examples/environment/win_envstore
+import ../win_envstore
 
 suite "Windows environment registry":
   test "Unicode, expansion type, empty value, case-insensitive lookup and deletion":

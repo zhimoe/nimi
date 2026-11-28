@@ -5,7 +5,7 @@ when defined(macosx) or defined(linux):
   import nimi/audio
 when defined(linux):
   putEnv("NIMI_AUDIO_SINK", "fakesink")
-import ../examples/music/services/subsonic
+import ../services/subsonic
 
 suite "Subsonic adapter":
   test "token auth encodes values and preserves reverse proxy path":
