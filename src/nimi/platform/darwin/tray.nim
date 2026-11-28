@@ -6,6 +6,11 @@ import std/tables
 import ../contract
 import ./[menu, objc, types]
 
+var
+  nextTrayId: uint64 = 1
+  trays: Table[uint64, Id]
+  trayTargets: Table[uint64, Id]
+
 proc createTray*(opts: PlatformTrayOptions): NativeTray =
   if gState == nil:
     return nil
@@ -17,9 +22,9 @@ proc createTray*(opts: PlatformTrayOptions): NativeTray =
   if item == nil:
     return nil
 
-  let id = gState.nextTrayId
-  inc gState.nextTrayId
-  gState.trays[id] = item
+  let id = nextTrayId
+  inc nextTrayId
+  trays[id] = item
 
   let button = send0(item, sel("button"))
   if button != nil:
@@ -39,18 +44,20 @@ proc createTray*(opts: PlatformTrayOptions): NativeTray =
     let target = newMenuTarget(h)
     let nsmenu = buildMenu(menu.items, target)
     sendVoidId(item, sel("setMenu:"), nsmenu)
-    let old = gState.trayTargets.getOrDefault(id)
+    let old = trayTargets.getOrDefault(id)
     if old != nil:
-      gState.menuTargets.del(old)
+      if gState != nil:
+        gState.menuTargets.del(old)
       release(old)
-    gState.trayTargets[id] = target
+    trayTargets[id] = target
   result.remove = proc() =
     let bar2 = send0(loadClass("NSStatusBar"), sel("systemStatusBar"))
     if bar2 != nil:
       sendVoidId(bar2, sel("removeStatusItem:"), item)
-    let old = gState.trayTargets.getOrDefault(id)
+    let old = trayTargets.getOrDefault(id)
     if old != nil:
-      gState.menuTargets.del(old)
+      if gState != nil:
+        gState.menuTargets.del(old)
       release(old)
-    gState.trayTargets.del(id)
-    gState.trays.del(id)
+    trayTargets.del(id)
+    trays.del(id)

@@ -8,6 +8,11 @@ import ./[objc, types]
 
 const NimiDesktopObserverClass = "NimiDesktopObserver"
 
+var
+  displayHandler: proc() {.closure.}
+  themeHandler: proc() {.closure.}
+  notificationObserver: Id
+
 proc displaySnapshots(): seq[PlatformDisplay] =
   if gState == nil:
     return @[]
@@ -83,12 +88,12 @@ proc themeSnapshot(): PlatformTheme =
       result.accentB = float32(b)
 
 proc screenParamsChanged(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  if gState != nil and gState.displayHandler != nil:
-    gState.displayHandler()
+  if gState != nil and displayHandler != nil:
+    displayHandler()
 
 proc appearanceChanged(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  if gState != nil and gState.themeHandler != nil:
-    gState.themeHandler()
+  if gState != nil and themeHandler != nil:
+    themeHandler()
 
 proc observerClass(): Id =
   registerClass(NimiDesktopObserverClass, loadClass("NSObject"), [
@@ -100,7 +105,7 @@ proc installDesktopObservers*() =
   if gState == nil:
     return
   let observer = send0(observerClass(), sel("new"))
-  gState.notificationObserver = observer
+  notificationObserver = observer
   let center = send0(loadClass("NSNotificationCenter"), sel("defaultCenter"))
   let screenName = nsConstant(appkit,
     "NSApplicationDidChangeScreenParametersNotification")
@@ -125,8 +130,6 @@ proc installDesktopBackend*(b: Backend) =
   b.cursorPosition = proc(): PlatformPoint = cursorSnapshot()
   b.themeInfo = proc(): PlatformTheme = themeSnapshot()
   b.onDisplayChanged = proc(cb: proc()) =
-    if gState != nil:
-      gState.displayHandler = cb
+    displayHandler = cb
   b.onThemeChanged = proc(cb: proc()) =
-    if gState != nil:
-      gState.themeHandler = cb
+    themeHandler = cb

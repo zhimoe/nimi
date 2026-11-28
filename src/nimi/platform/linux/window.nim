@@ -3,10 +3,10 @@
 when not defined(linux):
   {.error: "The Linux window backend requires Linux".}
 
-import std/[monotimes, strutils, tables, unicode, uri]
+import std/[monotimes, tables, unicode]
 
-import ../[bridge, contract, scheme, unsupported]
-import ./[ffi, menu, state]
+import ../[contract, unsupported]
+import ./[ffi, ime, menu, state, webview]
 
 const
   GdkEventPropagate = 0
@@ -37,18 +37,7 @@ const
   GdkScrollLeft = 2
   GdkScrollRight = 3
 
-  WebKitUserContentInjectAllFrames = 0
-  WebKitUserScriptInjectionAtDocumentStart = 0
-  NimiMessageHandlerName = "nimi"
-
-type
-  SchemeRoot = ref object
-    scheme: string
-    callback: PlatformSchemeHandler
-
 var
-  schemeRoots: Table[string, SchemeRoot]
-  registeredSchemes: Table[string, bool]
   lastClickTime = 0.0
   lastClickX, lastClickY: float32
   lastClickCount = 0
@@ -88,121 +77,6 @@ proc keyName(keyval: cuint): string =
       result = $Rune(unicode)
     except ValueError:
       result = ""
-
-proc updateImeCursor(w: LinuxWindow) =
-  if w == nil or w.imeContext == nil or w.closed:
-    return
-  let surface = w.handler.surface
-  if surface.caretRect == nil:
-    return
-  let caret = surface.caretRect()
-  var area = GdkRectangle(x: cint(caret.x), y: cint(caret.y),
-                          width: cint(max(1.0'f32, caret.w)),
-                          height: cint(max(1.0'f32, caret.h)))
-  gtk_im_context_set_cursor_location(w.imeContext, addr area)
-
-proc utf16Prefix(text: string, characters: int): int =
-  var seen = 0
-  for rune in text.runes:
-    if seen >= characters:
-      break
-    inc seen
-    result += (if int(rune) > 0xffff: 2 else: 1)
-
-proc byteOffsetForUtf16(text: string, units: int): int =
-  var seen = 0
-  for rune in text.runes:
-    if seen >= units:
-      break
-    let code = int(rune)
-    seen += (if code > 0xffff: 2 else: 1)
-    result += (if code < 0x80: 1 elif code < 0x800: 2
-               elif code < 0x10000: 3 else: 4)
-  result = min(result, text.len)
-
-proc onImeCommit(context: pointer, text: cstring, data: pointer) {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed or text == nil:
-    return
-  if w.handler.surface.insertText != nil:
-    try:
-      w.handler.surface.insertText($text, NoTextRange)
-    except CatchableError:
-      discard
-  updateImeCursor(w)
-
-proc onImePreeditChanged(context, data: pointer) {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed:
-    return
-  var text: cstring
-  var cursor: cint
-  gtk_im_context_get_preedit_string(context, addr text,
-                                    cast[ptr pointer](nil), addr cursor)
-  if text == nil:
-    return
-  let preedit = $text
-  g_free(cast[pointer](text))
-  let surface = w.handler.surface
-  if preedit.len == 0:
-    if surface.unmarkText != nil:
-      try:
-        surface.unmarkText()
-      except CatchableError:
-        discard
-  elif surface.setMarkedText != nil:
-    try:
-      surface.setMarkedText(preedit,
-        TextRange(location: utf16Prefix(preedit, int(cursor)), length: 0),
-        NoTextRange)
-    except CatchableError:
-      discard
-  updateImeCursor(w)
-
-proc onImePreeditEnd(context, data: pointer) {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed:
-    return
-  if w.handler.surface.unmarkText != nil:
-    try:
-      w.handler.surface.unmarkText()
-    except CatchableError:
-      discard
-
-proc onImeRetrieveSurrounding(context, data: pointer): cint {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed:
-    return 0
-  let surface = w.handler.surface
-  if surface.textInputActive != nil and not surface.textInputActive():
-    return 0
-  if surface.textLength == nil or surface.attributedSubstring == nil:
-    return 0
-  let length = surface.textLength()
-  if length <= 0 or length > 65535:
-    return 0
-  let text = surface.attributedSubstring(TextRange(location: 0, length: length))
-  if text.len == 0:
-    return 0
-  var caretUnits = length
-  if surface.selectedRange != nil:
-    caretUnits = max(0, min(surface.selectedRange().location, length))
-  let caretBytes = byteOffsetForUtf16(text, caretUnits)
-  gtk_im_context_set_surrounding(context, text.cstring, cint(text.len),
-                                 cint(caretBytes))
-  1
-
-proc onImeDeleteSurrounding(context, offset, nChars: cint,
-                            data: pointer): cint {.cdecl.} =
-  # Deleting surrounding text needs a shared-engine range deletion API.
-  # Returning false lets GTK fall back without corrupting the document.
-  0
-
-proc onRealize(widget, data: pointer) {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed or w.imeContext == nil:
-    return
-  gtk_im_context_set_client_window(w.imeContext, gtk_widget_get_window(widget))
 
 proc modifiersFrom(state: cuint): uint32 =
   if (state and GdkShiftMask) != 0: result = result or KeyShift
@@ -464,189 +338,6 @@ proc onAnimationTick(data: pointer): cint {.cdecl.} =
       gtk_widget_queue_draw(w.webview)
   if w.animating and not w.closed: 1 else: 0
 
-# --- WebKit ----------------------------------------------------------------
-
-proc onWebMessage(manager, result, data: pointer) {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed or result == nil:
-    return
-  let value = webkit_javascript_result_get_js_value(result)
-  if value == nil:
-    return
-  let text = jsc_value_to_string(value)
-  if text == nil:
-    return
-  let message = $text
-  g_free(cast[pointer](text))
-  if w.handler.message != nil:
-    try:
-      w.handler.message(w.id, message)
-    except CatchableError:
-      discard
-
-type
-  GError = object
-    domain: uint32
-    code: cint
-    message: cstring
-
-proc onLoadFailed(view, loadEvent, failingUri, error: pointer,
-                  data: pointer): cint {.cdecl.} =
-  if error != nil:
-    let err = cast[ptr GError](error)
-    let uri = if failingUri != nil: $cast[cstring](failingUri) else: ""
-    stderr.writeLine("nimi: page load failed " & uri & ": " &
-      (if err.message != nil: $err.message else: "unknown"))
-  0
-
-proc onWebTitle(widget, pspec, data: pointer) {.cdecl.} =
-  let w = cast[LinuxWindow](data)
-  if w == nil or w.closed or w.webview == nil:
-    return
-  let title = webkit_web_view_get_title(w.webview)
-  if title == nil:
-    return
-  let value = $title
-  if w.handler.titleChanged != nil:
-    try:
-      w.handler.titleChanged(w.id, value)
-    except CatchableError:
-      discard
-
-proc onEvalDone(view, result, data: pointer) {.cdecl.} =
-  if view == nil or result == nil:
-    return
-  let value = webkit_web_view_evaluate_javascript_finish(view, result, nil)
-  if value != nil:
-    g_object_unref(value)
-
-proc onSchemeRequest(request, data: pointer) {.cdecl.} =
-  let info = cast[SchemeRoot](data)
-  if info == nil or request == nil:
-    return
-  let uriText = webkit_uri_scheme_request_get_uri(request)
-  if uriText == nil:
-    return
-  var path = "/"
-  try:
-    let uri = parseUri($uriText)
-    if uri.path.len > 0:
-      path = uri.path
-  except ValueError:
-    discard
-  let served =
-    if info.callback != nil:
-      info.callback(path)
-    else:
-      PlatformResource(status: 404, mime: "text/plain", data: "not found")
-  var bytes: pointer
-  if served.data.len > 0:
-    bytes = g_bytes_new(served.data.cstring, csize_t(served.data.len))
-  else:
-    bytes = g_bytes_new(nil, 0)
-  if bytes == nil:
-    return
-  let stream = g_memory_input_stream_new_from_bytes(bytes)
-  g_bytes_unref(bytes)
-  if stream == nil:
-    return
-  webkit_uri_scheme_request_finish(request, stream, int64(served.data.len),
-                                   served.mime.cstring)
-  g_object_unref(stream)
-
-proc ensureScheme(context: pointer, scheme, fileRoot: string,
-                  serveCb: PlatformSchemeHandler = nil) =
-  if scheme.len == 0 or (serveCb == nil and fileRoot.len == 0):
-    return
-  let target =
-    if context != nil: context
-    else: webkit_web_context_get_default()
-  if target == nil:
-    raise newException(BackendError, "WebKitGTK context is unavailable")
-  let key = $cast[uint](target) & ":" & scheme
-  let effectiveCb =
-    if serveCb != nil: serveCb
-    elif fileRoot.len > 0: diskSchemeHandler(fileRoot)
-    else: nil
-  if registeredSchemes.hasKey(key):
-    let existing = schemeRoots.getOrDefault(key)
-    if existing != nil:
-      existing.callback = effectiveCb
-    return
-  let security = webkit_web_context_get_security_manager(target)
-  if security != nil:
-    webkit_security_manager_register_uri_scheme_as_secure(security,
-                                                          scheme.cstring)
-    webkit_security_manager_register_uri_scheme_as_cors_enabled(security,
-                                                                scheme.cstring)
-  let info = SchemeRoot(scheme: scheme, callback: effectiveCb)
-  schemeRoots[key] = info
-  webkit_web_context_register_uri_scheme(target, scheme.cstring,
-                                         cast[pointer](onSchemeRequest),
-                                         cast[pointer](info), nil)
-  registeredSchemes[key] = true
-
-proc createWebView(w: LinuxWindow, opts: PlatformWindowOptions) =
-  if not ensureWebKit():
-    raise newException(BackendError,
-      "WebKitGTK 4.1/4.0 runtime is not installed")
-  var context, manager, view: pointer
-  if opts.ephemeral:
-    context = webkit_web_context_new_ephemeral()
-    if context == nil:
-      raise newException(BackendError,
-        "Cannot create a private WebKit context")
-    w.webContext = context
-    view = webkit_web_view_new_with_context(context)
-    if view == nil:
-      raise newException(BackendError, "Cannot create a WebKit web view")
-    manager = webkit_web_view_get_user_content_manager(view)
-    if manager == nil:
-      raise newException(BackendError,
-        "WebKit view has no user content manager")
-    w.userContentManager = manager
-    w.ownsUserContentManager = false
-  else:
-    manager = webkit_user_content_manager_new()
-    if manager == nil:
-      raise newException(BackendError,
-        "Cannot create a WebKit user content manager")
-    w.userContentManager = manager
-    w.ownsUserContentManager = true
-    view = webkit_web_view_new_with_user_content_manager(manager)
-    if view == nil:
-      raise newException(BackendError, "Cannot create a WebKit web view")
-    w.webview = view
-
-  discard g_signal_connect_data(manager,
-    ("script-message-received::" & NimiMessageHandlerName).cstring,
-    cast[pointer](onWebMessage), cast[pointer](w), nil, 0)
-  if webkit_user_content_manager_register_script_message_handler(
-      manager, NimiMessageHandlerName.cstring) == 0:
-    raise newException(BackendError,
-      "Cannot register the WebKit nimi message handler")
-  let source = renderBridgeJs(opts.secret, opts.token)
-  let script = webkit_user_script_new(source.cstring,
-    WebKitUserContentInjectAllFrames, WebKitUserScriptInjectionAtDocumentStart,
-    cast[ptr cstring](nil), cast[ptr cstring](nil))
-  if script != nil:
-    webkit_user_content_manager_add_script(manager, script)
-    webkit_user_script_unref(script)
-  w.webview = view
-  discard g_signal_connect_data(view, "notify::title".cstring,
-                                cast[pointer](onWebTitle),
-                                cast[pointer](w), nil, 0)
-  discard g_signal_connect_data(view, "load-failed".cstring,
-                                cast[pointer](onLoadFailed),
-                                cast[pointer](w), nil, 0)
-  gtk_box_pack_start(w.box, view, 1, 1, 0)
-  if opts.scheme.len > 0 and (opts.serveScheme != nil or opts.fileRoot.len > 0):
-    ensureScheme(context, opts.scheme, opts.fileRoot, opts.serveScheme)
-  if opts.html.len > 0:
-    webkit_web_view_load_html(view, opts.html.cstring, nil)
-  elif opts.url.len > 0:
-    webkit_web_view_load_uri(view, opts.url.cstring)
-
 # --- native window methods -------------------------------------------------
 
 proc requireLive(w: LinuxWindow) =
@@ -767,23 +458,7 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
                                     cast[pointer](onScroll),
                                     cast[pointer](w), nil, 0)
       if opts.ime:
-        w.imeContext = gtk_im_multicontext_new()
-        if w.imeContext != nil:
-          gtk_im_context_set_use_preedit(w.imeContext, 1)
-          discard g_signal_connect_data(w.imeContext, "commit".cstring,
-            cast[pointer](onImeCommit), cast[pointer](w), nil, 0)
-          discard g_signal_connect_data(w.imeContext, "preedit-changed".cstring,
-            cast[pointer](onImePreeditChanged), cast[pointer](w), nil, 0)
-          discard g_signal_connect_data(w.imeContext, "preedit-end".cstring,
-            cast[pointer](onImePreeditEnd), cast[pointer](w), nil, 0)
-          discard g_signal_connect_data(w.imeContext,
-            "retrieve-surrounding".cstring,
-            cast[pointer](onImeRetrieveSurrounding), cast[pointer](w), nil, 0)
-          discard g_signal_connect_data(w.imeContext,
-            "delete-surrounding".cstring,
-            cast[pointer](onImeDeleteSurrounding), cast[pointer](w), nil, 0)
-          discard g_signal_connect_data(drawing, "realize".cstring,
-            cast[pointer](onRealize), cast[pointer](w), nil, 0)
+        attachLinuxIme(w, drawing)
       gtk_box_pack_start(box, drawing, 1, 1, 0)
 
     gtk_widget_show_all(window)

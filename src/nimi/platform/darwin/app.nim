@@ -123,7 +123,7 @@ proc initApp(state: DarwinState, h: AppHandler, opts: AppOptions) =
 proc newDarwinBackend*(): Backend =
   if not dispatchAvailable():
     raise newException(BackendError, "libdispatch main queue is unavailable")
-  let state = DarwinState(nextWindowId: 1, nextTrayId: 1, nextWatchId: 1)
+  let state = DarwinState(nextWindowId: 1)
   result = newUnsupportedBackend("darwin")
   result.name = "darwin/wkwebview"
   result.shutdown = proc() = discard

@@ -7,12 +7,17 @@ import ./[objc, types]
 
 const NimiSchemeHandlerClass = "NimiSchemeHandler"
 
+var
+  schemeRoots: Table[pointer, string]
+  schemeCallbacks: Table[pointer, PlatformSchemeHandler]
+  schemeHandlers: Table[uint64, Id]
+
 proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
                         task: Id) {.cdecl.} =
   if gState == nil:
     return
-  let cb = gState.schemeCallbacks.getOrDefault(self, nil)
-  let root = gState.schemeRoots.getOrDefault(self)
+  let cb = schemeCallbacks.getOrDefault(self, nil)
+  let root = schemeRoots.getOrDefault(self)
   if cb == nil and root.len == 0:
     return
   let request = send0(task, sel("request"))
@@ -70,21 +75,19 @@ proc attachSchemeHandler*(config: Id, scheme, root: string,
   if handler == nil:
     return nil
   if root.len > 0:
-    gState.schemeRoots[handler] = root
+    schemeRoots[handler] = root
   if serveCb != nil:
-    gState.schemeCallbacks[handler] = serveCb
+    schemeCallbacks[handler] = serveCb
   retain(handler)
   sendVoidId2(config, sel("setURLSchemeHandler:forURLScheme:"),
               handler, nsString(scheme))
-  gState.schemeHandlers[windowId] = handler
+  schemeHandlers[windowId] = handler
   result = handler
 
 proc releaseSchemeHandler*(windowId: uint64) =
-  if gState == nil:
-    return
-  let handler = gState.schemeHandlers.getOrDefault(windowId)
+  let handler = schemeHandlers.getOrDefault(windowId)
   if handler != nil:
-    gState.schemeRoots.del(handler)
-    gState.schemeCallbacks.del(handler)
-    gState.schemeHandlers.del(windowId)
+    schemeRoots.del(handler)
+    schemeCallbacks.del(handler)
+    schemeHandlers.del(windowId)
     release(handler)

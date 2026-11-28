@@ -1,5 +1,7 @@
-## Shared Darwin backend state. Kept in one module so app.nim and window.nim
-## can use it without a circular import.
+## Shared Darwin backend state. Single-domain state (shortcuts, file watch,
+## tray, custom schemes, desktop observers) lives privately in its own module;
+## `DarwinState` holds only state shared across `app`, `window`, `surface`,
+## `menu`, and `login`.
 
 import std/tables
 
@@ -13,7 +15,6 @@ type
     handler*: AppHandler
     quitting*: bool
     nextWindowId*: uint64
-    nextTrayId*: uint64
     windowHandlers*: Table[uint64, WindowHandler]
     surfaceHandlers*: Table[uint64, SurfaceHandler]
     surfaceViews*: Table[uint64, Id]
@@ -27,25 +28,9 @@ type
     openedAtLogin*: bool
     menuTargets*: Table[pointer, MenuHandler]
     appMenuTarget*: Id
-    trays*: Table[uint64, Id]
-    trayTargets*: Table[uint64, Id]
-    schemeRoots*: Table[pointer, string]
-    schemeCallbacks*: Table[pointer, PlatformSchemeHandler]
-    schemeHandlers*: Table[uint64, Id]
     imeWindows*: Table[uint64, bool]
     inputContexts*: Table[pointer, Id]
     windowTimers*: Table[uint64, Id]
     animationLast*: Table[uint64, float64]
-    nextWatchId*: uint64
-    watchStreams*: Table[uint64, pointer]
-    watchHandlers*: Table[uint64, proc(e: PlatformFileEvent) {.closure.}]
-    shortcutRefs*: Table[string, pointer]
-    shortcutCallbacks*: Table[uint32, proc()]
-    nextShortcutId*: uint32
-    shortcutHandler*: pointer
-    shortcutsInstalled*: bool
-    displayHandler*: proc() {.closure.}
-    themeHandler*: proc() {.closure.}
-    notificationObserver*: Id
 
 var gState*: DarwinState

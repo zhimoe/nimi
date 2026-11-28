@@ -1,0 +1,148 @@
+## Dynamic bindings for WebKitGTK (4.1 / 4.0), JavaScriptCoreGTK, and libsoup.
+
+import ../contract
+import ./[ffi_core, ffi_gtk]
+
+var
+  webkit_user_content_manager_new*: proc(): pointer {.cdecl.}
+  webkit_user_content_manager_register_script_message_handler*:
+    proc(manager: pointer, name: cstring): cint {.cdecl.}
+  webkit_user_script_new*: proc(source: cstring, injectedFrames, injectionTime: cint,
+                                allowList, blockList: ptr cstring): pointer {.cdecl.}
+  webkit_user_script_unref*: proc(script: pointer) {.cdecl.}
+  webkit_user_content_manager_add_script*: proc(manager, script: pointer) {.cdecl.}
+  webkit_web_view_new_with_user_content_manager*: proc(manager: pointer): pointer {.cdecl.}
+  webkit_web_view_new_with_context*: proc(context: pointer): pointer {.cdecl.}
+  webkit_web_view_get_user_content_manager*: proc(view: pointer): pointer {.cdecl.}
+  webkit_web_context_new_ephemeral*: proc(): pointer {.cdecl.}
+  webkit_web_view_load_html*: proc(view: pointer, content, baseUri: cstring) {.cdecl.}
+  webkit_web_view_load_uri*: proc(view: pointer, uri: cstring) {.cdecl.}
+  webkit_web_view_evaluate_javascript*: proc(view: pointer, script: cstring,
+                                             length: int64, worldName,
+                                             sourceUri: cstring,
+                                             cancellable: pointer,
+                                             callback: GAsyncReadyCallback,
+                                             data: pointer) {.cdecl.}
+  webkit_web_view_evaluate_javascript_finish*: proc(view, result: pointer,
+                                                    error: ptr pointer): pointer {.cdecl.}
+  webkit_web_view_get_title*: proc(view: pointer): cstring {.cdecl.}
+  webkit_web_context_get_default*: proc(): pointer {.cdecl.}
+  webkit_web_context_register_uri_scheme*: proc(context: pointer, scheme: cstring,
+                                                callback: pointer, data: pointer,
+                                                destroy: pointer) {.cdecl.}
+  webkit_web_context_get_security_manager*: proc(context: pointer): pointer {.cdecl.}
+  webkit_security_manager_register_uri_scheme_as_secure*: proc(manager: pointer,
+                                                               scheme: cstring) {.cdecl.}
+  webkit_security_manager_register_uri_scheme_as_cors_enabled*:
+    proc(manager: pointer, scheme: cstring) {.cdecl.}
+  webkit_uri_scheme_request_get_uri*: proc(request: pointer): cstring {.cdecl.}
+  webkit_uri_scheme_request_finish*: proc(request, stream: pointer, length: int64,
+                                          contentType: cstring) {.cdecl.}
+  webkit_javascript_result_get_js_value*: proc(result: pointer): pointer {.cdecl.}
+  jsc_value_to_string*: proc(value: pointer): cstring {.cdecl.}
+  webkit_web_context_get_cookie_manager*: proc(context: pointer): pointer {.cdecl.}
+  webkit_cookie_manager_add_cookie*: proc(manager, cookie: pointer,
+                                          cancellable: pointer,
+                                          callback: GAsyncReadyCallback,
+                                          data: pointer) {.cdecl.}
+  webkit_cookie_manager_get_all_cookies*: proc(manager: pointer,
+                                                cancellable: pointer,
+                                                callback: GAsyncReadyCallback,
+                                                data: pointer) {.cdecl.}
+  soup_cookie_new*: proc(name, value, domain, path: cstring,
+                         maxAge: cint): pointer {.cdecl.}
+  webkit_cookie_manager_get_all_cookies_finish*: proc(manager, result: pointer,
+                                                      error: ptr pointer): ptr GList {.cdecl.}
+  webkit_cookie_manager_delete_all_cookies*: proc(manager: pointer) {.cdecl.}
+  soup_cookie_get_name*: proc(cookie: pointer): cstring {.cdecl.}
+  soup_cookie_get_value*: proc(cookie: pointer): cstring {.cdecl.}
+  soup_cookie_get_domain*: proc(cookie: pointer): cstring {.cdecl.}
+  soup_cookie_get_path*: proc(cookie: pointer): cstring {.cdecl.}
+  soup_cookie_get_secure*: proc(cookie: pointer): cint {.cdecl.}
+  soup_cookie_get_http_only*: proc(cookie: pointer): cint {.cdecl.}
+  soup_cookie_free*: proc(cookie: pointer) {.cdecl.}
+
+proc ensureWebKit*(): bool =
+  ## Loads WebKitGTK 4.1 (preferred) or 4.0. Returns false when no WebKit
+  ## runtime is installed; native-only windows still work.
+  if webkitChecked:
+    return webkitAvailable
+  webkitChecked = true
+  ensureGtk()
+  webkitLib = openGroup("libwebkit2gtk-4.1.so.0|libwebkit2gtk-4.0.so.37|" &
+                        "libwebkit2gtk-4.0.so")
+  if webkitLib.handle == nil:
+    return false
+  jscLib = openGroup("libjavascriptcoregtk-4.1.so.0|" &
+                     "libjavascriptcoregtk-4.0.so.37|" &
+                     "libjavascriptcoregtk-4.0.so")
+  if jscLib.handle == nil:
+    return false
+  soupLib = openGroup("libsoup-3.0.so.0|libsoup-2.4.so.1|libsoup-2.4.so.0")
+  if soupLib.handle == nil:
+    return false
+  try:
+    mustBind(webkit_user_content_manager_new, webkitLib.handle,
+             "webkit_user_content_manager_new")
+    mustBind(webkit_user_content_manager_register_script_message_handler,
+             webkitLib.handle, "webkit_user_content_manager_register_script_message_handler")
+    mustBind(webkit_user_script_new, webkitLib.handle, "webkit_user_script_new")
+    mustBind(webkit_user_script_unref, webkitLib.handle, "webkit_user_script_unref")
+    mustBind(webkit_user_content_manager_add_script, webkitLib.handle,
+             "webkit_user_content_manager_add_script")
+    mustBind(webkit_web_view_new_with_user_content_manager, webkitLib.handle,
+             "webkit_web_view_new_with_user_content_manager")
+    mustBind(webkit_web_view_new_with_context, webkitLib.handle,
+             "webkit_web_view_new_with_context")
+    mustBind(webkit_web_view_get_user_content_manager, webkitLib.handle,
+             "webkit_web_view_get_user_content_manager")
+    mustBind(webkit_web_context_new_ephemeral, webkitLib.handle,
+             "webkit_web_context_new_ephemeral")
+    mustBind(webkit_web_view_load_html, webkitLib.handle, "webkit_web_view_load_html")
+    mustBind(webkit_web_view_load_uri, webkitLib.handle, "webkit_web_view_load_uri")
+    mustBind(webkit_web_view_evaluate_javascript, webkitLib.handle,
+             "webkit_web_view_evaluate_javascript")
+    mustBind(webkit_web_view_evaluate_javascript_finish, webkitLib.handle,
+             "webkit_web_view_evaluate_javascript_finish")
+    mustBind(webkit_web_view_get_title, webkitLib.handle, "webkit_web_view_get_title")
+    mustBind(webkit_web_context_get_default, webkitLib.handle,
+             "webkit_web_context_get_default")
+    mustBind(webkit_web_context_register_uri_scheme, webkitLib.handle,
+             "webkit_web_context_register_uri_scheme")
+    mustBind(webkit_web_context_get_security_manager, webkitLib.handle,
+             "webkit_web_context_get_security_manager")
+    mustBind(webkit_security_manager_register_uri_scheme_as_secure, webkitLib.handle,
+             "webkit_security_manager_register_uri_scheme_as_secure")
+    mustBind(webkit_security_manager_register_uri_scheme_as_cors_enabled,
+             webkitLib.handle,
+             "webkit_security_manager_register_uri_scheme_as_cors_enabled")
+    mustBind(webkit_uri_scheme_request_get_uri, webkitLib.handle,
+             "webkit_uri_scheme_request_get_uri")
+    mustBind(webkit_uri_scheme_request_finish, webkitLib.handle,
+             "webkit_uri_scheme_request_finish")
+    mustBind(webkit_javascript_result_get_js_value, webkitLib.handle,
+             "webkit_javascript_result_get_js_value")
+    mustBind(jsc_value_to_string, jscLib.handle, "jsc_value_to_string")
+    mustBind(webkit_web_context_get_cookie_manager, webkitLib.handle,
+             "webkit_web_context_get_cookie_manager")
+    mustBind(webkit_cookie_manager_delete_all_cookies, webkitLib.handle,
+             "webkit_cookie_manager_delete_all_cookies")
+    mustBind(webkit_cookie_manager_add_cookie, webkitLib.handle,
+             "webkit_cookie_manager_add_cookie")
+    bindOptional(webkit_cookie_manager_get_all_cookies, webkitLib.handle,
+                 "webkit_cookie_manager_get_all_cookies")
+    bindOptional(webkit_cookie_manager_get_all_cookies_finish, webkitLib.handle,
+                 "webkit_cookie_manager_get_all_cookies_finish")
+    mustBind(soup_cookie_new, soupLib.handle, "soup_cookie_new")
+    mustBind(soup_cookie_get_name, soupLib.handle, "soup_cookie_get_name")
+    mustBind(soup_cookie_get_value, soupLib.handle, "soup_cookie_get_value")
+    mustBind(soup_cookie_get_domain, soupLib.handle, "soup_cookie_get_domain")
+    mustBind(soup_cookie_get_path, soupLib.handle, "soup_cookie_get_path")
+    mustBind(soup_cookie_get_secure, soupLib.handle, "soup_cookie_get_secure")
+    mustBind(soup_cookie_get_http_only, soupLib.handle,
+             "soup_cookie_get_http_only")
+    mustBind(soup_cookie_free, soupLib.handle, "soup_cookie_free")
+  except BackendError:
+    return false
+  webkitAvailable = true
+  result = true

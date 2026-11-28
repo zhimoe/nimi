@@ -9,6 +9,18 @@
 | 了解当前优先级和任务 | [路线图](05-roadmap.md#当前执行计划)、[Backlog](backlog/README.md) |
 | 开发 WebView / 原生 UI | [异步 IPC](29-async-ipc.md)、[原生 UI](03-native-ui.md)、[输入法](24-m6-ime.md) |
 
+## 源码模块导航
+
+每个核心包目录下均提供自包含的职责、入口、依赖边界与独立验证命令说明：
+
+| 模块目录 | 职责边界 |
+|---|---|
+| [`src/nimi/core/`](../src/nimi/core/README.md) | 应用生命周期、窗口与 WebView 桥接、同步/后台/流式 IPC、VFS 与桌面能力策略 |
+| [`src/nimi/ui/`](../src/nimi/ui/README.md) | 原生即时模式 UI 引擎、双遍布局、编辑/IME、虚拟列表与离线 `Tester` |
+| [`src/nimi/platform/`](../src/nimi/platform/README.md) | 跨平台契约（`contract`）与 macOS / Windows / Linux 三端宿主实现 |
+| [`src/nimi/render/`](../src/nimi/render/README.md) | `Scene` 显示列表渲染器（CoreGraphics / Metal / GDI / Cairo） |
+| [`src/nimi/cli/`](../src/nimi/cli/README.md) | `nimi` 命令行工具链（配置、脚手架、TS 生成、热重载与三端打包） |
+
 ## 完整索引
 
 | 文档 | 内容 | 适合谁 |

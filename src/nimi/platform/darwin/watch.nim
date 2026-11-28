@@ -46,13 +46,18 @@ let
   releaseStream = cast[proc(streamRef: pointer) {.cdecl.}](
     symAddr(fsevents, "FSEventStreamRelease"))
 
+var
+  nextWatchId: uint64 = 1
+  watchStreams: Table[uint64, pointer]
+  watchHandlers: Table[uint64, proc(e: PlatformFileEvent) {.closure.}]
+
 proc eventCallback(streamRef: pointer, clientInfo: pointer, numEvents: uint,
                    eventPaths: pointer, eventFlags: ptr uint32,
                    eventIds: ptr uint64) {.cdecl.} =
   if gState == nil or clientInfo == nil:
     return
   let id = cast[uint64](clientInfo)
-  let handler = gState.watchHandlers.getOrDefault(id)
+  let handler = watchHandlers.getOrDefault(id)
   if handler == nil:
     return
   let paths = cast[ptr UncheckedArray[cstring]](eventPaths)
@@ -73,8 +78,8 @@ proc watchFiles*(path: string, handler: proc(e: PlatformFileEvent)): NativeFileW
   let paths = sendId1(loadClass("NSArray"), sel("arrayWithObject:"), nsString(path))
   if paths == nil:
     return nil
-  let id = gState.nextWatchId
-  inc gState.nextWatchId
+  let id = nextWatchId
+  inc nextWatchId
   var context = FSEventStreamContext(version: 0, info: cast[pointer](id))
   let stream = createStream(nil, eventCallback, addr context, paths,
                             KFSEventStreamEventIdSinceNow, 0.12,
@@ -86,14 +91,14 @@ proc watchFiles*(path: string, handler: proc(e: PlatformFileEvent)): NativeFileW
   if not startStream(stream):
     releaseStream(stream)
     return nil
-  gState.watchStreams[id] = stream
-  gState.watchHandlers[id] = handler
+  watchStreams[id] = stream
+  watchHandlers[id] = handler
   result = NativeFileWatcher(id: id)
   result.close = proc() =
-    let s = gState.watchStreams.getOrDefault(id)
+    let s = watchStreams.getOrDefault(id)
     if s != nil:
       stopStream(s)
       invalidateStream(s)
       releaseStream(s)
-    gState.watchStreams.del(id)
-    gState.watchHandlers.del(id)
+    watchStreams.del(id)
+    watchHandlers.del(id)

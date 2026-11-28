@@ -55,6 +55,13 @@ let
                                 data: pointer): OSStatus {.cdecl.}](
     symAddr(carbon, "GetEventParameter"))
 
+var
+  shortcutRefs: Table[string, pointer]
+  shortcutCallbacks: Table[uint32, proc()]
+  nextShortcutId: uint32
+  shortcutHandler: pointer
+  shortcutsInstalled: bool
+
 proc hotKeyHandler(callRef: pointer, event: EventRef,
                    userData: pointer): OSStatus {.cdecl.} =
   var hotKeyID: EventHotKeyID
@@ -63,7 +70,7 @@ proc hotKeyHandler(callRef: pointer, event: EventRef,
                                  uint32(sizeof(EventHotKeyID)), nil,
                                  addr hotKeyID)
   if status == 0 and gState != nil:
-    let cb = gState.shortcutCallbacks.getOrDefault(hotKeyID.id)
+    let cb = shortcutCallbacks.getOrDefault(hotKeyID.id)
     if cb != nil:
       cb()
   result = 0
@@ -71,7 +78,7 @@ proc hotKeyHandler(callRef: pointer, event: EventRef,
 proc ensureHandler(): bool =
   if gState == nil:
     return false
-  if gState.shortcutsInstalled:
+  if shortcutsInstalled:
     return true
   if getApplicationEventTarget == nil or installEventHandler == nil:
     return false
@@ -82,8 +89,8 @@ proc ensureHandler(): bool =
                                    1, addr spec, nil, addr handler)
   if status != 0:
     return false
-  gState.shortcutHandler = handler
-  gState.shortcutsInstalled = true
+  shortcutHandler = handler
+  shortcutsInstalled = true
   result = true
 
 proc keyCode(key: string): int =
@@ -176,13 +183,13 @@ proc parseAccel(accel: string): tuple[code: int, mods: uint32] =
 proc registerShortcut(accel: string, fn: proc()): bool =
   if gState == nil or not ensureHandler():
     return false
-  if gState.shortcutRefs.hasKey(accel):
+  if shortcutRefs.hasKey(accel):
     return false
   let parsed = parseAccel(accel)
   if parsed.code < 0:
     return false
-  inc gState.nextShortcutId
-  let id = gState.nextShortcutId
+  inc nextShortcutId
+  let id = nextShortcutId
   var hotKeyRef: EventHotKeyRef
   let status = registerEventHotKey(uint32(parsed.code), parsed.mods,
                                    EventHotKeyID(signature: HotKeySignature,
@@ -190,30 +197,26 @@ proc registerShortcut(accel: string, fn: proc()): bool =
                                    getApplicationEventTarget(), 0, addr hotKeyRef)
   if status != 0 or hotKeyRef == nil:
     return false
-  gState.shortcutRefs[accel] = hotKeyRef
-  gState.shortcutCallbacks[id] = fn
+  shortcutRefs[accel] = hotKeyRef
+  shortcutCallbacks[id] = fn
   result = true
 
 proc unregisterShortcut(accel: string): bool =
   if gState == nil:
     return false
-  let hotKeyRef = gState.shortcutRefs.getOrDefault(accel)
+  let hotKeyRef = shortcutRefs.getOrDefault(accel)
   if hotKeyRef == nil:
     return false
   result = unregisterEventHotKey(hotKeyRef) == 0
-  gState.shortcutRefs.del(accel)
-  # Remove the callback by scanning the id table is not needed for a demo;
-  # the id is reclaimed by the process lifetime. Keep the table bounded.
-  if gState.shortcutCallbacks.len > 64:
-    gState.shortcutCallbacks.clear()
+  shortcutRefs.del(accel)
+  if shortcutCallbacks.len > 64:
+    shortcutCallbacks.clear()
 
 proc unregisterAllShortcuts*() =
-  if gState == nil:
-    return
-  for _, hotKeyRef in gState.shortcutRefs:
+  for _, hotKeyRef in shortcutRefs:
     discard unregisterEventHotKey(hotKeyRef)
-  gState.shortcutRefs.clear()
-  gState.shortcutCallbacks.clear()
+  shortcutRefs.clear()
+  shortcutCallbacks.clear()
 
 proc installShortcutBackend*(b: Backend) =
   if b == nil:
