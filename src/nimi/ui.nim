@@ -1,4 +1,4 @@
-import ./ui/[context, tester]
+import ./ui/[context, tester, view]
 import ./keys
 
-export context, tester, keys
+export context, tester, view, keys

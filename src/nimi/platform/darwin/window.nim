@@ -1,7 +1,7 @@
 ## NSWindow + WKWebView + the runtime-defined delegate that receives page
 ## messages and window close events.
 
-import std/[math, monotimes, strutils, tables]
+import std/[math, monotimes, tables]
 
 import ../[bridge, contract, unsupported]
 import ./[menu, objc, protocol, types]

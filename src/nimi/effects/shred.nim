@@ -142,3 +142,72 @@ proc advance*(sim: ShredSim, dt: float32): int =
     sim.step(sim.config.step)
     sim.lag -= sim.config.step
     inc result
+
+proc pushMaskVert(v: var seq[float32], x, y, u, vv: float32) {.inline.} =
+  v.add x
+  v.add y
+  v.add u
+  v.add vv
+
+proc pushMaskQuad(v: var seq[float32],
+                  ax, ay, bx, by, cx, cy, dx, dy: float32,
+                  u0, v0, u1, v1: float32) =
+  pushMaskVert(v, ax, ay, u0, v0)
+  pushMaskVert(v, bx, by, u1, v0)
+  pushMaskVert(v, cx, cy, u1, v1)
+  pushMaskVert(v, ax, ay, u0, v0)
+  pushMaskVert(v, cx, cy, u1, v1)
+  pushMaskVert(v, dx, dy, u0, v1)
+
+proc shredMaskVertices*(sim: ShredSim, sourceW, sourceH, maskW, maskH: int,
+                        stageW, stageH, slot, cardTop: float32): seq[float32] =
+  ## Build `(x, y, u, v)` triangle vertices in mask-texture space for GPU mask passes.
+  let sxScale = float32(maskW) / max(stageW, 1)
+  let syScale = float32(maskH) / max(stageH, 1)
+  let paperX = stageW / 2 - float32(sourceW) / 2
+  let c = sim.config
+  let stripW = c.width / float32(c.count)
+  let segH = c.height / float32(c.segments)
+
+  if cardTop < slot:
+    let visibleH = min(float32(sourceH), slot - cardTop)
+    if visibleH > 0.5:
+      let v1 = visibleH / float32(sourceH)
+      pushMaskQuad(result,
+                   paperX * sxScale, cardTop * syScale,
+                   (paperX + c.width) * sxScale, cardTop * syScale,
+                   (paperX + c.width) * sxScale, (cardTop + visibleH) * syScale,
+                   paperX * sxScale, (cardTop + visibleH) * syScale,
+                   0, 0, 1, v1)
+
+  for i in 0 ..< c.count:
+    let nodes = sim.strips[i].nodes
+    if nodes.len < 2:
+      continue
+    let half = stripW * 0.46
+    var left = newSeq[tuple[x, y: float32]](nodes.len)
+    var right = newSeq[tuple[x, y: float32]](nodes.len)
+    for k in 0 ..< nodes.len:
+      let before = nodes[max(0, k - 1)]
+      let after = nodes[min(nodes.len - 1, k + 1)]
+      var tx = after.x - before.x
+      var ty = after.y - before.y
+      let tl = max(0.0001'f32, hypot(tx, ty))
+      tx /= tl
+      ty /= tl
+      left[k] = (x: paperX + nodes[k].x - ty * half,
+                 y: slot + nodes[k].y + tx * half)
+      right[k] = (x: paperX + nodes[k].x + ty * half,
+                  y: slot + nodes[k].y - tx * half)
+    let u0 = float32(i) / float32(c.count)
+    let u1 = float32(i + 1) / float32(c.count)
+    for k in 0 ..< nodes.len - 1:
+      let sy = float32(c.segments - 1 - k) * segH
+      let v0 = sy / float32(sourceH)
+      let v1 = (sy + segH) / float32(sourceH)
+      pushMaskQuad(result,
+                   left[k + 1].x * sxScale, left[k + 1].y * syScale,
+                   right[k + 1].x * sxScale, right[k + 1].y * syScale,
+                   right[k].x * sxScale, right[k].y * syScale,
+                   left[k].x * sxScale, left[k].y * syScale,
+                   u0, v0, u1, v1)

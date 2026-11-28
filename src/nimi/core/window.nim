@@ -311,43 +311,11 @@ proc newWindow*(opts: WindowOptions): Window =
   if o.onJsError != nil:
     win.jsErrorListeners.add o.onJsError
 
-  var surface = SurfaceHandler(windowId: id)
-  if o.content != nil:
-    let content = o.content
-    surface.draw = proc(ctx: pointer, width, height: float32) =
-      discard drawContent(content, ctx, width, height)
-    surface.mouseDown = proc(x, y: float32, clicks: int) =
-      content.handleMouseDown(x, y, clicks)
-    surface.mouseUp = proc(x, y: float32) = content.handleMouseUp(x, y)
-    surface.mouseMoved = proc(x, y: float32) = content.handleMouseMove(x, y)
-    surface.scroll = proc(x, y, dy: float32) = content.handleScroll(x, y, dy)
-    surface.scrollHorizontal = proc(x, y, dx: float32): bool =
-      content.handleHorizontalScroll(x, y, dx)
-    surface.keyDown = proc(key: string, modifiers: uint32) =
-      content.handleKeyDown(key, modifiers)
-    surface.copy = proc() = content.copySelection()
-    surface.cut = proc() = content.cutSelection()
-    surface.paste = proc() = content.paste()
-    surface.selectAll = proc() = content.selectAll()
-    surface.cancelInput = proc(composition: bool) = content.cancelInput(composition)
-    surface.undo = proc() = content.undo()
-    surface.redo = proc() = content.redo()
-    surface.insertText = proc(text: string, replacement: TextRange) =
-      content.insertText(text, replacement)
-    surface.setMarkedText = proc(text: string, selected, replacement: TextRange) =
-      content.setMarkedText(text, selected, replacement)
-    surface.unmarkText = proc() = content.unmarkText()
-    surface.hasMarkedText = proc(): bool = content.hasMarkedText()
-    surface.textInputActive = proc(): bool = content.textInputActive()
-    surface.markedRange = proc(): TextRange = content.markedRange()
-    surface.selectedRange = proc(): TextRange = content.selectedRange()
-    surface.attributedSubstring = proc(range: TextRange): string =
-      content.attributedSubstring(range)
-    surface.textLength = proc(): int = content.textLength()
-    surface.characterIndexAt = proc(x, y: float32): int =
-      content.characterIndexAt(x, y)
-    surface.caretRect = proc(): PlatformRect = content.caretRect()
-    surface.command = proc(selector: string): bool = content.handleCommand(selector)
+  let surface =
+    if o.content != nil and o.content.attachSurface != nil:
+      o.content.attachSurface(id)
+    else:
+      SurfaceHandler(windowId: id)
 
   let h = WindowHandler(
     windowId: id,
@@ -438,17 +406,21 @@ proc newWindow*(opts: WindowOptions): Window =
     if saved.maximized and not o.fixedSize and win.native != nil and win.native.zoom != nil:
       try: win.native.zoom()
       except CatchableError: discard
-  if o.content != nil:
+  if o.content != nil and o.content.bindWindow != nil:
     let wid = win.id
-    o.content.engine.requestFrame = proc() =
+    let reqFrame = proc() =
       let w = windows.getOrDefault(wid)
       if w != nil:
         w.invalidate()
-    if currentBackend.clipboard != nil:
-      o.content.engine.clipboardRead = proc(): string =
-        currentBackend.clipboard.readText()
-      o.content.engine.clipboardWrite = proc(text: string) =
-        currentBackend.clipboard.writeText(text)
+    let clipRead =
+      if currentBackend.clipboard != nil:
+        (proc(): string = currentBackend.clipboard.readText())
+      else: nil
+    let clipWrite =
+      if currentBackend.clipboard != nil:
+        (proc(text: string) = currentBackend.clipboard.writeText(text))
+      else: nil
+    o.content.bindWindow(reqFrame, clipRead, clipWrite)
   windows[id] = win
   focusedWindowId = id
   win.focused = true

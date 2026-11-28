@@ -6,13 +6,10 @@
 ##   2. a full-screen shader samples the mask and the paper texture, then the
 ##      slot hardware is drawn as solid geometry.
 ##
-## This is intentionally independent of AppKit: callers can render to an
-## offscreen texture (tests/smoke) or attach the renderer to a CAMetalLayer
-## drawable in a native window. All calls are main-thread only.
-
-import std/[math]
-
-import ../effects/shred
+## This is intentionally independent of AppKit and effect simulations: callers
+## pass mask `(x, y, u, v)` triangle vertices (or any simulation providing
+## `shredMaskVertices`) and render to an offscreen texture or CAMetalLayer.
+## All calls are main-thread only.
 
 when defined(macosx):
   import ../platform/darwin/objc
@@ -249,79 +246,7 @@ fragment float4 fs_solid(constant float4 &color [[buffer(0)]]) {
     m.targetW = w
     m.targetH = h
 
-  proc pushVert(v: var seq[float32], x, y, u, vv: float32) =
-    v.add x
-    v.add y
-    v.add u
-    v.add vv
-
-  proc pushQuad(v: var seq[float32],
-                ax, ay, bx, by, cx, cy, dx, dy: float32,
-                u0, v0, u1, v1: float32) =
-    # two triangles: a,b,c and a,c,d
-    pushVert(v, ax, ay, u0, v0)
-    pushVert(v, bx, by, u1, v0)
-    pushVert(v, cx, cy, u1, v1)
-    pushVert(v, ax, ay, u0, v0)
-    pushVert(v, cx, cy, u1, v1)
-    pushVert(v, dx, dy, u0, v1)
-
-  proc buildMaskVerts(m: MetalShred, sim: ShredSim, stageW, stageH, slot,
-                      cardTop: float32): seq[float32] =
-    let sxScale = float32(m.maskW) / max(stageW, 1)
-    let syScale = float32(m.maskH) / max(stageH, 1)
-    let paperX = stageW / 2 - float32(m.sourceW) / 2
-    let c = sim.config
-    let stripW = c.width / float32(c.count)
-    let segH = c.height / float32(c.segments)
-
-    # Intact card above the slot. Only the visible source rows are encoded.
-    if cardTop < slot:
-      let visibleH = min(float32(m.sourceH), slot - cardTop)
-      if visibleH > 0.5:
-        let v1 = visibleH / float32(m.sourceH)
-        pushQuad(result,
-                 (paperX) * sxScale, cardTop * syScale,
-                 (paperX + c.width) * sxScale, cardTop * syScale,
-                 (paperX + c.width) * sxScale, (cardTop + visibleH) * syScale,
-                 (paperX) * sxScale, (cardTop + visibleH) * syScale,
-                 0, 0, 1, v1)
-
-    for i in 0 ..< c.count:
-      let nodes = sim.strips[i].nodes
-      if nodes.len < 2:
-        continue
-      let half = stripW * 0.46
-      var left = newSeq[tuple[x, y: float32]](nodes.len)
-      var right = newSeq[tuple[x, y: float32]](nodes.len)
-      for k in 0 ..< nodes.len:
-        let before = nodes[max(0, k - 1)]
-        let after = nodes[min(nodes.len - 1, k + 1)]
-        var tx = after.x - before.x
-        var ty = after.y - before.y
-        let tl = max(0.0001'f32, hypot(tx, ty))
-        tx /= tl
-        ty /= tl
-        left[k] = (x: paperX + nodes[k].x - ty * half,
-                   y: slot + nodes[k].y + tx * half)
-        right[k] = (x: paperX + nodes[k].x + ty * half,
-                    y: slot + nodes[k].y - tx * half)
-      let u0 = float32(i) / float32(c.count)
-      let u1 = float32(i + 1) / float32(c.count)
-      for k in 0 ..< nodes.len - 1:
-        let sy = float32(c.segments - 1 - k) * segH
-        let v0 = sy / float32(m.sourceH)
-        let v1 = (sy + segH) / float32(m.sourceH)
-        pushQuad(result,
-                 left[k + 1].x * sxScale, left[k + 1].y * syScale,
-                 right[k + 1].x * sxScale, right[k + 1].y * syScale,
-                 right[k].x * sxScale, right[k].y * syScale,
-                 left[k].x * sxScale, left[k].y * syScale,
-                 u0, v0, u1, v1)
-
-  proc encodeMask(m: MetalShred, sim: ShredSim, stageW, stageH, slot,
-                  cardTop: float32, cb: Id) =
-    let verts = m.buildMaskVerts(sim, stageW, stageH, slot, cardTop)
+  proc encodeMask(m: MetalShred, verts: openArray[float32], cb: Id) =
     var idx = 0
     if verts.len > 0:
       let bytes = verts.len * 4
@@ -491,21 +416,21 @@ fragment float4 fs_solid(constant float4 &color [[buffer(0)]]) {
       return false
     result = true
 
-  proc renderToTarget*(m: MetalShred, sim: ShredSim, stageW, stageH, slot,
-                       cardTop: float32, target: Id): bool =
+  proc renderMaskToTarget*(m: MetalShred, maskVerts: openArray[float32],
+                           stageW, stageH, slot: float32, target: Id): bool =
     if m == nil or not m.ok or target == nil:
       return false
     let cb = send0(m.queue, mtlSel("commandBuffer"))
     if cb == nil:
       return false
-    m.encodeMask(sim, stageW, stageH, slot, cardTop, cb)
+    m.encodeMask(maskVerts, cb)
     m.encodeLayer(stageW, stageH, slot, target, cb)
     sendVoid(cb, mtlSel("commit"))
     sendVoid(cb, mtlSel("waitUntilCompleted"))
     result = true
 
-  proc renderToLayer*(m: MetalShred, sim: ShredSim, layer: Id,
-                      stageW, stageH, slot, cardTop: float32): bool =
+  proc renderMaskToLayer*(m: MetalShred, maskVerts: openArray[float32],
+                          layer: Id, stageW, stageH, slot: float32): bool =
     ## Render one frame into a CAMetalLayer's next drawable. The mask pass and
     ## the layer pass are encoded into one command buffer, then presented.
     if m == nil or not m.ok or layer == nil:
@@ -519,21 +444,21 @@ fragment float4 fs_solid(constant float4 &color [[buffer(0)]]) {
     let cb = send0(m.queue, mtlSel("commandBuffer"))
     if cb == nil:
       return false
-    m.encodeMask(sim, stageW, stageH, slot, cardTop, cb)
+    m.encodeMask(maskVerts, cb)
     m.encodeLayer(stageW, stageH, slot, target, cb)
     sendVoidId(cb, mtlSel("presentDrawable:"), drawable)
     sendVoid(cb, mtlSel("commit"))
     result = true
 
-  proc renderOffscreen*(m: MetalShred, sim: ShredSim, width, height: int,
-                        slot, cardTop: float32): seq[uint8] =
+  proc renderMaskOffscreen*(m: MetalShred, maskVerts: openArray[float32],
+                            width, height: int, slot: float32): seq[uint8] =
     if m == nil or not m.ok:
       return
     m.ensureTarget(width, height)
     if m.targetTex == nil:
       return
-    if not m.renderToTarget(sim, float32(width), float32(height), slot,
-                            cardTop, m.targetTex):
+    if not m.renderMaskToTarget(maskVerts, float32(width), float32(height),
+                                slot, m.targetTex):
       return
     let stride = width * 4
     result = newSeq[uint8](stride * height)
@@ -549,6 +474,33 @@ fragment float4 fs_solid(constant float4 &color [[buffer(0)]]) {
       let b = result[p]
       result[p] = result[p + 2]
       result[p + 2] = b
+
+  proc renderToTarget*[S](m: MetalShred, sim: S, stageW, stageH, slot,
+                          cardTop: float32, target: Id): bool =
+    mixin shredMaskVertices
+    if m == nil or not m.ok or target == nil:
+      return false
+    let verts = shredMaskVertices(sim, m.sourceW, m.sourceH, m.maskW, m.maskH,
+                                  stageW, stageH, slot, cardTop)
+    m.renderMaskToTarget(verts, stageW, stageH, slot, target)
+
+  proc renderToLayer*[S](m: MetalShred, sim: S, layer: Id,
+                         stageW, stageH, slot, cardTop: float32): bool =
+    mixin shredMaskVertices
+    if m == nil or not m.ok or layer == nil:
+      return false
+    let verts = shredMaskVertices(sim, m.sourceW, m.sourceH, m.maskW, m.maskH,
+                                  stageW, stageH, slot, cardTop)
+    m.renderMaskToLayer(verts, layer, stageW, stageH, slot)
+
+  proc renderOffscreen*[S](m: MetalShred, sim: S, width, height: int,
+                           slot, cardTop: float32): seq[uint8] =
+    mixin shredMaskVertices
+    if m == nil or not m.ok:
+      return
+    let verts = shredMaskVertices(sim, m.sourceW, m.sourceH, m.maskW, m.maskH,
+                                  float32(width), float32(height), slot, cardTop)
+    m.renderMaskOffscreen(verts, width, height, slot)
 
 proc close*(m: MetalShred) =
   ## Release Metal textures, pipelines, buffers, queue, and device. Safe to
