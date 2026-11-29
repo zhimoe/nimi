@@ -15,12 +15,19 @@ typedef struct NimiCookie {
 } NimiCookie;
 typedef void (*NimiCookiesDone)(void *context, uintptr_t request, NimiCookie *cookies,
                                 unsigned count, int32_t status);
+typedef void (*NimiEvalDone)(void *context, uintptr_t request,
+                             char *result_json, char *error_text);
 
 typedef struct NimiWebResource {
     const char *data;
     size_t length;
+    const char *file_path;
+    int64_t file_offset;
+    int64_t content_length;
     const char *mime;
+    const char *content_range;
     int status;
+    int accept_ranges;
 } NimiWebResource;
 
 typedef struct NimiWebView2Callbacks {
@@ -28,11 +35,13 @@ typedef struct NimiWebView2Callbacks {
     void (*message)(void *context, char *text);
     void (*error)(void *context, char *text);
     void (*finalized)(void *context);
-    int (*serve_resource)(void *context, char *path, NimiWebResource *out_res);
+    int (*serve_resource)(void *context, char *path, char *http_method,
+                          char *range_header, NimiWebResource *out_res);
     void (*free_resource)(NimiWebResource *res);
     void *context;
 } NimiWebView2Callbacks;
 
+int nimi_webview2_available(const wchar_t *loader_hint);
 NimiWebView2 *nimi_webview2_create(void *parent, const wchar_t *user_data_folder,
     const wchar_t *loader_hint, const wchar_t *scheme, const wchar_t *file_root,
     const wchar_t *bridge_script, NimiWebView2Callbacks callbacks,
@@ -45,6 +54,8 @@ void nimi_webview2_load_html(NimiWebView2 *view, const wchar_t *html,
                              const wchar_t *base_url);
 void nimi_webview2_load_url(NimiWebView2 *view, const wchar_t *url);
 void nimi_webview2_eval(NimiWebView2 *view, const wchar_t *js);
+int32_t nimi_webview2_eval_async(NimiWebView2 *view, uintptr_t request,
+                                 const wchar_t *params_json, NimiEvalDone done);
 int32_t nimi_webview2_read_cookies(NimiWebView2 *view, uintptr_t request, NimiCookiesDone done);
 int32_t nimi_webview2_clear_cookies(NimiWebView2 *view);
 void nimi_webview2_close(NimiWebView2 *view);

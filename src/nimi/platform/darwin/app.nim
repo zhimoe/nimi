@@ -130,7 +130,9 @@ proc newDarwinBackend*(): Backend =
   result.capabilities = proc(): set[PlatformCapability] =
     {pcWebView, pcNativeUI, pcCustomScheme, pcTray, pcNotification,
      pcGlobalShortcut, pcLoginItem, pcNowPlaying, pcFileWatch,
-     pcPopupMenu, pcClipboardHTML}
+     pcPopupMenu, pcClipboardHTML, pcSingleInstance}
+  result.webViewAvailable = proc(): bool =
+    darwinWebViewAvailable()
   result.clipboard = newDarwinClipboard()
   result.dialogs = newDarwinDialogs()
   installDesktopBackend(result)

@@ -9,7 +9,7 @@
 - 带窗口流控 ack 的双向 `Channel[T]` 与消息批处理（单向流式 `sendChunk` / `stream` 与 `AbortSignal` 已落地）。
 - preload、trusted/untrusted、页面下载/权限、`WebViewAvailable`。
 - 变体对象（discriminated union）的自动 TypeScript 映射（结构体、枚举、数组、`Option`、`Table` 已落地）。
-- 自定义协议异步/流式响应、Range、CORS 与缓存（多挂载点与 SPA fallback 已落地）。
+- 自定义路由的异步流式响应、CORS 与缓存策略。
 
 ## 原生 UI
 

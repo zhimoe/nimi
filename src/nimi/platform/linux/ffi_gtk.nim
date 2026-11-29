@@ -236,6 +236,7 @@ proc ensureGtk*() =
            "g_signal_handlers_disconnect_matched")
   mustBind(g_type_check_instance_is_a, gobjectLib.handle,
            "g_type_check_instance_is_a")
+  mustBind(g_unix_input_stream_new, gioLib.handle, "g_unix_input_stream_new")
   mustBind(g_memory_input_stream_new_from_bytes, gioLib.handle,
            "g_memory_input_stream_new_from_bytes")
   mustBind(g_bus_get_sync, gioLib.handle, "g_bus_get_sync")

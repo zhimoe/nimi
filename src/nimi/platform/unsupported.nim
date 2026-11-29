@@ -87,6 +87,8 @@ proc newUnsupportedNativeWindow*(platform: string): NativeWindow =
     unsupported(platform, "NativeWindow.loadURL")
   result.eval = proc(js: string) =
     unsupported(platform, "NativeWindow.eval")
+  result.evalWithResult = proc(js: string, cb: PlatformEvalCallback) =
+    unsupported(platform, "NativeWindow.evalWithResult")
   result.requestFrame = proc() =
     unsupported(platform, "NativeWindow.requestFrame")
   result.startAnimation = proc(fps: int) =
@@ -110,6 +112,8 @@ proc newUnsupportedBackend*(platform: string): Backend =
   result = Backend()
   result.capabilities = proc(): set[PlatformCapability] =
     {}
+  result.webViewAvailable = proc(): bool =
+    false
   result.init = proc(h: AppHandler, opts: AppOptions) =
     unsupported(platform, "Backend.init")
   result.run = proc() =

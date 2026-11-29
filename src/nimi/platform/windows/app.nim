@@ -5,7 +5,7 @@ when not defined(windows):
 import std/[tables, widestrs]
 
 import ../[contract, unsupported]
-import ./[clipboard, desktop, dialogs, host_ffi, menuplan, shortcuts, state, watch, webview2, window]
+import ./[clipboard, desktop, dialogs, host_ffi, login, menuplan, nowplaying, shortcuts, state, watch, webview2, window]
 import ./menu as winMenu
 import ./tray as winTray
 
@@ -42,6 +42,7 @@ proc shutdownWindows() =
     currentMenuHandler = MenuHandler()
     currentMenuPlan = MenuPlan()
     unregisterAllWindowsShortcuts()
+    shutdownWindowsNowPlaying()
     resetDesktopHandlers()
     winTray.closeTray()
     closeWatches()
@@ -76,7 +77,16 @@ proc newWindowsBackend*(): Backend =
   result.dialogs = newUnsupportedDialogs("windows")
   result.capabilities = proc(): set[PlatformCapability] =
     {pcWebView, pcNativeUI, pcCustomScheme, pcTray, pcNotification,
-     pcGlobalShortcut, pcFileWatch, pcPopupMenu, pcClipboardHTML}
+     pcGlobalShortcut, pcLoginItem, pcNowPlaying, pcFileWatch,
+     pcPopupMenu, pcClipboardHTML, pcSingleInstance}
+  result.webViewAvailable = proc(): bool =
+    webView2Available()
+  result.setOpenAtLogin = proc(enabled: bool) =
+    login.setOpenAtLogin(enabled)
+  result.openAtLogin = proc(): bool =
+    login.openAtLogin()
+  result.wasOpenedAtLogin = proc(): bool =
+    login.wasOpenedAtLogin()
 
   installFileDialogs(result.dialogs)
   result.dialogs.message = proc(title, text: string): int =
@@ -103,6 +113,7 @@ proc newWindowsBackend*(): Backend =
     initialized = true
     ownsHost = true
     appHandler = h
+    configuredWinLoginId = opts.identifier
     callbackError = ""
 
   result.shutdown = proc() =
@@ -166,6 +177,7 @@ proc newWindowsBackend*(): Backend =
 
   installDesktopBackend(result, requireDesktop)
   installShortcutBackend(result, ownsHostFn)
+  installNowPlayingBackend(result, requireDesktop)
 
   result.setMenu = proc(menu: PlatformMenu, handler: MenuHandler) =
     if not ownsHost or not initialized or hostMainThread() == 0:

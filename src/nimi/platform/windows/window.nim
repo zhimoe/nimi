@@ -5,7 +5,7 @@ when not defined(windows):
 import std/[monotimes, tables, widestrs]
 
 import ../[contract, unsupported]
-import ./[desktop, host_ffi, ime, input, menuplan, shortcuts, state, watch, webview2]
+import ./[desktop, host_ffi, ime, input, menuplan, nowplaying, shortcuts, state, watch, webview2]
 import ./menu as winMenu
 
 proc frameNow(): float64 =
@@ -103,6 +103,12 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
     if message == 0x8005: # NIMI_WATCH_READY from the dispatch window.
       dispatchWatch(wp)
       return 0
+    if message == 0x8006: # NIMI_MEDIA_READY from SMTC worker callbacks.
+      dispatchWindowsMediaCommands()
+      return 0
+    if message == 0x0319: # WM_APPCOMMAND hardware media keys.
+      let appCmd = int((uint(lp) shr 16) and 0x0fff'u)
+      return int(handleAppCommandMedia(appCmd))
     let state = windowStates.getOrDefault(window)
     if state == nil:
       return 0
@@ -408,6 +414,9 @@ proc createWindowsWindow*(opts: PlatformWindowOptions, handler: WindowHandler,
   result.zoom = proc() =
     requireLive(state)
     hostZoom(state.handle)
+  result.evalWithResult = proc(js: string, cb: PlatformEvalCallback) =
+    if cb != nil:
+      cb("", "Window has no web page")
 
   hostShow(handle, 5)
   syncIme(state)
@@ -419,6 +428,8 @@ proc createWindowsWindow*(opts: PlatformWindowOptions, handler: WindowHandler,
       webview.loadURL(url)
     result.eval = proc(js: string) =
       webview.eval(js)
+    result.evalWithResult = proc(js: string, cb: PlatformEvalCallback) =
+      webview.evalWithResult(js, cb)
     result.requestFrame = proc() = discard
     webview.focus()
     if opts.html.len > 0:

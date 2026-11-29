@@ -283,6 +283,7 @@ proc onDestroy(widget, data: pointer) {.cdecl.} =
   if w == nil or w.closed:
     return
   w.closed = true
+  cancelLinuxWindowEvals(w.id)
   if w.animationSource != 0:
     discard g_source_remove(w.animationSource)
     w.animationSource = 0
@@ -298,6 +299,7 @@ proc onDestroy(widget, data: pointer) {.cdecl.} =
   if w.webContext != nil:
     g_object_unref(w.webContext)
     w.webContext = nil
+  releaseWebViewScheme(w.webview)
   w.webview = nil
   w.drawing = nil
   w.content = nil
@@ -615,6 +617,14 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
                                         nil, nil, nil,
                                         cast[GAsyncReadyCallback](onEvalDone),
                                         view)
+  result.evalWithResult = proc(js: string, cb: PlatformEvalCallback) =
+    if w == nil or w.closed or w.window == nil:
+      if cb != nil: cb("", "Window closed")
+      return
+    if not w.usesWebView or w.webview == nil:
+      if cb != nil: cb("", "Window has no web page")
+      return
+    evalLinuxWebView(w, js, cb)
   result.requestFrame = proc() =
     if w == nil or w.closed:
       return

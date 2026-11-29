@@ -1,5 +1,6 @@
-## Local-file audio playback. Main-thread API; close explicitly before shutdown.
-## Streaming and alternate decoders will use a separate backend.
+## Local-file audio playback across macOS (AVAudioPlayer), Linux (GStreamer),
+## and Windows (WAV / Media Foundation + waveOut). Main-thread API; close
+## explicitly before shutdown.
 import std/[os, math]
 when defined(macosx):
   import std/[dynlib, tables]
@@ -10,6 +11,9 @@ when defined(macosx):
 elif defined(linux):
   import ./env
   import ./platform/linux/gst
+elif defined(windows):
+  import ./env
+  import ./platform/windows/audio as winAudio
 
 type AudioPlayer* = ref object
   when defined(macosx):
@@ -17,6 +21,8 @@ type AudioPlayer* = ref object
   elif defined(linux):
     gstPlayer, gstBus: pointer
     finished: bool
+  elif defined(windows):
+    winHandle: winAudio.WinAudioHandle
   path*: string
   onFinished*: proc(success: bool) {.closure.}
 
@@ -48,6 +54,18 @@ when defined(linux):
         let callback = p.onFinished
         try:
           callback(false)
+        except CatchableError as error:
+          stderr.writeLine("Audio completion callback: " & error.msg)
+elif defined(windows):
+  proc pollWin(p: AudioPlayer) =
+    if p == nil or p.winHandle == nil:
+      return
+    let completion = winAudio.cTakeFinished(p.winHandle)
+    if completion != 0:
+      if p.onFinished != nil:
+        let callback = p.onFinished
+        try:
+          callback(completion > 0)
         except CatchableError as error:
           stderr.writeLine("Audio completion callback: " & error.msg)
 
@@ -87,6 +105,11 @@ proc close*(p: AudioPlayer) =
     if p.gstPlayer != nil:
       gst.gst_object_unref(p.gstPlayer)
       p.gstPlayer = nil
+  elif defined(windows):
+    if p.winHandle != nil:
+      let h = p.winHandle
+      p.winHandle = nil
+      winAudio.cClose(h)
   p.path = ""
   p.onFinished = nil
 
@@ -132,9 +155,6 @@ proc openAudio*(path: string): AudioPlayer =
         if sink != nil:
           if sinkName == "fakesink":
             gst.g_object_set(sink, "sync".cstring, cint(1), nil)
-          # playbin takes over the sink reference passed through the
-          # audio-sink property; unref'ing the factory reference here can free
-          # the sink while the pipeline still holds it.
           gst.g_object_set(player, "audio-sink".cstring, sink, nil)
       let uri = gst.gst_filename_to_uri(absolutePath(path).cstring, nil)
       if uri == nil:
@@ -158,6 +178,10 @@ proc openAudio*(path: string): AudioPlayer =
         gst.gst_object_unref(player)
     result = AudioPlayer(gstPlayer: player, gstBus: bus,
                          path: absolutePath(path))
+  elif defined(windows):
+    let forceFake = getEnv(EnvNimiAudioSink) == "fakesink"
+    let handle = winAudio.openWinAudio(path, forceFake)
+    result = AudioPlayer(winHandle: handle, path: absolutePath(path))
   else:
     raise newException(IOError, "No local audio backend for this platform")
 
@@ -173,6 +197,11 @@ proc playing*(p: AudioPlayer): bool =
     var state: cint
     discard gst.gst_element_get_state(p.gstPlayer, addr state, nil, 0)
     state == gst.GstStatePlaying and not p.finished
+  elif defined(windows):
+    if p == nil or p.winHandle == nil:
+      return false
+    p.pollWin()
+    p.winHandle != nil and winAudio.cPlaying(p.winHandle) != 0
   else: false
 
 proc duration*(p: AudioPlayer): float64 =
@@ -190,6 +219,12 @@ proc duration*(p: AudioPlayer): float64 =
         nanoseconds > 0:
       return float64(nanoseconds) / 1_000_000_000.0
     0.0
+  elif defined(windows):
+    if p == nil or p.winHandle == nil:
+      return 0.0
+    p.pollWin()
+    if p.winHandle == nil: 0.0 else: float64(winAudio.cDuration(p.winHandle))
+  else: 0.0
 
 proc position*(p: AudioPlayer): float64 =
   when defined(macosx):
@@ -206,6 +241,13 @@ proc position*(p: AudioPlayer): float64 =
         nanoseconds > 0:
       return float64(nanoseconds) / 1_000_000_000.0
     0.0
+  elif defined(windows):
+    if p == nil or p.winHandle == nil:
+      return 0.0
+    let pos = float64(winAudio.cPosition(p.winHandle))
+    p.pollWin()
+    if p.winHandle == nil: 0.0 else: pos
+  else: 0.0
 
 proc seek*(p: AudioPlayer, seconds: float64) =
   if classify(seconds) in {fcNan, fcInf, fcNegInf}: return
@@ -222,6 +264,9 @@ proc seek*(p: AudioPlayer, seconds: float64) =
           var state: cint
           discard gst.gst_element_get_state(p.gstPlayer, addr state, nil,
                                             1_000_000_000'u64)
+  elif defined(windows):
+    if p != nil and p.winHandle != nil:
+      winAudio.cSeek(p.winHandle, cdouble(clamp(seconds, 0.0, max(0.0, p.duration))))
 
 proc setVolume*(p: AudioPlayer, volume: float32) =
   if classify(volume) in {fcNan, fcInf, fcNegInf}: return
@@ -232,6 +277,9 @@ proc setVolume*(p: AudioPlayer, volume: float32) =
     if p != nil and p.gstPlayer != nil:
       gst.g_object_set(p.gstPlayer, "volume".cstring,
                        cdouble(clamp(volume, 0'f32, 1'f32)), nil)
+  elif defined(windows):
+    if p != nil and p.winHandle != nil:
+      winAudio.cSetVolume(p.winHandle, cfloat(clamp(volume, 0'f32, 1'f32)))
 
 proc play*(p: AudioPlayer): bool =
   when defined(macosx):
@@ -249,6 +297,13 @@ proc play*(p: AudioPlayer): bool =
         cint(gst.GstSeekFlagFlush), 0)
     let changed = gst.gst_element_set_state(p.gstPlayer, gst.GstStatePlaying)
     return changed != gst.GstStateChangeFailure
+  elif defined(windows):
+    if p == nil or p.winHandle == nil:
+      return false
+    p.pollWin()
+    if p.winHandle == nil:
+      return false
+    return winAudio.cPlay(p.winHandle) != 0
   else:
     false
 
@@ -263,3 +318,7 @@ proc pause*(p: AudioPlayer) =
         var state: cint
         discard gst.gst_element_get_state(p.gstPlayer, addr state, nil,
                                           1_000_000_000'u64)
+  elif defined(windows):
+    if p != nil and p.winHandle != nil:
+      winAudio.cPause(p.winHandle)
+      p.pollWin()

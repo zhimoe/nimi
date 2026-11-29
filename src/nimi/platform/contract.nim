@@ -44,12 +44,23 @@ type
     dark*: bool
     accentR*, accentG*, accentB*: float32
 
+  PlatformSchemeRequest* = object
+    path*: string
+    httpMethod*: string
+    rangeHeader*: string
+
   PlatformResource* = object
     status*: int
     mime*: string
     data*: string
+    contentLength*: int64
+    contentRange*: string
+    acceptRanges*: bool
+    filePath*: string        ## A disk body uses fileOffset and contentLength.
+    fileOffset*: int64
 
-  PlatformSchemeHandler* = proc(path: string): PlatformResource {.closure, gcsafe.}
+  PlatformSchemeHandler* = proc(req: PlatformSchemeRequest): PlatformResource {.closure, gcsafe.}
+  PlatformEvalCallback* = proc(resultJson: string, error: string) {.closure.}
 
   PlatformWindowOptions* = object
     title*: string
@@ -223,6 +234,7 @@ type
     loadHTML*: proc(html: string, baseURL: string) {.closure.}
     loadURL*: proc(url: string) {.closure.}
     eval*: proc(js: string) {.closure.}
+    evalWithResult*: proc(js: string, cb: PlatformEvalCallback) {.closure.}
     requestFrame*: proc() {.closure.}
     startAnimation*: proc(fps: int) {.closure.}
     stopAnimation*: proc() {.closure.}
@@ -236,6 +248,7 @@ type
   Backend* = ref object
     name*: string
     capabilities*: proc(): set[PlatformCapability] {.closure.}
+    webViewAvailable*: proc(): bool {.closure.}
     init*: proc(h: AppHandler, opts: AppOptions) {.closure.}
     run*: proc() {.closure.}
     quit*: proc() {.closure.}

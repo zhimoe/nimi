@@ -96,9 +96,8 @@ proc newWindow*(opts: WindowOptions): Window =
   var schemeCallback: PlatformSchemeHandler = nil
   if o.files != nil:
     let fs = o.files
-    schemeCallback = proc(path: string): PlatformResource {.gcsafe.} =
-      let r = fs.serve(path)
-      PlatformResource(status: r.status, mime: r.mime, data: r.data)
+    schemeCallback = proc(req: PlatformSchemeRequest): PlatformResource {.gcsafe.} =
+      fs.serveResource(req.path, req.rangeHeader, req.httpMethod)
 
   let popts = PlatformWindowOptions(
     title: o.title,

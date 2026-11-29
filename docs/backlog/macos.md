@@ -9,7 +9,7 @@
 - 共用 IPC 计划见 [核心与工具链](core.md)。
 - preload、trusted/untrusted 页面、下载与权限回调、`WebViewAvailable`、GPU 进程 ID。
 - Eval 返回值与页面导航失败回调。
-- 自定义协议：多 scheme/多 root、CORS、Range/分块、缓存与 SPA fallback。
+- 自定义协议：每个窗口的多 scheme 注册、CORS 与缓存策略。
 
 ## 原生 UI 与输入
 

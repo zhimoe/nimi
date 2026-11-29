@@ -1,7 +1,7 @@
 ## NSWindow + WKWebView + the runtime-defined delegate that receives page
 ## messages and window close events.
 
-import std/[math, monotimes, tables]
+import std/[math, monotimes, strutils, tables]
 
 import ../[bridge, contract, unsupported]
 import ./[menu, objc, protocol, surface, types]
@@ -10,6 +10,93 @@ export surface.keyName
 const
   NimiMessageHandlerName = "nimi"
   NimiWindowDelegateClass = "NimiWindowDelegate"
+
+type
+  EvalBlockDescriptor {.bycopy.} = object
+    reserved: uint
+    size: uint
+
+  EvalBlock {.bycopy.} = object
+    isa: pointer
+    flags: int32
+    reserved: int32
+    invoke: pointer
+    descriptor: ptr EvalBlockDescriptor
+    requestId: uint64
+
+  PendingDarwinEval = object
+    windowId: uint64
+    cb: PlatformEvalCallback
+
+var
+  evalBlockDesc = EvalBlockDescriptor(reserved: 0, size: uint(sizeof(EvalBlock)))
+  pendingDarwinEvals: Table[uint64, PendingDarwinEval]
+  nextDarwinEvalId: uint64 = 0
+
+proc wkJsErrorString(err: Id): string =
+  if err == nil:
+    return "JavaScript evaluation failed"
+  let userInfo = send0(err, sel("userInfo"))
+  if userInfo != nil:
+    let jsMsg = sendId1(userInfo, sel("objectForKey:"),
+                        nsString("WKJavaScriptExceptionMessage"))
+    if jsMsg != nil:
+      let text = goString(jsMsg)
+      if text.len > 0:
+        let nameObj = sendId1(userInfo, sel("objectForKey:"),
+                              nsString("WKJavaScriptExceptionName"))
+        let errName = if nameObj != nil: goString(nameObj) else: ""
+        if errName.len > 0 and not text.startsWith(errName):
+          return errName & ": " & text
+        return text
+  let desc = goString(send0(err, sel("localizedDescription")))
+  if desc.len > 0: desc else: "JavaScript evaluation failed"
+
+proc evalBlockDone(blk: ptr EvalBlock, res: Id, err: Id) {.cdecl.} =
+  if blk == nil:
+    return
+  let reqId = blk.requestId
+  var item: PendingDarwinEval
+  if not pendingDarwinEvals.pop(reqId, item) or item.cb == nil:
+    return
+  if err != nil:
+    item.cb("", wkJsErrorString(err))
+  elif res == nil:
+    item.cb("", "")
+  else:
+    item.cb(goString(res), "")
+
+proc cancelDarwinWindowEvals(windowId: uint64) =
+  var ids: seq[uint64]
+  for reqId, item in pendingDarwinEvals:
+    if item.windowId == windowId:
+      ids.add reqId
+  for reqId in ids:
+    var item: PendingDarwinEval
+    if pendingDarwinEvals.pop(reqId, item) and item.cb != nil:
+      item.cb("", "Window closed")
+
+proc callDarwinAsyncJs(windowId: uint64, webView: Id, body: string,
+                       done: PlatformEvalCallback) =
+  if webView == nil:
+    if done != nil: done("", "Window has no web view")
+    return
+  inc nextDarwinEvalId
+  let reqId = nextDarwinEvalId
+  var stackBlock = EvalBlock(isa: stackBlockIsa, invoke: cast[pointer](evalBlockDone),
+                             descriptor: addr evalBlockDesc, requestId: reqId)
+  let blk = blockCopy(addr stackBlock)
+  if blk == nil:
+    done("", "Cannot allocate WKWebView completion handler")
+    return
+  defer: blockRelease(blk)
+  pendingDarwinEvals[reqId] = PendingDarwinEval(windowId: windowId, cb: done)
+  withPool(proc() =
+    let world = send0(loadClass("WKContentWorld"), sel("pageWorld"))
+    cast[MsgSendCallAsyncJS](msgSend)(
+      webView,
+      sel("callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:"),
+      nsString(body), nil, nil, world, cast[pointer](blk)))
 
 proc windowLookupId(delegate: Id): uint64 =
   if gState == nil:
@@ -60,6 +147,7 @@ proc windowWillClose(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
   gState.surfaceViews.del(id)
   gState.surfaceHandlers.del(id)
   gState.imeWindows.del(id)
+  cancelDarwinWindowEvals(id)
   releaseSchemeHandler(id)
 
 proc didReceiveScriptMessage(self: Id, cmd: SEL, controller: Id,
@@ -372,6 +460,8 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     result.loadHTML = proc(html: string, baseURL: string) = discard
     result.loadURL = proc(url: string) = discard
     result.eval = proc(js: string) = discard
+    result.evalWithResult = proc(js: string, cb: PlatformEvalCallback) =
+      if cb != nil: cb("", "Window has no web page")
     result.requestFrame = proc() =
       sendVoidBool(surfaceView, sel("setNeedsDisplay:"), true)
     result.startAnimation = proc(fps: int) =
@@ -455,10 +545,16 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     result.eval = proc(js: string) =
       sendVoidId2(webView, sel("evaluateJavaScript:completionHandler:"),
                  nsString(js), nil)
+    result.evalWithResult = proc(js: string, cb: PlatformEvalCallback) =
+      runEvalWithEnvelope(js,
+        proc(asyncBody: string, done: PlatformEvalCallback) =
+          callDarwinAsyncJs(id, webView, asyncBody, done),
+        cb)
     result.requestFrame = proc() = discard
     result.startAnimation = proc(fps: int) = discard
     result.stopAnimation = proc() = discard
     result.destroy = proc() =
+      cancelDarwinWindowEvals(id)
       let u = state.userContentControllers.getOrDefault(id)
       if u != nil:
         sendVoidId(u, sel("removeScriptMessageHandlerForName:"),

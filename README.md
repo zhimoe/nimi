@@ -21,6 +21,13 @@ Nimi 保留 MyGo 的架构与开发体验——系统 WebView + 类型化 IPC + 
 - **打包与跨平台构建**：macOS `.app`（自动捆绑第三方 `.dylib`） / DMG / 签名与公证钩子，Windows exe / manifest / `zig cc` 交叉编译绿色版与 Inno Setup 脚本，Linux `.desktop` / `.deb`，并提供 GitHub Actions 三平台 Release 自动构建与资产发布。
 - **验证**：三平台 ~2s 静态类型与未使用导入门禁（`./scripts/check.sh`）通过；本地 macOS 36 个测试文件（202 项断言）与 11 项窗口/WebView/Metal 冒烟通过，Linux 40 个测试文件、Windows 42 个测试文件自动发现执行。构建和人工验收记录见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
 
+## WebView 与桌面集成
+
+- `webViewAvailable()` 可在 `app.run()` 前探测系统 WebView。页面加载后，`win.eval(js, callback)` 在主线程回传 JSON 或错误，`win.evalFuture(js)` 返回 `Future[JsonNode]`。两者都会等待 JavaScript Promise。需要 Nim 类型时可用 `evalAs[T]` 或 `evalAsFuture[T]`。
+- 在 `app.run()` 前检查 `app.requestSingleInstanceLock()`，第二次启动返回 `false` 时退出。主实例通过 `app.onSecondInstance` 收到参数和工作目录，深链同时传给 `app.onOpenURL`。
+- `app.setOpenAtLogin` 在 Windows 使用当前用户的启动项，在 Linux 使用 XDG Autostart。`app.wasOpenedAtLogin()` 可识别登录启动。Windows 本地播放使用 `nimi/audio`，通过 `setNowPlaying` 和 `onMediaCommand` 接入系统媒体控制。
+- 页面从 `WindowOptions.files` 加载媒体时，可将 `window.nimi.fileURL("/track.mp3")` 用作 `<audio>` 或 `<video>` 的地址。磁盘资源支持单段 HTTP Range 和分块读取。详见 [FileServer](docs/15-m5-file-server.md)。
+
 ## 为什么
 
 - **Nim 的形态**：编译为 C、ARC/atomicArc、小二进制、强宏能力、直接 C/ObjC FFI。

@@ -5,14 +5,16 @@
 ## - Disk directory roots with path-traversal protection (`newFileServer`)
 ## - Zero-extraction compile-time embedded VFS (`embedAssets` + `newMemoryFileServer`)
 ## - Thread-safe runtime multi-mount prefixes (`mount` / `mountMemory`, e.g. `/blobs`)
+## - HTTP `Range` requests (`206 Partial Content`, `416 Range Not Satisfiable`,
+##   `Content-Range`, `Accept-Ranges: bytes`, slice-only disk reads for large media)
 ## - Optional SPA fallback (`spaFallback = true`) and custom route handlers
 
 import std/[locks, macros, options, os, strutils, tables]
 
-import ../platform/scheme
+import ../platform/[contract, scheme]
 
 export options
-export scheme.mimeFor
+export scheme.mimeFor, scheme.ByteRangeKind, scheme.ByteRange, scheme.parseHttpByteRange
 
 type
   VirtualFile* = tuple[path: string, data: string]
@@ -21,6 +23,9 @@ type
     data*: string
     mime*: string
     status*: int
+    contentLength*: int64
+    contentRange*: string
+    acceptRanges*: bool
 
   MountEntry = object
     prefix: string
@@ -55,6 +60,15 @@ proc normalizePrefix(prefix: string): string =
 
 proc notFound*(): FileResult =
   FileResult(data: "not found", mime: "text/plain", status: 404)
+
+proc toFileResult(r: PlatformResource): FileResult =
+  FileResult(
+    data: r.data,
+    mime: r.mime,
+    status: r.status,
+    contentLength: r.resourceLength(),
+    contentRange: r.contentRange,
+    acceptRanges: r.acceptRanges)
 
 proc newFileServer*(root: string, scheme: string = "nimi",
                     spaFallback: bool = false): FileServer =
@@ -125,33 +139,26 @@ proc setCustomHandler*(fs: FileServer, handler: CustomRouteHandler) =
   fs.customHandler = handler
   release(fs.lock)
 
-proc serveFromDisk(diskRoot, rel: string): Option[FileResult] =
-  let hit = serveDiskResource(diskRoot, rel)
-  if hit.isSome:
-    let r = hit.get
-    return some(FileResult(data: r.data, mime: r.mime, status: r.status))
-  none(FileResult)
-
-proc serveFromMemory(mem: Table[string, string], rel: string): Option[FileResult] =
+proc serveFromMemory(mem: Table[string, string], rel, rangeHeader,
+                     httpMethod: string): Option[PlatformResource] =
   if mem.hasKey(rel):
-    return some(FileResult(
-      data: mem[rel],
-      mime: mimeFor(splitFile(rel).ext),
-      status: 200))
+    return some(applyRangeToBuffer(
+      mem[rel], mimeFor(splitFile(rel).ext), rangeHeader, httpMethod))
   let asIndex = rel & "/index.html"
   if mem.hasKey(asIndex):
-    return some(FileResult(
-      data: mem[asIndex],
-      mime: "text/html",
-      status: 200))
-  none(FileResult)
+    return some(applyRangeToBuffer(
+      mem[asIndex], "text/html", rangeHeader, httpMethod))
+  none(PlatformResource)
 
-proc serve*(fs: FileServer, requestPath: string): FileResult =
+proc serveResource*(fs: FileServer, requestPath: string, rangeHeader: string = "",
+                    httpMethod: string = "GET",
+                    stripUrlSuffix = false): PlatformResource =
+  let missing = PlatformResource(status: 404, mime: "text/plain", data: "not found")
   if fs == nil:
-    return notFound()
-  let (ok, rel) = normalizeSchemeRelPath(requestPath)
+    return missing
+  let (ok, rel) = normalizeSchemeRelPath(requestPath, stripUrlSuffix)
   if not ok:
-    return notFound()
+    return missing
 
   var handler: CustomRouteHandler
   var mountsSnapshot: seq[MountEntry]
@@ -165,7 +172,13 @@ proc serve*(fs: FileServer, requestPath: string): FileResult =
   if handler != nil:
     let custom = handler("/" & rel)
     if custom.isSome:
-      return custom.get
+      let res = custom.get
+      if res.status == 200 and res.contentRange.len == 0 and
+          (rangeHeader.len > 0 or httpMethod.toUpperAscii() == "HEAD"):
+        return applyRangeToBuffer(res.data, res.mime, rangeHeader, httpMethod)
+      return PlatformResource(status: res.status, mime: res.mime, data: res.data,
+        contentLength: res.contentLength, contentRange: res.contentRange,
+        acceptRanges: res.acceptRanges)
 
   # 1. Check mounted sub-prefixes (longest prefix match wins).
   var bestIdx = -1
@@ -186,25 +199,25 @@ proc serve*(fs: FileServer, requestPath: string): FileResult =
       elif rel.len == m.prefix.len: "index.html"
       else: rel[m.prefix.len + 1 .. ^1]
     if m.isMemory:
-      let hit = serveFromMemory(m.memoryFiles, subRel)
+      let hit = serveFromMemory(m.memoryFiles, subRel, rangeHeader, httpMethod)
       if hit.isSome:
         return hit.get
     else:
-      let hit = serveFromDisk(m.diskRoot, subRel)
+      let hit = serveDiskResource(m.diskRoot, subRel, rangeHeader, httpMethod)
       if hit.isSome:
         return hit.get
 
   # 2. Check primary in-memory VFS root.
   if hasMem:
     acquire(fs.lock)
-    let hit = serveFromMemory(fs.memoryRoot, rel)
+    let hit = serveFromMemory(fs.memoryRoot, rel, rangeHeader, httpMethod)
     release(fs.lock)
     if hit.isSome:
       return hit.get
 
   # 3. Check primary disk root.
   if fs.root.len > 0:
-    let hit = serveFromDisk(fs.root, rel)
+    let hit = serveDiskResource(fs.root, rel, rangeHeader, httpMethod)
     if hit.isSome:
       return hit.get
 
@@ -212,34 +225,60 @@ proc serve*(fs: FileServer, requestPath: string): FileResult =
   if fs.spaFallback and splitFile(rel).ext.len == 0:
     if hasMem:
       acquire(fs.lock)
-      let hit = serveFromMemory(fs.memoryRoot, "index.html")
+      let hit = serveFromMemory(fs.memoryRoot, "index.html", rangeHeader, httpMethod)
       release(fs.lock)
       if hit.isSome:
         return hit.get
     if fs.root.len > 0:
-      let hit = serveFromDisk(fs.root, "index.html")
+      let hit = serveDiskResource(fs.root, "index.html", rangeHeader, httpMethod)
       if hit.isSome:
         return hit.get
 
-  notFound()
+  missing
+
+proc serve*(fs: FileServer, requestPath: string, rangeHeader: string = "",
+            httpMethod: string = "GET"): FileResult =
+  let resource = fs.serveResource(requestPath, rangeHeader, httpMethod,
+                                  stripUrlSuffix = true)
+  result = toFileResult(resource)
+  if httpMethod.toUpperAscii() == "HEAD":
+    result.data = ""
+  elif resource.filePath.len > 0:
+    try:
+      result.data = readDiskResource(resource)
+    except IOError, OSError:
+      result = notFound()
 
 macro embedAssets*(dirPath: untyped): seq[VirtualFile] =
   ## Compile-time directory walker that embeds an entire frontend build folder
   ## (e.g. `embedAssets("../web/dist")`) into a `seq[VirtualFile]` via `staticRead`.
   if dirPath.kind notin {nnkStrLit, nnkRStrLit, nnkTripleStrLit}:
     error("embedAssets expects a string literal directory path", dirPath)
-  let rawDir = dirPath.strVal
-  let callerDir = dirPath.lineInfoObj.filename.parentDir
-  let resolvedRoot =
-    if isAbsolute(rawDir): rawDir
-    else: normalizedPath(callerDir / rawDir)
+  # The compiler VM walks the host filesystem, even when DirSep describes a
+  # different target. Forward slashes also work with the Windows host APIs.
+  let rawDir = dirPath.strVal.replace('\\', '/')
+  let callerFile = dirPath.lineInfoObj.filename.replace('\\', '/')
+  let slash = callerFile.rfind('/')
+  let callerDir = if slash >= 0: callerFile[0 ..< slash] else: "."
+  let absolute = rawDir.startsWith("/") or
+    (rawDir.len >= 3 and rawDir[1] == ':' and rawDir[2] == '/')
+  let resolvedRoot = if absolute: rawDir else: callerDir & "/" & rawDir
+  let root = resolvedRoot.strip(leading = false, chars = {'/'}) & "/"
   var entries = newNimNode(nnkBracket)
-  if dirExists(resolvedRoot):
-    for fullPath in walkDirRec(resolvedRoot):
-      let rel = relativePath(fullPath, resolvedRoot).replace('\\', '/')
-      if rel.startsWith(".") or "/." in rel:
-        continue
-      entries.add newTree(nnkTupleConstr,
-        newLit(rel),
-        newCall(bindSym"staticRead", newLit(fullPath)))
+  if dirExists(root):
+    var pending = @[""]
+    while pending.len > 0:
+      let subdir = pending.pop()
+      for kind, name in walkDir(root & subdir, relative = true):
+        if name.startsWith("."):
+          continue
+        let rel = subdir & name
+        case kind
+        of pcDir:
+          pending.add rel & "/"
+        of pcFile:
+          entries.add newTree(nnkTupleConstr, newLit(rel),
+            newCall(bindSym"staticRead", newLit(root & rel)))
+        else:
+          discard
   result = newTree(nnkPrefix, ident("@"), entries)

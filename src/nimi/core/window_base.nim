@@ -1,11 +1,16 @@
 ## Window and Page types, registry, lifecycle hooks, geometry, and native operations.
 
-import std/tables
+import std/[asyncfutures, json, tables]
 
 import ./[content, fileserver, ipcpool, menu, window_state]
 import ../platform/contract
 
+export asyncfutures, json
+
 type
+  EvalError* = object of CatchableError
+  EvalJsonCallback* = proc(value: JsonNode, error: string) {.closure.}
+  EvalRawCallback* = PlatformEvalCallback
   SessionMode* = enum
     smPersistent
     smEphemeral
@@ -40,6 +45,8 @@ type
     focusListeners*: seq[proc(focused: bool)]
     jsErrorListeners*: seq[proc(message: string)]
     frameListeners*: seq[proc(time, dt: float64)]
+    pendingEvals*: Table[uint64, EvalRawCallback]
+    nextEvalId*: uint64
     animationActive*: bool
     animationFps*: int
     focused*: bool
@@ -90,6 +97,14 @@ proc fireClosed*(w: Window) =
     return
   w.closed = true
   cancelIpcWindow(w.id)
+  if w.pendingEvals.len > 0:
+    var pending: seq[EvalRawCallback]
+    for cb in w.pendingEvals.values:
+      if cb != nil:
+        pending.add cb
+    w.pendingEvals.clear()
+    for cb in pending:
+      cb("", "Window closed")
   let callbacks = w.closedListeners
   w.closedListeners.setLen(0)
   for fn in callbacks:
@@ -257,8 +272,90 @@ proc destroy*(w: Window) =
   windows.del(w.id)
 
 proc eval*(w: Window, js: string) =
-  if not w.closed and w.native != nil:
+  if w != nil and not w.closed and w.native != nil:
     w.native.eval(js)
+
+proc evalRaw*(w: Window, js: string, cb: EvalRawCallback) =
+  ## Evaluate `js` in the window's page (awaiting Promises) and deliver either
+  ## `(rawJson, "")` or `("", errorMessage)` on the main thread.
+  if cb == nil:
+    w.eval(js)
+    return
+  if w == nil or w.closed or w.native == nil:
+    cb("", "Window closed")
+    return
+  if w.options.content != nil or w.native.evalWithResult == nil:
+    cb("", "Window has no web page")
+    return
+  inc w.nextEvalId
+  let evalId = w.nextEvalId
+  w.pendingEvals[evalId] = cb
+  w.native.evalWithResult(js, proc(rawJson, err: string) =
+    var done: EvalRawCallback
+    if w.pendingEvals.pop(evalId, done) and done != nil:
+      done(rawJson, err))
+
+proc eval*(w: Window, js: string, cb: EvalJsonCallback) =
+  ## Evaluate `js` in the window's page and pass the decoded `JsonNode` (or an
+  ## `error` string on JS exception / navigation / window close) to `cb`.
+  if cb == nil:
+    w.eval(js)
+    return
+  w.evalRaw(js, proc(rawJson, err: string) =
+    if err.len > 0:
+      cb(nil, err)
+      return
+    var node: JsonNode
+    try:
+      node = parseJson(rawJson)
+    except CatchableError as e:
+      cb(nil, "Cannot decode JavaScript result: " & e.msg)
+      return
+    cb(node, ""))
+
+proc evalAs*[T](w: Window, js: string, cb: proc(value: T, error: string) {.closure.}) =
+  if cb == nil:
+    w.eval(js)
+    return
+  w.eval(js, proc(node: JsonNode, err: string) =
+    var zero: T
+    if err.len > 0:
+      cb(zero, err)
+      return
+    when T is JsonNode:
+      cb(node, "")
+    else:
+      var value: T
+      try:
+        value = to(node, T)
+      except CatchableError as e:
+        cb(zero, "Cannot decode JavaScript result: " & e.msg)
+        return
+      cb(value, ""))
+
+proc evalFuture*(w: Window, js: string): Future[JsonNode] =
+  ## Return a `Future[JsonNode]` resolved on the main thread when `js` finishes
+  ## (including awaited Promises) or failed with `EvalError`.
+  let fut = newFuture[JsonNode]("Window.evalFuture")
+  w.eval(js, proc(node: JsonNode, err: string) =
+    if fut.finished:
+      return
+    if err.len > 0:
+      fut.fail(newException(EvalError, err))
+    else:
+      fut.complete(node))
+  fut
+
+proc evalAsFuture*[T](w: Window, js: string): Future[T] =
+  let fut = newFuture[T]("Window.evalAsFuture")
+  evalAs[T](w, js, proc(val: T, err: string) =
+    if fut.finished:
+      return
+    if err.len > 0:
+      fut.fail(newException(EvalError, err))
+    else:
+      fut.complete(val))
+  fut
 
 proc loadHTML*(w: Window, html: string, baseURL: string = "") =
   if not w.closed and w.native != nil:
@@ -300,7 +397,42 @@ proc loadHTML*(p: Page, html: string, baseURL: string = "") =
   p.window.loadHTML(html, baseURL)
 
 proc eval*(p: Page, js: string) =
-  p.window.eval(js)
+  if p != nil and p.window != nil:
+    p.window.eval(js)
+
+proc evalRaw*(p: Page, js: string, cb: EvalRawCallback) =
+  if p == nil or p.window == nil:
+    if cb != nil: cb("", "Page has no window")
+    return
+  p.window.evalRaw(js, cb)
+
+proc eval*(p: Page, js: string, cb: EvalJsonCallback) =
+  if p == nil or p.window == nil:
+    if cb != nil: cb(nil, "Page has no window")
+    return
+  p.window.eval(js, cb)
+
+proc evalAs*[T](p: Page, js: string, cb: proc(value: T, error: string) {.closure.}) =
+  if p == nil or p.window == nil:
+    if cb != nil:
+      var zero: T
+      cb(zero, "Page has no window")
+    return
+  evalAs[T](p.window, js, cb)
+
+proc evalFuture*(p: Page, js: string): Future[JsonNode] =
+  if p == nil or p.window == nil:
+    result = newFuture[JsonNode]("Page.evalFuture")
+    result.fail(newException(EvalError, "Page has no window"))
+    return
+  p.window.evalFuture(js)
+
+proc evalAsFuture*[T](p: Page, js: string): Future[T] =
+  if p == nil or p.window == nil:
+    result = newFuture[T]("Page.evalAsFuture")
+    result.fail(newException(EvalError, "Page has no window"))
+    return
+  evalAsFuture[T](p.window, js)
 
 proc reload*(p: Page) =
   p.window.eval("location.reload()")

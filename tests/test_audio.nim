@@ -1,10 +1,10 @@
-## @platforms: darwin,linux
+## @platforms: darwin,linux,windows
 import std/[unittest, os, tempfiles, monotimes, times]
 import nimi/audio
 when defined(macosx):
   import nimi/platform/darwin/objc
-when defined(linux):
-  # Decode without a physical audio device in CI/containers.
+when defined(linux) or defined(windows):
+  # Decode without requiring a physical audio device in CI/containers.
   putEnv("NIMI_AUDIO_SINK", "fakesink")
 
 proc wav(): string =
@@ -73,3 +73,29 @@ suite "local audio":
         sleep(10)
     check completions == 1
     check not p.playing
+
+  when defined(windows):
+    test "Media Foundation decodes MP3 and the default sink completes playback":
+      let directory = createTempDir("nimi-audio-mp3-", "")
+      defer: removeDir(directory)
+      let path = directory / "静音.mp3"
+      const silentMp3 = staticRead("fixtures/silent.mp3")
+      writeFile(path, silentMp3)
+      delEnv("NIMI_AUDIO_SINK")
+      defer: putEnv("NIMI_AUDIO_SINK", "fakesink")
+
+      let player = openAudio(path)
+      defer: player.close()
+      check player.duration in 0.25 .. 0.40
+      player.seek(0.10)
+      check abs(player.position - 0.10) < 0.01
+      var finished = 0
+      player.onFinished = proc(success: bool) =
+        check success
+        inc finished
+      check player.play()
+      let deadline = getMonoTime() + initDuration(seconds = 5)
+      while finished == 0 and getMonoTime() < deadline:
+        discard player.position()
+        sleep(10)
+      check finished == 1

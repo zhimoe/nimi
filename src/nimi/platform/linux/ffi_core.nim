@@ -81,6 +81,7 @@ template bindOptional*(dst: untyped, lib: LibHandle, symbol: string) =
 
 var
   g_free*: proc(mem: pointer) {.cdecl.}
+  g_error_free*: proc(err: pointer) {.cdecl.}
   g_malloc0*: proc(size: csize_t): pointer {.cdecl.}
   g_list_free*: proc(list: ptr GList) {.cdecl.}
   g_slist_free*: proc(list: ptr GSList) {.cdecl.}
@@ -106,6 +107,7 @@ var
   g_unix_fd_add*: proc(fd: cint, condition: cint, fn: GUnixFdFunc,
                        data: pointer): cuint {.cdecl.}
   g_utf8_validate*: proc(text: cstring, length: int, endPos: ptr cstring): cint {.cdecl.}
+  g_unix_input_stream_new*: proc(fd, closeFd: cint): pointer {.cdecl.}
   g_memory_input_stream_new_from_bytes*: proc(bytes: pointer): pointer {.cdecl.}
   g_bytes_new*: proc(data: pointer, size: csize_t): pointer {.cdecl.}
   g_bytes_unref*: proc(bytes: pointer) {.cdecl.}
@@ -251,6 +253,7 @@ proc ensureCore*() =
   if glibLib.handle == nil:
     raise loadFailed("libglib-2.0.so.0")
   mustBind(g_free, glibLib.handle, "g_free")
+  bindOptional(g_error_free, glibLib.handle, "g_error_free")
   mustBind(g_malloc0, glibLib.handle, "g_malloc0")
   gobjectLib = openGroup("libgobject-2.0.so.0|libgobject-2.0.so")
   if gobjectLib.handle == nil:

@@ -1,4 +1,5 @@
-## The page-side bridge injected at document start across WebView backends.
+## The page-side bridge injected at document start across WebView backends,
+## plus cross-platform async JS evaluation envelope helpers.
 ##
 ## Protocol:
 ##   page -> app: {t:"call", id, k, method, args}
@@ -9,13 +10,17 @@
 ##                window.__nimi._chunk(id, chunk)
 ##                window.__nimi._event(name, payload)
 
-import std/strutils
+import std/[json, strutils]
+
+import ./contract
 
 const bridgeJs* = """
 (function () {
   if (window.__nimi) return;
   var secret = "__NIMI_SECRET__";
   var token = "__NIMI_TOKEN__";
+  var resourceBase = __NIMI_RESOURCE_BASE__;
+  var resourceScheme = __NIMI_RESOURCE_SCHEME__;
   var pending = new Map();
   var eventListeners = new Map();
   var next = 1;
@@ -52,6 +57,14 @@ const bridgeJs* = """
     }
   };
   window.nimi = {
+    fileURL: function (path) {
+      if (!resourceBase) return new URL(path, location.href).href;
+      if (location.protocol !== resourceScheme || location.hostname !== "app")
+        throw new Error("FileServer URLs require a Nimi app page");
+      var url = new URL(String(path).replace(/^\/+/, ""), resourceBase);
+      if (!url.href.startsWith(resourceBase)) throw new Error("Invalid FileServer path");
+      return url.href;
+    },
     call: function (method) {
       var args = Array.prototype.slice.call(arguments, 1);
       return new Promise(function (resolve, reject) {
@@ -107,11 +120,83 @@ const bridgeJs* = """
 })();
 """
 
-proc renderBridgeJs*(secret, token: string, preamble: string = ""): string =
+proc renderBridgeJs*(secret, token: string, preamble: string = "",
+                     resourceBase: string = "", resourceScheme: string = ""): string =
   let injected = bridgeJs
     .replace("__NIMI_SECRET__", secret)
     .replace("__NIMI_TOKEN__", token)
+    .replace("__NIMI_RESOURCE_BASE__", $(%resourceBase))
+    .replace("__NIMI_RESOURCE_SCHEME__", $(%resourceScheme))
   if preamble.len > 0:
     preamble & "\n" & injected
   else:
     injected
+
+const
+  evalWrapperHead =
+    "return(async p=>{let h;try{const v=await new Promise((ok,no)=>{" &
+    "try{addEventListener('pagehide',h=()=>no(h),true)}catch(_){}" &
+    "p.then(ok,no)});const enc=JSON.stringify(v);" &
+    "return JSON.stringify({ok:true,v:enc===undefined?null:JSON.parse(enc)})}" &
+    "catch(e){return JSON.stringify(e===h?{ok:false,e:'Page navigated away'}:" &
+    "{ok:false,e:String(e&&e.message||e)||'JavaScript evaluation failed'})}" &
+    "finally{try{removeEventListener('pagehide',h,true)}catch(_){}}})((async()=>"
+  evalWrapperTail = ")())"
+
+proc buildEvalAsyncBody*(code: string, asStatements = false): string =
+  ## Build an async function body that awaits promises, catches exceptions and
+  ## page navigation (`pagehide`), and returns a JSON envelope string:
+  ## `{"ok":true,"v":<value>}` or `{"ok":false,"e":"<message>"}`.
+  let trimmed = code.strip(leading = false, trailing = true,
+                           chars = {' ', '\t', '\r', '\n', ';'})
+  if asStatements:
+    evalWrapperHead & "{\n" & code & "\n}" & evalWrapperTail
+  else:
+    evalWrapperHead & "(\n" & (if trimmed.len > 0: trimmed else: "undefined") &
+      "\n)" & evalWrapperTail
+
+proc isSyntaxErrorMessage*(err: string): bool =
+  let lower = err.toLowerAscii()
+  "syntaxerror" in lower or "unexpected token" in lower or
+    "unexpected end of script" in lower or "unexpected end of input" in lower or
+    "unexpected identifier" in lower or "unexpected keyword" in lower or
+    "parse error" in lower
+
+proc decodeEvalEnvelope*(raw: string): tuple[valueJson, error: string] =
+  try:
+    let node = parseJson(raw)
+    let ok = node{"ok"}
+    if ok != nil and ok.kind == JBool:
+      if ok.getBool() and node.hasKey("v"):
+        return ($node["v"], "")
+      if not ok.getBool():
+        let message = node{"e"}.getStr()
+        return ("", if message.len > 0: message else: "JavaScript evaluation failed")
+    return ("", "Invalid JavaScript evaluation envelope")
+  except CatchableError as e:
+    return ("", "Invalid JavaScript evaluation envelope: " & e.msg)
+
+proc runEvalWithEnvelope*(
+    code: string,
+    callAsync: proc(asyncBody: string, done: PlatformEvalCallback) {.closure.},
+    cb: PlatformEvalCallback) =
+  ## Evaluates `code` first as an expression; if compilation fails with a
+  ## JS SyntaxError (before anything ran), retries once as a statement body.
+  if cb == nil:
+    return
+  callAsync(buildEvalAsyncBody(code, asStatements = false),
+    proc(raw, err: string) =
+      if err.len == 0:
+        let decoded = decodeEvalEnvelope(raw)
+        cb(decoded.valueJson, decoded.error)
+        return
+      if not isSyntaxErrorMessage(err):
+        cb("", err)
+        return
+      callAsync(buildEvalAsyncBody(code, asStatements = true),
+        proc(raw2, err2: string) =
+          if err2.len > 0:
+            cb("", err2)
+          else:
+            let decoded2 = decodeEvalEnvelope(raw2)
+            cb(decoded2.valueJson, decoded2.error)))

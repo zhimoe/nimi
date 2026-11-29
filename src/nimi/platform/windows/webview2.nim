@@ -6,7 +6,7 @@
 when not defined(windows):
   {.error: "WebView2 requires Windows".}
 
-import std/[os, strutils, tables, tempfiles, widestrs]
+import std/[json, os, strutils, tables, tempfiles, uri, widestrs]
 
 import ../../paths
 import ../[bridge, contract, loop, scheme]
@@ -18,21 +18,26 @@ const
     (when defined(arm64): "arm64" else: "x64") / "WebView2Loader.dll"
 
 {.compile: "webview2/webview2.c".}
+{.compile: "webview2/file_stream.c".}
 {.passL: "-lole32 -luuid".}
 
 type
   NativeWebResource {.importc: "NimiWebResource", header: header, bycopy.} = object
     data: pointer
     length: csize_t
+    file_path: pointer
+    file_offset, content_length: int64
     mime: pointer
+    content_range: pointer
     status: cint
+    accept_ranges: cint
 
   Callbacks {.importc: "NimiWebView2Callbacks", header: header, bycopy.} = object
     ready: proc(context: pointer) {.cdecl.}
     message: proc(context: pointer, text: cstring) {.cdecl.}
     error: proc(context: pointer, text: cstring) {.cdecl.}
     finalized: proc(context: pointer) {.cdecl.}
-    serve_resource: proc(context: pointer, path: cstring,
+    serve_resource: proc(context: pointer, path, httpMethod, rangeHeader: cstring,
                          outRes: ptr NativeWebResource): cint {.cdecl.}
     free_resource: proc(res: ptr NativeWebResource) {.cdecl.}
     context: pointer
@@ -42,6 +47,8 @@ type
     secure, http_only: cint
   CookiesDone = proc(context: pointer, id: uint, list: ptr NativeCookie,
                      count: cuint, status: int32) {.cdecl.}
+  EvalDone = proc(context: pointer, id: uint, resultJson: cstring,
+                  errorText: cstring) {.cdecl.}
   CookieCallback = proc(cookies: seq[PlatformCookie])
   ReadyCallback = proc(view: WebView2, ready: bool)
 
@@ -55,10 +62,14 @@ type
     ephemeralDir: bool
     readyCallbacks: seq[ReadyCallback]
     cookieCallbacks: Table[uint, CookieCallback]
+    evalCallbacks: Table[uint, PlatformEvalCallback]
     nextCookieId: uint
+    nextEvalId: uint
 
 var webviews: Table[pointer, WebView2]
 
+proc cAvailable(loaderHint: WideCString): cint
+  {.cdecl, importc: "nimi_webview2_available", header: header.}
 proc cCreate(parent: pointer, userDataFolder, loaderHint, scheme, fileRoot,
              bridge: WideCString, callbacks: Callbacks, error: cstring,
              errorSize: cint): pointer
@@ -77,12 +88,18 @@ proc cLoadURL(view: pointer, url: WideCString)
   {.cdecl, importc: "nimi_webview2_load_url", header: header.}
 proc cEval(view: pointer, js: WideCString)
   {.cdecl, importc: "nimi_webview2_eval", header: header.}
+proc cEvalAsync(view: pointer, id: uint, paramsJson: WideCString,
+                done: EvalDone): int32
+  {.cdecl, importc: "nimi_webview2_eval_async", header: header.}
 proc cReadCookies(view: pointer, id: uint, done: CookiesDone): int32
   {.cdecl, importc: "nimi_webview2_read_cookies", header: header.}
 proc cClearCookies(view: pointer): int32
   {.cdecl, importc: "nimi_webview2_clear_cookies", header: header.}
 proc cClose(view: pointer)
   {.cdecl, importc: "nimi_webview2_close", header: header.}
+
+proc webView2Available*(): bool =
+  cAvailable(newWideCString(loaderHint)) != 0
 
 const webView2Shim = """
 (function () {
@@ -141,7 +158,7 @@ proc allocCStringShared(s: string): pointer =
   buf[s.len] = '\0'
   buf
 
-proc onServeResource(context: pointer, rawPath: cstring,
+proc onServeResource(context: pointer, rawPath, rawMethod, rawRange: cstring,
                      outRes: ptr NativeWebResource): cint {.cdecl.} =
   if outRes == nil:
     return 0
@@ -149,18 +166,33 @@ proc onServeResource(context: pointer, rawPath: cstring,
   if webview == nil or webview.serveScheme == nil:
     return 0
   try:
-    let path = if rawPath == nil: "/" else: $rawPath
-    let served = webview.serveScheme(path)
+    let path = if rawPath == nil: "/"
+      else: decodeUrl(parseUri($rawPath).path, decodePlus = false)
+    let httpMethod = if rawMethod == nil or ($rawMethod).len == 0: "GET" else: $rawMethod
+    let rangeHeader = if rawRange == nil: "" else: $rawRange
+    let served = webview.serveScheme(PlatformSchemeRequest(
+      path: path,
+      httpMethod: httpMethod,
+      rangeHeader: rangeHeader))
     outRes.status = cint(if served.status > 0: served.status else: 404)
     outRes.mime = allocCStringShared(
       if served.mime.len > 0: served.mime else: "application/octet-stream")
-    outRes.length = csize_t(served.data.len)
-    if served.data.len > 0:
+    outRes.accept_ranges = cint(served.acceptRanges)
+    outRes.content_range =
+      if served.contentRange.len > 0: allocCStringShared(served.contentRange)
+      else: nil
+    outRes.content_length = served.resourceLength()
+    if served.filePath.len > 0 and httpMethod.toUpperAscii() != "HEAD":
+      outRes.file_path = allocCStringShared(served.filePath)
+      outRes.file_offset = served.fileOffset
+    if httpMethod.toUpperAscii() == "HEAD" or served.data.len == 0:
+      outRes.length = 0
+      outRes.data = nil
+    else:
+      outRes.length = csize_t(served.data.len)
       let body = allocShared(served.data.len)
       copyMem(body, unsafeAddr served.data[0], served.data.len)
       outRes.data = body
-    else:
-      outRes.data = nil
     return 1
   except CatchableError:
     return 0
@@ -171,9 +203,15 @@ proc onFreeResource(res: ptr NativeWebResource) {.cdecl.} =
   if res.data != nil:
     deallocShared(res.data)
     res.data = nil
+  if res.file_path != nil:
+    deallocShared(res.file_path)
+    res.file_path = nil
   if res.mime != nil:
     deallocShared(res.mime)
     res.mime = nil
+  if res.content_range != nil:
+    deallocShared(res.content_range)
+    res.content_range = nil
   res.length = 0
 
 proc onFinalized(context: pointer) {.cdecl.} =
@@ -189,8 +227,6 @@ proc onFinalized(context: pointer) {.cdecl.} =
   webviews.del(context)
 
 proc resolveDefaultUserDataDir(): string =
-  ## Avoid WebView2's `<exe>.WebView2` fallback next to the executable, which
-  ## fails when installed under `C:\Program Files`. Respect explicit env override.
   if getEnv("WEBVIEW2_USER_DATA_FOLDER").len > 0:
     return ""
   let slug = sanitizeSlug(try: splitFile(getAppFilename()).name except CatchableError: "nimi")
@@ -274,6 +310,73 @@ proc eval*(webview: WebView2, js: string) =
   if webview != nil and webview.owner != nil:
     cEval(webview.owner, newWideCString(js))
 
+proc parseCdpEvalResult(cdpJson: string): tuple[rawValue, err: string] =
+  try:
+    let root = parseJson(cdpJson)
+    if root.hasKey("exceptionDetails"):
+      let details = root["exceptionDetails"]
+      var msg = details{"text"}.getStr("")
+      if details.hasKey("exception") and details["exception"].kind == JObject:
+        let desc = details["exception"]{"description"}.getStr("")
+        if desc.len > 0:
+          msg = desc
+      if msg.len == 0:
+        msg = "JavaScript evaluation failed"
+      return ("", msg)
+    if root.hasKey("result") and root["result"].kind == JObject:
+      let res = root["result"]
+      if res.hasKey("value"):
+        let val = res["value"]
+        if val.kind == JString:
+          return (val.getStr(), "")
+        return ($val, "")
+    return ("", "")
+  except CatchableError as e:
+    return ("", "Invalid DevTools Runtime.evaluate response: " & e.msg)
+
+proc onEvalDone(context: pointer, id: uint, resultJson: cstring,
+                errorText: cstring) {.cdecl.} =
+  let view = webviews.getOrDefault(context)
+  if view == nil:
+    return
+  var cb: PlatformEvalCallback
+  if not view.evalCallbacks.pop(id, cb) or cb == nil:
+    return
+  let rawCdp = if resultJson == nil: "" else: $resultJson
+  let rawErr = if errorText == nil: "" else: $errorText
+  discard postMain(proc() =
+    if rawErr.len > 0:
+      cb("", rawErr)
+    else:
+      let parsed = parseCdpEvalResult(rawCdp)
+      cb(parsed.rawValue, parsed.err))
+
+proc evalWithResult*(webview: WebView2, js: string, cb: PlatformEvalCallback) =
+  if cb == nil:
+    return
+  if webview == nil or webview.owner == nil:
+    cb("", "Window has no web view")
+    return
+  runEvalWithEnvelope(js,
+    proc(asyncBody: string, done: PlatformEvalCallback) =
+      if webview == nil or webview.owner == nil:
+        done("", "Window closed")
+        return
+      inc webview.nextEvalId
+      let id = webview.nextEvalId
+      webview.evalCallbacks[id] = done
+      let params = %*{
+        "expression": "(async () => {\n" & asyncBody & "\n})()",
+        "awaitPromise": true,
+        "returnByValue": true
+      }
+      let hr = cEvalAsync(webview.owner, id, newWideCString($params), onEvalDone)
+      if hr < 0:
+        webview.evalCallbacks.del(id)
+        done("", "WebView2 Runtime.evaluate failed: HRESULT 0x" &
+                 toHex(cast[uint32](hr), 8)),
+    cb)
+
 proc whenReady(view: WebView2, callback: ReadyCallback) =
   let ready = view.isReady()
   if ready or view.lastError().len > 0:
@@ -333,4 +436,11 @@ proc close*(webview: WebView2) =
   webview.owner = nil
   webview.readyCallbacks.setLen(0)
   webview.cookieCallbacks.clear()
+  var pendingEvals: seq[PlatformEvalCallback]
+  for cb in webview.evalCallbacks.values:
+    if cb != nil:
+      pendingEvals.add cb
+  webview.evalCallbacks.clear()
   cClose(owner)
+  for cb in pendingEvals:
+    cb("", "Window closed")

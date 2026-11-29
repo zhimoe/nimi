@@ -96,6 +96,7 @@ static LRESULT CALLBACK nimi_proc(HWND window, UINT message, WPARAM wp, LPARAM l
         if (message == NIMI_DISPATCH) { nimi_event(NULL, NIMI_DISPATCH, 0, 0); return 0; }
         if (message == WM_HOTKEY) { nimi_event(NULL, NIMI_HOTKEY, wp, lp); return 0; }
         if (message == NIMI_WATCH_READY) { nimi_event(NULL, message, wp, 0); return 0; }
+        if (message == NIMI_MEDIA_READY) { nimi_event(NULL, message, wp, 0); return 0; }
     } else if (nimi_event) {
         switch (message) {
         case WM_NCDESTROY: {
@@ -162,6 +163,9 @@ static LRESULT CALLBACK nimi_proc(HWND window, UINT message, WPARAM wp, LPARAM l
             nimi_event(window,message,wp,lp); break;
         case WM_COMMAND:
             if(!lp) { nimi_event(window,message,wp,lp); return 0; }
+            break;
+        case WM_APPCOMMAND:
+            if (nimi_event(window, message, wp, lp)) return TRUE;
             break;
         case WM_DESTROY:
             nimi_menu_detach(window);

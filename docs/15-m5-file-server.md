@@ -13,8 +13,11 @@
   - 安全的路径解析:拒绝 `..`、限制在 root 内
   - 目录自动回退到 `index.html`
   - MIME 映射(HTML/CSS/JS/JSON/SVG/PNG/WOFF2/WASM 等)
+  - 单段 `Range: bytes=…` 支持起止、开放尾端和后缀形式。成功返回 `206`，不可满足的区间返回 `416`，并附上对应的 `Content-Range`。
+  - WebView 分块读取磁盘文件或指定区间。内存挂载和返回缓冲区的自定义路由也支持单段 Range。多段请求返回完整资源，HEAD 返回元数据。
   - 404 结果
 - `WindowOptions.files`:窗口启动时注册自定义 scheme
+- 页面中的 `window.nimi.fileURL("/media/clip.webm")` 生成可供 `<audio>` 和 `<video>` 使用的地址。Linux 的 WebKitGTK 媒体管线要求 HTTP 等受支持的传输协议，因此文件地址通过带随机路径的本机 HTTP 入口访问同一个 FileServer。窗口销毁时关闭入口。[WebKit GStreamer 支持的媒体协议](https://bugs.webkit.org/show_bug.cgi?id=301092)
 - Darwin `WKURLSchemeHandler`:
   - `nimi://app/index.html` 直接加载本地文件
   - CSS/JS/字体等同 scheme 资源
@@ -98,7 +101,7 @@ FSEvents 文件监视与 Document 控制器已在后续切片落地，见
 
 ## 5. 下一步
 
-1. 把 FileServer 改成异步、支持流式响应与 `Range`。
+1. 为应用自定义路由开放流式响应接口。
 2. 增加 `WindowOptions` 的多 scheme/多 root 配置。
 3. 补文件关联/启动文件与 macOS 单实例边界。
 3. 实现 Cookie 查询/设置/清理与站点数据清理。

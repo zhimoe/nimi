@@ -1,27 +1,36 @@
-## The application singleton, lifecycle, capability probes, and backend bridge.
+## The application singleton, lifecycle, capability probes, single-instance lock,
+## and backend bridge.
 
-import std/os
+import std/[os, strutils]
 
 import ./[content, ipc, ipcpool, log, loop, menu, pageevents, paths, window]
 import ../[env, version]
-import ../platform/[contract, loginargs]
+import ../platform/[contract, loginargs, singleinstance]
 
 when defined(macosx):
   import ../platform/darwin/app as darwinApp
+  import ../platform/darwin/login as darwinLogin
+  from ../platform/darwin/objc import darwinWebViewAvailable
   import ../render/cg
   import ../scene/scene
 elif defined(windows):
   import ../platform/windows/app as windowsApp
+  import ../platform/windows/login as windowsLogin
+  import ../platform/windows/webview2 as windowsWebView2
   import ../render/gdi
   import ../scene/scene
 elif defined(linux):
   import ../platform/linux/app as linuxApp
+  import ../platform/linux/login as linuxLogin
+  import ../platform/linux/webview as linuxWebView
   import ../render/cairo
   import ../scene/scene
 
 type
   QuitEvent* = object
     prevented*: bool
+
+  SecondInstanceCallback* = proc(args: seq[string], workingDir: string) {.closure.}
 
   App* = ref object
     name*: string
@@ -35,6 +44,7 @@ type
     readyQueue*: seq[proc() {.closure.}]
     beforeQuitListeners*: seq[proc(e: var QuitEvent) {.closure.}]
     openURLListeners*: seq[proc(url: string) {.closure.}]
+    secondInstanceListeners*: seq[SecondInstanceCallback]
     menu*: Menu
 
 var app* = App(
@@ -88,6 +98,23 @@ proc capabilities*(a: App): set[PlatformCapability] =
 proc supports*(a: App, cap: PlatformCapability): bool =
   cap in a.capabilities()
 
+proc webViewAvailable*(): bool =
+  ## Probe whether the OS WebView runtime is installed and usable.
+  ## Safe to call before or after `app.run()`.
+  if currentBackend != nil and currentBackend.webViewAvailable != nil:
+    return currentBackend.webViewAvailable()
+  when defined(macosx):
+    darwinWebViewAvailable()
+  elif defined(windows):
+    windowsWebView2.webView2Available()
+  elif defined(linux):
+    linuxWebView.linuxWebViewAvailable()
+  else:
+    false
+
+proc webViewAvailable*(a: App): bool =
+  webViewAvailable()
+
 proc isReady*(a: App): bool =
   a.ready
 
@@ -109,15 +136,88 @@ proc onBeforeQuit*(a: App, fn: proc(e: var QuitEvent)) =
 proc onOpenURL*(a: App, fn: proc(url: string)) =
   a.openURLListeners.add fn
 
+proc onSecondInstance*(a: App, fn: SecondInstanceCallback) =
+  if fn != nil:
+    a.secondInstanceListeners.add fn
+
+proc defaultSingleInstanceKey(a: App): string =
+  let exe =
+    try: expandFilename(getAppFilename())
+    except CatchableError: getAppFilename()
+  if a != nil and a.identifier.len > 0 and a.identifier != "com.nimi.app":
+    a.identifier
+  else:
+    exe
+
+proc installSingleInstanceRouting(a: App) =
+  let cb: SecondInstanceHandler = proc(payload: SecondInstancePayload) =
+    let win = focusedWindow()
+    if win != nil and not win.isClosed():
+      if win.isMinimized():
+        win.deminimize()
+      win.show()
+      win.focus()
+    if a != nil:
+      let secondCallbacks = a.secondInstanceListeners
+      for fn in secondCallbacks:
+        if fn != nil:
+          fn(payload.args, payload.workingDir)
+      for arg in payload.args:
+        if "://" in arg:
+          for urlFn in a.openURLListeners:
+            if urlFn != nil:
+              urlFn(arg)
+  setSecondInstanceHandler(cb)
+
+proc requestSingleInstanceLock*(a: App, key: string = "",
+                                argsOverride: seq[string] = @[],
+                                useArgsOverride = false): bool =
+  ## Ensure only one instance of this application runs. Returns `true` in the
+  ## primary instance; returns `false` in secondary launches after forwarding
+  ## command-line arguments and working directory to the primary instance.
+  if getEnv(EnvNimiGenerate).len > 0:
+    return true
+  initLoop()
+  let effectiveKey = if key.len > 0: key else: defaultSingleInstanceKey(a)
+  let sendArgs = if useArgsOverride: argsOverride else: commandLineParams()
+  let cwd =
+    try: getCurrentDir()
+    except CatchableError: ""
+  result = acquireSingleInstance(effectiveKey, sendArgs, cwd)
+  if result:
+    installSingleInstanceRouting(a)
+
+proc releaseSingleInstanceLock*(a: App) =
+  releaseSingleInstance()
+
+proc pollSingleInstance*(a: App) =
+  deliverPendingInstanceMessages()
+
 proc setOpenAtLogin*(a: App, enabled: bool) =
-  if currentBackend == nil or currentBackend.setOpenAtLogin == nil:
+  if currentBackend != nil and currentBackend.setOpenAtLogin != nil:
+    currentBackend.setOpenAtLogin(enabled)
+    return
+  when defined(macosx):
+    darwinLogin.setOpenAtLogin(enabled)
+  elif defined(windows):
+    windowsLogin.setOpenAtLogin(enabled, a.identifier)
+  elif defined(linux):
+    linuxLogin.setOpenAtLogin(enabled, a.identifier, a.name)
+  else:
     raise newException(BackendError,
-      "setOpenAtLogin requires a running application")
-  currentBackend.setOpenAtLogin(enabled)
+      "setOpenAtLogin requires a supported desktop platform")
 
 proc openAtLogin*(a: App): bool =
-  currentBackend != nil and currentBackend.openAtLogin != nil and
-    currentBackend.openAtLogin()
+  if currentBackend != nil and currentBackend.openAtLogin != nil:
+    return currentBackend.openAtLogin()
+  when defined(macosx):
+    darwinLogin.openAtLogin()
+  elif defined(windows):
+    windowsLogin.openAtLogin(a.identifier)
+  elif defined(linux):
+    linuxLogin.openAtLogin(a.identifier)
+  else:
+    false
 
 proc wasOpenedAtLogin*(a: App): bool =
   hasOpenedAtLoginArg(commandLineParams()) or
@@ -180,6 +280,7 @@ proc quit*(a: App) =
   discard a.requestQuit()
 
 proc exit*(a: App, code: int) =
+  releaseSingleInstance()
   if currentBackend != nil:
     currentBackend.quit()
   system.quit(code)
@@ -205,6 +306,7 @@ proc run*(a: App) =
     return
 
   initLoop()
+  installSingleInstanceRouting(a)
   windowStateSlug = a.effectiveSlug()
   if a.fixGuiPathOnStart:
     fixGuiPath()
@@ -242,6 +344,7 @@ proc run*(a: App) =
       a.readyQueue = @[]
       for fn in queued:
         fn()
+      deliverPendingInstanceMessages()
     handler.quitRequested = proc(): bool =
       a.requestQuit()
     handler.terminated = proc() =
@@ -253,6 +356,7 @@ proc run*(a: App) =
       drainMain()
       drainIpcPool()
       drainPageEvents()
+      deliverPendingInstanceMessages()
     try:
       backend.init(handler, AppOptions(name: a.name, identifier: a.identifier))
       installMenu(a)
@@ -264,6 +368,7 @@ proc run*(a: App) =
       try:
         if backend.shutdown != nil: backend.shutdown()
       finally:
+        releaseSingleInstance()
         setIpcCompletion(nil)
         shutdownIpcPool(200)
         shutdownLoop()

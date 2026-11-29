@@ -9,8 +9,8 @@ import std/[os, tables]
 
 import ../contract
 import ../unsupported
-import ./[clipboard, cookie, desktop, dialogs, ffi, instance, menu, nowplaying,
-           shortcuts, state, tray, watch, window]
+import ./[clipboard, cookie, desktop, dialogs, ffi, instance, login, menu, nowplaying,
+           shortcuts, state, tray, watch, webview, window]
 
 proc dispatchIdle(data: pointer): cint {.cdecl.} =
   if linuxState != nil and linuxState.handler.dispatch != nil:
@@ -48,6 +48,8 @@ proc initLinuxBackend(state: LinuxState, h: AppHandler, opts: AppOptions) =
   installAppIcon()
   state.handler = h
   state.appName = opts.name
+  configuredLoginId = opts.identifier
+  configuredLoginName = opts.name
   state.mainThreadId = getThreadId()
   state.initialized = true
   linuxState = state
@@ -96,8 +98,16 @@ proc newLinuxBackend*(): Backend =
   result.name = "linux/gtk"
   result.capabilities = proc(): set[PlatformCapability] =
     {pcWebView, pcNativeUI, pcCustomScheme, pcTray, pcNotification,
-     pcGlobalShortcut, pcNowPlaying, pcFileWatch, pcPopupMenu,
+     pcGlobalShortcut, pcLoginItem, pcNowPlaying, pcFileWatch, pcPopupMenu,
      pcClipboardHTML, pcSingleInstance}
+  result.webViewAvailable = proc(): bool =
+    linuxWebViewAvailable()
+  result.setOpenAtLogin = proc(enabled: bool) =
+    login.setOpenAtLogin(enabled)
+  result.openAtLogin = proc(): bool =
+    login.openAtLogin()
+  result.wasOpenedAtLogin = proc(): bool =
+    login.wasOpenedAtLogin()
   result.clipboard = newLinuxClipboard()
   result.dialogs = newLinuxDialogs()
   installShortcutBackend(result)

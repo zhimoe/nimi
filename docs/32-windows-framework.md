@@ -96,12 +96,14 @@ HTML 剪贴板通过 `CF_HTML` 读写 UTF-8 片段，使用字节偏移，区分
 - `ReadDirectoryChangesW` 监视目录树或单个文件名，创建、修改、删除及重命名事件从线程池通知回到 UI 线程。缓冲区溢出时发出监视路径的修改事件，供调用方刷新。
 - 系统托盘显示应用图标、工具提示和原生弹出菜单，Explorer 重启后恢复图标。标题用作默认工具提示。弹出菜单支持共享菜单项和角色。
 - `notify` 通过 Shell 通知区域 API 发送气泡，显示受 Windows 通知设置控制。[Microsoft 通知区域文档](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)
+- 登录项使用当前用户的 Run 注册表项，并读取 StartupApproved 的启用状态。单实例锁通过命名互斥锁和管道转发参数、工作目录与深链。
+- `nimi/audio` 通过 WAV 解码器或 Media Foundation 打开本地音频，并通过 waveOut 播放。`setNowPlaying` 发布 SMTC 元数据和进度，系统媒体按钮与窗口收到的媒体键回到主线程。
 - `tests/test_windows_desktop.nim` 已加入交叉构建和 Windows CI。
 
 待完善/验证：
 
 - 混合 DPI 多显示器的坐标换算是近似值，需要实机校准。
-- WinRT Toast 与点击回调、NowPlaying/媒体键仍待实现。
+- WinRT Toast 与点击回调仍待实现。
 - 显示、主题和快捷键已通过 2026-11-13 的 Windows CI。文件监视、托盘和通知待在 Windows 验收。
 
 ## 7. WebView2、IPC 与协议
@@ -110,8 +112,8 @@ HTML 剪贴板通过 `CF_HTML` 读写 UTF-8 片段，使用字节偏移，区分
 
 - Vendor WebView2 SDK `1.0.4314.35` 头文件与 x64/arm64 loader，附带 Microsoft LICENSE/NOTICE；MinGW 缺失的 `EventToken.h` 用最小兼容头补齐。
 - `webview2.c` 动态加载 loader、检查 Runtime、异步创建 environment/controller；controller 就绪前缓存 load/eval；`WebMessageReceived` 回到 `WindowHandler.message`。
-- 页面 shim 将 `window.webkit.messageHandlers.nimi.postMessage` 映射到 `chrome.webview.postMessage`，core bridge 协议不变；Nim→页面仍用 `ExecuteScript`。
-- `nimi://app/...` 经 `SetVirtualHostNameToFolderMapping` 映射到 FileServer 根目录；`loadHTML` 用 `NavigateToString` 并支持 `<base>`。
+- 页面 shim 将 `window.webkit.messageHandlers.nimi.postMessage` 映射到 `chrome.webview.postMessage`。`evalFuture` 和带回调的 `eval` 通过 WebView2 的 DevTools API 等待 Promise。
+- `nimi://app/...` 在 WebView2 内映射为 `https://app.local/...`，由资源回调接入 FileServer 和 HTTP Range。`loadHTML` 用 `NavigateToString` 并支持 `<base>`。
 - `nimi build` 复制架构对应的 `WebView2Loader.dll`；`ephemeral` 使用临时用户数据目录。
 - WebView2 在等待控制器期间保留最新可见状态，提前关窗后关闭迟到的控制器，避免释放回调传入的借用引用。
 - 默认 Cookie 存储按需创建隐藏 WebView2 控制器。`cookies` 和 `clearCookies` 在主线程异步回调，支持窗口尚未创建时发起请求，范围为默认 profile。[Microsoft CookieManager 文档](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2cookiemanager)

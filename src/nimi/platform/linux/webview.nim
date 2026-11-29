@@ -1,30 +1,44 @@
-## WebKitGTK page view, JS bridge injection, and custom URI scheme serving.
+## WebKitGTK page view, JS bridge injection, async evaluation, and custom URI scheme serving.
 when not defined(linux):
   {.error: "The Linux WebKitGTK backend requires Linux".}
 
-import std/[tables, uri]
+import std/[sets, strutils, tables, uri]
 
 import ../[bridge, contract, scheme]
-import ./[ffi, state]
+import ./[ffi, media_server, state]
+
+{.compile: "file_stream.c".}
+proc openFileStream(path: cstring, offset, length: int64): cint
+  {.importc: "nimi_linux_file_stream", cdecl.}
 
 const
   WebKitUserContentInjectAllFrames = 0
   WebKitUserScriptInjectionAtDocumentStart = 0
+  SoupMessageHeadersResponse = 1
   NimiMessageHandlerName = "nimi"
 
 type
-  SchemeRoot = ref object
-    scheme: string
-    callback: PlatformSchemeHandler
-
   GError = object
     domain: uint32
     code: cint
     message: cstring
 
+  PendingLinuxEval = object
+    windowId: uint64
+    cb: PlatformEvalCallback
+
 var
-  schemeRoots: Table[string, SchemeRoot]
-  registeredSchemes: Table[string, bool]
+  schemeCallbacks: Table[pointer, PlatformSchemeHandler]
+  mediaEndpoints: Table[pointer, MediaServer]
+  defaultContextSchemes: HashSet[string]
+  pendingLinuxEvals: Table[uint, PendingLinuxEval]
+  nextLinuxEvalId: uint = 0
+
+proc linuxWebViewAvailable*(): bool =
+  try:
+    ensureWebKit()
+  except CatchableError:
+    false
 
 proc onWebMessage(manager, result, data: pointer) {.cdecl.} =
   let w = cast[LinuxWindow](data)
@@ -74,10 +88,108 @@ proc onEvalDone*(view, result, data: pointer) {.cdecl.} =
   if value != nil:
     g_object_unref(value)
 
-proc onSchemeRequest(request, data: pointer) {.cdecl.} =
-  let info = cast[SchemeRoot](data)
-  if info == nil or request == nil:
+proc extractGError(errPtr: pointer): string =
+  if errPtr == nil:
+    return "JavaScript evaluation failed"
+  let gerr = cast[ptr GError](errPtr)
+  result =
+    if gerr.message != nil: $gerr.message
+    else: "JavaScript evaluation failed"
+  if g_error_free != nil:
+    g_error_free(errPtr)
+
+proc onEvalWithResultDone(view, result, data: pointer) {.cdecl.} =
+  let reqId = cast[uint](data)
+  var item: PendingLinuxEval
+  if not pendingLinuxEvals.pop(reqId, item):
+    if view != nil and result != nil:
+      let val = webkit_web_view_call_async_javascript_function_finish(view, result, nil)
+      if val != nil:
+        g_object_unref(val)
     return
+
+  if view == nil or result == nil:
+    if item.cb != nil:
+      item.cb("", "JavaScript evaluation failed")
+    return
+
+  var gerr: pointer = nil
+  let value = webkit_web_view_call_async_javascript_function_finish(view, result, addr gerr)
+  if gerr != nil:
+    let errText = extractGError(gerr)
+    if value != nil:
+      g_object_unref(value)
+    if item.cb != nil:
+      item.cb("", errText)
+    return
+
+  var outStr = ""
+  if value != nil:
+    let ctext = jsc_value_to_string(value)
+    if ctext != nil:
+      outStr = $ctext
+      g_free(cast[pointer](ctext))
+    g_object_unref(value)
+  if item.cb != nil:
+    item.cb(outStr, "")
+
+proc cancelLinuxWindowEvals*(windowId: uint64) =
+  var ids: seq[uint]
+  for reqId, item in pendingLinuxEvals:
+    if item.windowId == windowId:
+      ids.add reqId
+  for reqId in ids:
+    var item: PendingLinuxEval
+    if pendingLinuxEvals.pop(reqId, item) and item.cb != nil:
+      item.cb("", "Window closed")
+
+proc evalLinuxWebView*(w: LinuxWindow, js: string, cb: PlatformEvalCallback) =
+  if cb == nil:
+    return
+  if w == nil or w.closed or w.webview == nil:
+    cb("", "Window has no web view")
+    return
+  let view = w.webview
+  let wid = w.id
+  runEvalWithEnvelope(js,
+    proc(asyncBody: string, done: PlatformEvalCallback) =
+      if w.closed or w.webview == nil:
+        done("", "Window closed")
+        return
+      inc nextLinuxEvalId
+      let reqId = nextLinuxEvalId
+      pendingLinuxEvals[reqId] = PendingLinuxEval(windowId: wid, cb: done)
+      webkit_web_view_call_async_javascript_function(
+        view, asyncBody.cstring, int64(asyncBody.len), nil, nil, nil, nil,
+        cast[GAsyncReadyCallback](onEvalWithResultDone), cast[pointer](reqId)),
+    cb)
+
+proc releaseWebViewScheme*(view: pointer) =
+  schemeCallbacks.del(view)
+  var endpoint: MediaServer
+  if mediaEndpoints.pop(view, endpoint):
+    endpoint.close()
+
+proc contentTypeHeader(mime: string): string =
+  let base = if mime.len > 0: mime else: "application/octet-stream"
+  if base.startsWith("text/") or base in
+      ["application/json", "application/xml", "image/svg+xml"]:
+    if "charset=" notin base.toLowerAscii():
+      return base & "; charset=utf-8"
+  base
+
+proc reasonForStatus(status: int): string =
+  case status
+  of 200: "OK"
+  of 206: "Partial Content"
+  of 404: "Not Found"
+  of 416: "Range Not Satisfiable"
+  else: "Error"
+
+proc onSchemeRequest(request, data: pointer) {.cdecl.} =
+  if request == nil:
+    return
+  let callback = schemeCallbacks.getOrDefault(webkit_uri_scheme_request_get_web_view(request))
   let uriText = webkit_uri_scheme_request_get_uri(request)
   if uriText == nil:
     return
@@ -85,60 +197,104 @@ proc onSchemeRequest(request, data: pointer) {.cdecl.} =
   try:
     let parsed = parseUri($uriText)
     if parsed.path.len > 0:
-      path = parsed.path
+      path = decodeUrl(parsed.path, decodePlus = false)
   except ValueError:
     discard
-  let served =
-    if info.callback != nil:
-      info.callback(path)
+
+  var httpMethod = "GET"
+  if webkit_uri_scheme_request_get_http_method != nil:
+    let m = webkit_uri_scheme_request_get_http_method(request)
+    if m != nil and ($m).len > 0:
+      httpMethod = $m
+
+  var rangeHeader = ""
+  if webkit_uri_scheme_request_get_http_headers != nil and
+      soup_message_headers_get_one != nil:
+    let reqHdrs = webkit_uri_scheme_request_get_http_headers(request)
+    if reqHdrs != nil:
+      let rVal = soup_message_headers_get_one(reqHdrs, "Range".cstring)
+      if rVal != nil:
+        rangeHeader = $rVal
+
+  let req = PlatformSchemeRequest(
+    path: path,
+    httpMethod: httpMethod,
+    rangeHeader: rangeHeader)
+  let missing = PlatformResource(status: 404, mime: "text/plain", data: "not found")
+  var served = if callback != nil: callback(req) else: missing
+  let isHead = httpMethod.toUpperAscii() == "HEAD"
+  var stream: pointer
+  if served.filePath.len > 0 and not isHead:
+    let fd = openFileStream(served.filePath.cstring, served.fileOffset,
+                            served.contentLength)
+    if fd >= 0:
+      stream = g_unix_input_stream_new(fd, 1)
     else:
-      PlatformResource(status: 404, mime: "text/plain", data: "not found")
-  var bytes: pointer
-  if served.data.len > 0:
-    bytes = g_bytes_new(served.data.cstring, csize_t(served.data.len))
-  else:
-    bytes = g_bytes_new(nil, 0)
-  if bytes == nil:
-    return
-  let stream = g_memory_input_stream_new_from_bytes(bytes)
-  g_bytes_unref(bytes)
+      served = missing
   if stream == nil:
-    return
-  webkit_uri_scheme_request_finish(request, stream, int64(served.data.len),
-                                   served.mime.cstring)
+    let bytes = if not isHead and served.data.len > 0:
+      g_bytes_new(served.data.cstring, csize_t(served.data.len))
+    else:
+      g_bytes_new(nil, 0)
+    stream = g_memory_input_stream_new_from_bytes(bytes)
+    g_bytes_unref(bytes)
+
+  let status = if served.status > 0: served.status else: 404
+  let ct = contentTypeHeader(served.mime)
+  let contentLength = served.resourceLength()
+  let bodyLen = if isHead: 0'i64 else: contentLength
+
+  if webkit_uri_scheme_response_new != nil and
+      webkit_uri_scheme_request_finish_with_response != nil:
+    let resp = webkit_uri_scheme_response_new(stream, bodyLen)
+    if resp != nil:
+      if webkit_uri_scheme_response_set_status != nil:
+        let reason = reasonForStatus(status)
+        webkit_uri_scheme_response_set_status(resp, cuint(status), reason.cstring)
+      if webkit_uri_scheme_response_set_content_type != nil:
+        webkit_uri_scheme_response_set_content_type(resp, ct.cstring)
+      if soup_message_headers_new != nil and
+          soup_message_headers_append != nil and
+          webkit_uri_scheme_response_set_http_headers != nil:
+        let hdrs = soup_message_headers_new(SoupMessageHeadersResponse)
+        if hdrs != nil:
+          soup_message_headers_append(hdrs, "Content-Type".cstring, ct.cstring)
+          soup_message_headers_append(hdrs, "Content-Length".cstring, ($contentLength).cstring)
+          soup_message_headers_append(hdrs, "Access-Control-Allow-Origin".cstring, "*".cstring)
+          if served.acceptRanges:
+            soup_message_headers_append(hdrs, "Accept-Ranges".cstring, "bytes".cstring)
+          if served.contentRange.len > 0:
+            soup_message_headers_append(hdrs, "Content-Range".cstring,
+                                        served.contentRange.cstring)
+          webkit_uri_scheme_response_set_http_headers(resp, hdrs)
+      webkit_uri_scheme_request_finish_with_response(request, resp)
+      g_object_unref(resp)
+      g_object_unref(stream)
+      return
+
+  webkit_uri_scheme_request_finish(request, stream, bodyLen, ct.cstring)
   g_object_unref(stream)
 
-proc ensureScheme(context: pointer, scheme, fileRoot: string,
-                  serveCb: PlatformSchemeHandler = nil) =
-  if scheme.len == 0 or (serveCb == nil and fileRoot.len == 0):
-    return
-  let target =
-    if context != nil: context
-    else: webkit_web_context_get_default()
+proc ensureScheme(view, context: pointer, scheme, fileRoot: string,
+                  serveCb: PlatformSchemeHandler) =
+  let target = if context != nil: context else: webkit_web_context_get_default()
   if target == nil:
     raise newException(BackendError, "WebKitGTK context is unavailable")
-  let key = $cast[uint](target) & ":" & scheme
-  let effectiveCb =
+
+  schemeCallbacks[view] =
     if serveCb != nil: serveCb
-    elif fileRoot.len > 0: diskSchemeHandler(fileRoot)
-    else: nil
-  if registeredSchemes.hasKey(key):
-    let existing = schemeRoots.getOrDefault(key)
-    if existing != nil:
-      existing.callback = effectiveCb
+    else: diskSchemeHandler(fileRoot)
+  if context == nil and scheme in defaultContextSchemes:
     return
+
   let security = webkit_web_context_get_security_manager(target)
   if security != nil:
-    webkit_security_manager_register_uri_scheme_as_secure(security,
-                                                          scheme.cstring)
-    webkit_security_manager_register_uri_scheme_as_cors_enabled(security,
-                                                                scheme.cstring)
-  let info = SchemeRoot(scheme: scheme, callback: effectiveCb)
-  schemeRoots[key] = info
+    webkit_security_manager_register_uri_scheme_as_secure(security, scheme.cstring)
+    webkit_security_manager_register_uri_scheme_as_cors_enabled(security, scheme.cstring)
   webkit_web_context_register_uri_scheme(target, scheme.cstring,
-                                         cast[pointer](onSchemeRequest),
-                                         cast[pointer](info), nil)
-  registeredSchemes[key] = true
+                                         cast[pointer](onSchemeRequest), nil, nil)
+  if context == nil:
+    defaultContextSchemes.incl(scheme)
 
 proc createWebView*(w: LinuxWindow, opts: PlatformWindowOptions) =
   if not ensureWebKit():
@@ -179,7 +335,14 @@ proc createWebView*(w: LinuxWindow, opts: PlatformWindowOptions) =
       manager, NimiMessageHandlerName.cstring) == 0:
     raise newException(BackendError,
       "Cannot register the WebKit nimi message handler")
-  let source = renderBridgeJs(opts.secret, opts.token)
+  var mediaBase = ""
+  if opts.scheme.len > 0 and (opts.serveScheme != nil or opts.fileRoot.len > 0):
+    ensureScheme(view, context, opts.scheme, opts.fileRoot, opts.serveScheme)
+    let endpoint = newMediaServer(schemeCallbacks[view])
+    mediaEndpoints[view] = endpoint
+    mediaBase = endpoint.baseURL
+  let source = renderBridgeJs(opts.secret, opts.token, resourceBase = mediaBase,
+                              resourceScheme = opts.scheme & ":")
   let script = webkit_user_script_new(source.cstring,
     WebKitUserContentInjectAllFrames, WebKitUserScriptInjectionAtDocumentStart,
     cast[ptr cstring](nil), cast[ptr cstring](nil))
@@ -194,9 +357,11 @@ proc createWebView*(w: LinuxWindow, opts: PlatformWindowOptions) =
                                 cast[pointer](onLoadFailed),
                                 cast[pointer](w), nil, 0)
   gtk_box_pack_start(w.box, view, 1, 1, 0)
-  if opts.scheme.len > 0 and (opts.serveScheme != nil or opts.fileRoot.len > 0):
-    ensureScheme(context, opts.scheme, opts.fileRoot, opts.serveScheme)
   if opts.html.len > 0:
-    webkit_web_view_load_html(view, opts.html.cstring, nil)
+    let baseURL =
+      if mediaBase.len > 0: opts.scheme & "://app/"
+      else: ""
+    webkit_web_view_load_html(view, opts.html.cstring,
+                              if baseURL.len > 0: baseURL.cstring else: nil)
   elif opts.url.len > 0:
     webkit_web_view_load_uri(view, opts.url.cstring)

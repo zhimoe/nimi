@@ -35,6 +35,7 @@ proc hostStep*() {.cdecl, importc: "nimi_host_step", header: hostHeader.}
 proc hostQuit*() {.cdecl, importc: "nimi_host_quit", header: hostHeader.}
 proc hostSignal*() {.cdecl, importc: "nimi_host_signal", header: hostHeader.}
 proc hostMainThread*(): cint {.cdecl, importc: "nimi_host_main_thread", header: hostHeader.}
+proc hostDispatchWindow*(): pointer {.cdecl, importc: "nimi_host_dispatch_window", header: hostHeader.}
 proc hostWindow*(title: WideCString, width, height, resizable: cint): pointer {.cdecl, importc: "nimi_host_window", header: hostHeader.}
 proc hostClose*(w: pointer) {.cdecl, importc: "nimi_host_close", header: hostHeader.}
 proc hostDestroy*(w: pointer) {.cdecl, importc: "nimi_host_destroy", header: hostHeader.}

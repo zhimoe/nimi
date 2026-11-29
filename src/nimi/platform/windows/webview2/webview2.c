@@ -8,17 +8,21 @@
 #include <wchar.h>
 #include "sdk/WebView2.h"
 #include "webview2.h"
+#include "file_stream.h"
 
 typedef enum {
     NIMI_PENDING_HTML,
     NIMI_PENDING_URL,
-    NIMI_PENDING_EVAL
+    NIMI_PENDING_EVAL,
+    NIMI_PENDING_EVAL_ASYNC
 } NimiPendingKind;
 
 typedef struct NimiPending {
     NimiPendingKind kind;
     wchar_t *text;
     wchar_t *base;
+    uintptr_t request;
+    NimiEvalDone eval_done;
     struct NimiPending *next;
 } NimiPending;
 
@@ -122,8 +126,8 @@ static char *wide_to_utf8(const wchar_t *text) {
 static void fail(NimiWebView2 *owner, const char *message) {
     if (!owner || owner->failed) return;
     owner->failed = 1;
-    free_pending(owner);
     set_error(owner->error, (int)sizeof(owner->error), message);
+    free_pending(owner);
     if (!owner->closed && owner->callbacks.error) {
         owner->callbacks.error(owner->callbacks.context, owner->error);
     }
@@ -223,6 +227,9 @@ static void eval_js(NimiWebView2 *owner, const wchar_t *js) {
     ICoreWebView2_ExecuteScript(owner->webview, js, NULL);
 }
 
+static int32_t start_eval_async(NimiWebView2 *owner, uintptr_t request,
+                                const wchar_t *params_json, NimiEvalDone done);
+
 static void set_scale(NimiWebView2 *owner) {
     if (!owner->controller) return;
     ICoreWebView2Controller3 *controller3 = NULL;
@@ -252,6 +259,15 @@ static void apply_pending(NimiWebView2 *owner) {
         case NIMI_PENDING_HTML: navigate_html(owner, item->text, item->base); break;
         case NIMI_PENDING_URL: navigate_url(owner, item->text); break;
         case NIMI_PENDING_EVAL: eval_js(owner, item->text); break;
+        case NIMI_PENDING_EVAL_ASYNC:
+            if (FAILED(start_eval_async(owner, item->request, item->text, item->eval_done))) {
+                if (item->eval_done) {
+                    char failMsg[] = "WebView2 Runtime.evaluate failed";
+                    item->eval_done(owner->callbacks.context, item->request,
+                                    NULL, failMsg);
+                }
+            }
+            break;
         }
         free(item->text);
         free(item->base);
@@ -496,49 +512,100 @@ static HRESULT STDMETHODCALLTYPE resource_Invoke(
     }
     LPWSTR uri = NULL;
     HRESULT hr = ICoreWebView2WebResourceRequest_get_Uri(request, &uri);
-    ICoreWebView2WebResourceRequest_Release(request);
     if (FAILED(hr) || !uri) {
+        ICoreWebView2WebResourceRequest_Release(request);
         return S_OK;
     }
+    LPWSTR methodWide = NULL;
+    ICoreWebView2WebResourceRequest_get_Method(request, &methodWide);
+    LPWSTR rangeWide = NULL;
+    ICoreWebView2HttpRequestHeaders *reqHeaders = NULL;
+    if (SUCCEEDED(ICoreWebView2WebResourceRequest_get_Headers(request, &reqHeaders)) &&
+        reqHeaders) {
+        if (FAILED(ICoreWebView2HttpRequestHeaders_GetHeader(reqHeaders, L"Range", &rangeWide))) {
+            rangeWide = NULL;
+        }
+        ICoreWebView2HttpRequestHeaders_Release(reqHeaders);
+    }
+    ICoreWebView2WebResourceRequest_Release(request);
+
     static const wchar_t hostPrefix[] = L"https://app.local";
     size_t prefixLen = sizeof(hostPrefix) / sizeof(hostPrefix[0]) - 1;
     if (_wcsnicmp(uri, hostPrefix, prefixLen) != 0) {
         CoTaskMemFree(uri);
+        if (methodWide) CoTaskMemFree(methodWide);
+        if (rangeWide) CoTaskMemFree(rangeWide);
         return S_OK;
     }
     const wchar_t *tail = uri + prefixLen;
     char *utf8Path = wide_to_utf8((*tail) ? tail : L"/");
+    char *utf8Method = wide_to_utf8(methodWide ? methodWide : L"GET");
+    char *utf8Range = wide_to_utf8(rangeWide ? rangeWide : L"");
     CoTaskMemFree(uri);
+    if (methodWide) CoTaskMemFree(methodWide);
+    if (rangeWide) CoTaskMemFree(rangeWide);
     if (!utf8Path) {
+        free(utf8Method);
+        free(utf8Range);
         return S_OK;
     }
 
     NimiWebResource res;
     memset(&res, 0, sizeof(res));
-    int handled = owner->callbacks.serve_resource(owner->callbacks.context,
-                                                  utf8Path, &res);
+    int handled = owner->callbacks.serve_resource(
+        owner->callbacks.context,
+        utf8Path,
+        utf8Method ? utf8Method : "GET",
+        utf8Range ? utf8Range : "",
+        &res);
     free(utf8Path);
+    free(utf8Method);
+    free(utf8Range);
     if (!handled) {
         if (owner->callbacks.free_resource) owner->callbacks.free_resource(&res);
         return S_OK;
     }
 
+    IStream *stream = NULL;
+    if (res.file_path) {
+        wchar_t *path_wide = utf8_to_wide(res.file_path);
+        if (path_wide) {
+            stream = nimi_webview_file_stream(path_wide, res.file_offset, res.content_length);
+            free(path_wide);
+        }
+        if (!stream) {
+            res.status = 404;
+            res.content_length = 0;
+            res.accept_ranges = 0;
+        }
+    }
+    if (!stream) stream = create_memory_stream(res.data, res.length);
     int status = res.status > 0 ? res.status : 404;
     const char *mime = (res.mime && *res.mime) ? res.mime : "application/octet-stream";
     int isText = (strncmp(mime, "text/", 5) == 0 ||
                   strcmp(mime, "application/json") == 0 ||
                   strcmp(mime, "application/xml") == 0 ||
                   strcmp(mime, "image/svg+xml") == 0);
-    char headerBuf[512];
-    snprintf(headerBuf, sizeof(headerBuf),
-             "Content-Type: %s%s\r\nAccess-Control-Allow-Origin: *",
-             mime, isText ? "; charset=utf-8" : "");
+    char headerBuf[1024];
+    int offset = snprintf(headerBuf, sizeof(headerBuf),
+        "Content-Type: %s%s\r\nContent-Length: %lld\r\nAccess-Control-Allow-Origin: *",
+        mime, isText ? "; charset=utf-8" : "", (long long)res.content_length);
+    if (res.accept_ranges && offset > 0 && (size_t)offset < sizeof(headerBuf)) {
+        offset += snprintf(headerBuf + offset, sizeof(headerBuf) - (size_t)offset,
+                           "\r\nAccept-Ranges: bytes");
+    }
+    if (status != 404 && res.content_range && *res.content_range &&
+        offset > 0 && (size_t)offset < sizeof(headerBuf)) {
+        snprintf(headerBuf + offset, sizeof(headerBuf) - (size_t)offset,
+                 "\r\nContent-Range: %s", res.content_range);
+    }
     wchar_t *headersWide = utf8_to_wide(headerBuf);
-    IStream *stream = create_memory_stream(res.data, res.length);
 
     if (headersWide && stream) {
         const wchar_t *reason = (status == 200) ? L"OK"
+                              : (status == 206) ? L"Partial Content"
                               : (status == 404) ? L"Not Found"
+                              : (status == 416) ? L"Range Not Satisfiable"
                               : L"Error";
         ICoreWebView2WebResourceResponse *response = NULL;
         if (SUCCEEDED(ICoreWebView2Environment_CreateWebResourceResponse(
@@ -842,19 +909,112 @@ int32_t nimi_webview2_clear_cookies(NimiWebView2 *view) {
     return hr;
 }
 
+/* --- DevTools Runtime.evaluate handler --------------------------------- */
+
+typedef struct {
+    ICoreWebView2CallDevToolsProtocolMethodCompletedHandler iface;
+    LONG refs;
+    NimiWebView2 *owner;
+    uintptr_t request;
+    NimiEvalDone done;
+} EvalRequest;
+
+static HRESULT STDMETHODCALLTYPE eval_query(
+    ICoreWebView2CallDevToolsProtocolMethodCompletedHandler *self,
+    REFIID iid, void **value) {
+    if (!value) return E_POINTER;
+    *value = NULL;
+    if (!IsEqualIID(iid, &IID_IUnknown) &&
+        !IsEqualIID(iid, &IID_ICoreWebView2CallDevToolsProtocolMethodCompletedHandler)) {
+        return E_NOINTERFACE;
+    }
+    *value = self;
+    self->lpVtbl->AddRef(self);
+    return S_OK;
+}
+
+static ULONG STDMETHODCALLTYPE eval_addref(
+    ICoreWebView2CallDevToolsProtocolMethodCompletedHandler *self) {
+    return (ULONG)InterlockedIncrement(&((EvalRequest *)self)->refs);
+}
+
+static ULONG STDMETHODCALLTYPE eval_release(
+    ICoreWebView2CallDevToolsProtocolMethodCompletedHandler *self) {
+    EvalRequest *req = (EvalRequest *)self;
+    ULONG refs = (ULONG)InterlockedDecrement(&req->refs);
+    if (!refs) {
+        owner_release(req->owner);
+        free(req);
+    }
+    return refs;
+}
+
+static HRESULT STDMETHODCALLTYPE eval_result(
+    ICoreWebView2CallDevToolsProtocolMethodCompletedHandler *self,
+    HRESULT status, LPCWSTR resultJson) {
+    EvalRequest *req = (EvalRequest *)self;
+    if (!req->done) return S_OK;
+    if (!req->owner || req->owner->closed) {
+        char closedMsg[] = "Window closed";
+        req->done(req->owner ? req->owner->callbacks.context : NULL,
+                  req->request, NULL, closedMsg);
+        return S_OK;
+    }
+    if (FAILED(status)) {
+        char failMsg[] = "WebView2 Runtime.evaluate failed";
+        req->done(req->owner->callbacks.context, req->request,
+                  NULL, failMsg);
+        return S_OK;
+    }
+    char emptyObj[] = "{}";
+    char *utf8 = wide_to_utf8(resultJson ? resultJson : L"{}");
+    req->done(req->owner->callbacks.context, req->request,
+              utf8 ? utf8 : emptyObj, NULL);
+    free(utf8);
+    return S_OK;
+}
+
+static ICoreWebView2CallDevToolsProtocolMethodCompletedHandlerVtbl eval_vtbl = {
+    eval_query, eval_addref, eval_release, eval_result
+};
+
+static int32_t start_eval_async(NimiWebView2 *owner, uintptr_t request,
+                                const wchar_t *params_json, NimiEvalDone done) {
+    if (!owner || !owner->webview || !params_json) return E_UNEXPECTED;
+    EvalRequest *req = (EvalRequest *)calloc(1, sizeof(*req));
+    if (!req) return E_OUTOFMEMORY;
+    req->iface.lpVtbl = &eval_vtbl;
+    req->refs = 1;
+    req->owner = owner;
+    req->request = request;
+    req->done = done;
+    owner_addref(owner);
+    HRESULT hr = ICoreWebView2_CallDevToolsProtocolMethod(
+        owner->webview, L"Runtime.evaluate", params_json, &req->iface);
+    req->iface.lpVtbl->Release(&req->iface);
+    return hr;
+}
+
 /* --- owner lifetime ----------------------------------------------------- */
 
 static void free_pending(NimiWebView2 *owner) {
     NimiPending *item = owner->pending_head;
+    owner->pending_head = NULL;
+    owner->pending_tail = NULL;
     while (item) {
         NimiPending *next = item->next;
+        if (item->kind == NIMI_PENDING_EVAL_ASYNC && item->eval_done) {
+            char defaultMsg[] = "Window closed";
+            char *msg = (owner && owner->failed && owner->error[0])
+                ? owner->error : defaultMsg;
+            item->eval_done(owner ? owner->callbacks.context : NULL,
+                            item->request, NULL, msg);
+        }
         free(item->text);
         free(item->base);
         free(item);
         item = next;
     }
-    owner->pending_head = NULL;
-    owner->pending_tail = NULL;
 }
 
 static void owner_release(NimiWebView2 *owner) {
@@ -895,6 +1055,34 @@ static void owner_release(NimiWebView2 *owner) {
 }
 
 /* --- public API --------------------------------------------------------- */
+
+int nimi_webview2_available(const wchar_t *loader_hint) {
+    int owned = 0;
+    HMODULE loader = GetModuleHandleW(L"WebView2Loader.dll");
+    if (!loader) {
+        loader = LoadLibraryExW(L"WebView2Loader.dll", NULL,
+            LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (!loader && loader_hint && *loader_hint) {
+            loader = LoadLibraryExW(loader_hint, NULL,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        }
+        if (!loader) return 0;
+        owned = 1;
+    }
+    int ok = 0;
+    NimiGetVersion getVersion = (NimiGetVersion)GetProcAddress(loader,
+        "GetAvailableCoreWebView2BrowserVersionString");
+    if (getVersion) {
+        LPWSTR version = NULL;
+        HRESULT hr = getVersion(NULL, &version);
+        if (SUCCEEDED(hr) && version && *version) {
+            ok = 1;
+        }
+        if (version) CoTaskMemFree(version);
+    }
+    if (owned) FreeLibrary(loader);
+    return ok;
+}
 
 NimiWebView2 *nimi_webview2_create(void *parent, const wchar_t *user_data_folder,
     const wchar_t *loader_hint, const wchar_t *scheme, const wchar_t *file_root,
@@ -1052,6 +1240,28 @@ void nimi_webview2_eval(NimiWebView2 *view, const wchar_t *js) {
     if (!pending_add(view, NIMI_PENDING_EVAL, js, NULL)) {
         fail(view, "out of memory");
     }
+}
+
+int32_t nimi_webview2_eval_async(NimiWebView2 *view, uintptr_t request,
+                                 const wchar_t *params_json, NimiEvalDone done) {
+    if (!view || view->closed || view->failed || !params_json) return E_UNEXPECTED;
+    if (view->ready && view->webview) {
+        return start_eval_async(view, request, params_json, done);
+    }
+    NimiPending *item = (NimiPending *)calloc(1, sizeof(*item));
+    if (!item) return E_OUTOFMEMORY;
+    item->kind = NIMI_PENDING_EVAL_ASYNC;
+    item->text = wide_dup(params_json);
+    item->request = request;
+    item->eval_done = done;
+    if (!item->text) {
+        free(item);
+        return E_OUTOFMEMORY;
+    }
+    if (view->pending_tail) view->pending_tail->next = item;
+    else view->pending_head = item;
+    view->pending_tail = item;
+    return S_OK;
 }
 
 void nimi_webview2_close(NimiWebView2 *view) {

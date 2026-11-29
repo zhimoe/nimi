@@ -1,5 +1,7 @@
 ## Dynamic bindings for WebKitGTK (4.1 / 4.0), JavaScriptCoreGTK, and libsoup.
 
+import std/strutils
+
 import ../contract
 import ./[ffi_core, ffi_gtk]
 
@@ -25,6 +27,12 @@ var
                                              data: pointer) {.cdecl.}
   webkit_web_view_evaluate_javascript_finish*: proc(view, result: pointer,
                                                     error: ptr pointer): pointer {.cdecl.}
+  webkit_web_view_call_async_javascript_function*: proc(
+    view: pointer, body: cstring, length: int64, arguments: pointer,
+    worldName, sourceUri: cstring, cancellable: pointer,
+    callback: GAsyncReadyCallback, data: pointer) {.cdecl.}
+  webkit_web_view_call_async_javascript_function_finish*: proc(
+    view, result: pointer, error: ptr pointer): pointer {.cdecl.}
   webkit_web_view_get_title*: proc(view: pointer): cstring {.cdecl.}
   webkit_web_context_get_default*: proc(): pointer {.cdecl.}
   webkit_web_context_register_uri_scheme*: proc(context: pointer, scheme: cstring,
@@ -35,9 +43,22 @@ var
                                                                scheme: cstring) {.cdecl.}
   webkit_security_manager_register_uri_scheme_as_cors_enabled*:
     proc(manager: pointer, scheme: cstring) {.cdecl.}
+  webkit_uri_scheme_request_get_web_view*: proc(request: pointer): pointer {.cdecl.}
   webkit_uri_scheme_request_get_uri*: proc(request: pointer): cstring {.cdecl.}
+  webkit_uri_scheme_request_get_http_method*: proc(request: pointer): cstring {.cdecl.}
+  webkit_uri_scheme_request_get_http_headers*: proc(request: pointer): pointer {.cdecl.}
   webkit_uri_scheme_request_finish*: proc(request, stream: pointer, length: int64,
                                           contentType: cstring) {.cdecl.}
+  webkit_uri_scheme_request_finish_with_response*: proc(request, response: pointer) {.cdecl.}
+  webkit_uri_scheme_response_new*: proc(stream: pointer, streamLength: int64): pointer {.cdecl.}
+  webkit_uri_scheme_response_set_status*: proc(response: pointer, statusCode: cuint,
+                                               reasonPhrase: cstring) {.cdecl.}
+  webkit_uri_scheme_response_set_content_type*: proc(response: pointer,
+                                                     contentType: cstring) {.cdecl.}
+  webkit_uri_scheme_response_set_http_headers*: proc(response, headers: pointer) {.cdecl.}
+  soup_message_headers_new*: proc(hdrType: cint): pointer {.cdecl.}
+  soup_message_headers_append*: proc(hdrs: pointer, name, value: cstring) {.cdecl.}
+  soup_message_headers_get_one*: proc(hdrs: pointer, name: cstring): cstring {.cdecl.}
   webkit_javascript_result_get_js_value*: proc(result: pointer): pointer {.cdecl.}
   jsc_value_to_string*: proc(value: pointer): cstring {.cdecl.}
   webkit_web_context_get_cookie_manager*: proc(context: pointer): pointer {.cdecl.}
@@ -68,17 +89,23 @@ proc ensureWebKit*(): bool =
   if webkitChecked:
     return webkitAvailable
   webkitChecked = true
-  ensureGtk()
+  try:
+    ensureGtk()
+  except BackendError:
+    return false
   webkitLib = openGroup("libwebkit2gtk-4.1.so.0|libwebkit2gtk-4.0.so.37|" &
                         "libwebkit2gtk-4.0.so")
   if webkitLib.handle == nil:
     return false
-  jscLib = openGroup("libjavascriptcoregtk-4.1.so.0|" &
-                     "libjavascriptcoregtk-4.0.so.37|" &
-                     "libjavascriptcoregtk-4.0.so")
+  let usesSoup3 = webkitLib.name.startsWith("libwebkit2gtk-4.1")
+  jscLib =
+    if usesSoup3: openGroup("libjavascriptcoregtk-4.1.so.0")
+    else: openGroup("libjavascriptcoregtk-4.0.so.37|libjavascriptcoregtk-4.0.so")
   if jscLib.handle == nil:
     return false
-  soupLib = openGroup("libsoup-3.0.so.0|libsoup-2.4.so.1|libsoup-2.4.so.0")
+  soupLib =
+    if usesSoup3: openGroup("libsoup-3.0.so.0")
+    else: openGroup("libsoup-2.4.so.1|libsoup-2.4.so.0")
   if soupLib.handle == nil:
     return false
   try:
@@ -104,6 +131,11 @@ proc ensureWebKit*(): bool =
              "webkit_web_view_evaluate_javascript")
     mustBind(webkit_web_view_evaluate_javascript_finish, webkitLib.handle,
              "webkit_web_view_evaluate_javascript_finish")
+    mustBind(webkit_web_view_call_async_javascript_function, webkitLib.handle,
+                 "webkit_web_view_call_async_javascript_function")
+    mustBind(webkit_web_view_call_async_javascript_function_finish,
+                 webkitLib.handle,
+                 "webkit_web_view_call_async_javascript_function_finish")
     mustBind(webkit_web_view_get_title, webkitLib.handle, "webkit_web_view_get_title")
     mustBind(webkit_web_context_get_default, webkitLib.handle,
              "webkit_web_context_get_default")
@@ -116,10 +148,32 @@ proc ensureWebKit*(): bool =
     mustBind(webkit_security_manager_register_uri_scheme_as_cors_enabled,
              webkitLib.handle,
              "webkit_security_manager_register_uri_scheme_as_cors_enabled")
+    mustBind(webkit_uri_scheme_request_get_web_view, webkitLib.handle,
+             "webkit_uri_scheme_request_get_web_view")
     mustBind(webkit_uri_scheme_request_get_uri, webkitLib.handle,
              "webkit_uri_scheme_request_get_uri")
+    bindOptional(webkit_uri_scheme_request_get_http_method, webkitLib.handle,
+                 "webkit_uri_scheme_request_get_http_method")
+    bindOptional(webkit_uri_scheme_request_get_http_headers, webkitLib.handle,
+                 "webkit_uri_scheme_request_get_http_headers")
     mustBind(webkit_uri_scheme_request_finish, webkitLib.handle,
              "webkit_uri_scheme_request_finish")
+    bindOptional(webkit_uri_scheme_request_finish_with_response, webkitLib.handle,
+                 "webkit_uri_scheme_request_finish_with_response")
+    bindOptional(webkit_uri_scheme_response_new, webkitLib.handle,
+                 "webkit_uri_scheme_response_new")
+    bindOptional(webkit_uri_scheme_response_set_status, webkitLib.handle,
+                 "webkit_uri_scheme_response_set_status")
+    bindOptional(webkit_uri_scheme_response_set_content_type, webkitLib.handle,
+                 "webkit_uri_scheme_response_set_content_type")
+    bindOptional(webkit_uri_scheme_response_set_http_headers, webkitLib.handle,
+                 "webkit_uri_scheme_response_set_http_headers")
+    bindOptional(soup_message_headers_new, soupLib.handle,
+                 "soup_message_headers_new")
+    bindOptional(soup_message_headers_append, soupLib.handle,
+                 "soup_message_headers_append")
+    bindOptional(soup_message_headers_get_one, soupLib.handle,
+                 "soup_message_headers_get_one")
     mustBind(webkit_javascript_result_get_js_value, webkitLib.handle,
              "webkit_javascript_result_get_js_value")
     mustBind(jsc_value_to_string, jscLib.handle, "jsc_value_to_string")

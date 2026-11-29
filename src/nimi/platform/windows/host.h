@@ -25,6 +25,7 @@ void nimi_host_shutdown(void);
 void nimi_host_signal(void);
 int nimi_host_main_thread(void);
 #define NIMI_WATCH_READY 0x8005
+#define NIMI_MEDIA_READY 0x8006
 void *nimi_host_dispatch_window(void);
 void *nimi_host_window(const wchar_t *title, int width, int height, int resizable);
 void nimi_host_close(void *window);

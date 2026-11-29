@@ -36,6 +36,9 @@ proc onMediaCommand*(fn: proc(cmd: MediaCommand, position: float64)) =
   ## Main thread. Replaces the previous handler.
   commandHandler = fn
   if currentBackend != nil and currentBackend.setMediaCommandHandler != nil:
+    if fn == nil:
+      currentBackend.setMediaCommandHandler(nil)
+      return
     currentBackend.setMediaCommandHandler(proc(cmd: PlatformMediaCommand,
                                                position: float64) =
       let callback = commandHandler

@@ -73,6 +73,11 @@ type
                               key: Id): Id {.cdecl.}
   MsgSendInitURLResponse* = proc(a: Id, s: SEL, url: Id, mime: Id,
                                  length: int64, encoding: Id): Id {.cdecl.}
+  MsgSendInitHTTPURLResponse* = proc(a: Id, s: SEL, url: Id,
+                                     statusCode: NSInteger, httpVersion: Id,
+                                     headerFields: Id): Id {.cdecl.}
+  MsgSendCallAsyncJS* = proc(a: Id, s: SEL, body, args, frame, world: Id,
+                             handler: pointer) {.cdecl.}
   MsgSendDataWithBytes* = proc(a: Id, s: SEL, bytes: pointer,
                                length: NSUInteger): Id {.cdecl.}
   MsgSendScheduledTimer* = proc(a: Id, s: SEL, interval: float64,
@@ -120,6 +125,9 @@ let
                              work: proc(ctx: pointer) {.cdecl.}) {.cdecl.}](
     symAddr(libsystem, "dispatch_async_f"))
   globalBlockIsa* = symAddr(libsystem, "_NSConcreteGlobalBlock")
+  stackBlockIsa* = symAddr(libsystem, "_NSConcreteStackBlock")
+  blockCopy* = cast[proc(blk: pointer): pointer {.cdecl.}](symAddr(libsystem, "_Block_copy"))
+  blockRelease* = cast[proc(blk: pointer) {.cdecl.}](symAddr(libsystem, "_Block_release"))
 
 var
   selectorCache: Table[string, SEL]
@@ -255,6 +263,15 @@ proc initURLResponse*(url, mime: Id, length: int64,
     sel("initWithURL:MIMEType:expectedContentLength:textEncodingName:"),
     url, mime, length, encoding)
 
+proc initHTTPURLResponse*(url: Id, statusCode: int, headerFields: Id): Id =
+  cast[MsgSendInitHTTPURLResponse](msgSend)(
+    send0(loadClass("NSHTTPURLResponse"), sel("alloc")),
+    sel("initWithURL:statusCode:HTTPVersion:headerFields:"),
+    url, NSInteger(statusCode), nsString("HTTP/1.1"), headerFields)
+
+proc darwinWebViewAvailable*(): bool =
+  webkit != nil and objcGetClass != nil and objcGetClass("WKWebView") != nil
+
 proc scheduledTimer*(interval: float64, target: Id, selectorName: string,
                      repeats: bool): Id =
   cast[MsgSendScheduledTimer](msgSend)(
@@ -334,10 +351,10 @@ proc dispatchAvailable*(): bool =
 proc mainDispatchQueue*(): pointer =
   dispatchMainQueue
 
-proc dispatchAsyncMain*(work: proc(ctx: pointer) {.cdecl.}) =
+proc dispatchAsyncMain*(work: proc(ctx: pointer) {.cdecl.}, context: pointer = nil) =
   if not dispatchAvailable():
     raise newException(OSError, "libdispatch main queue is unavailable")
-  dispatchAsyncF(dispatchMainQueue, nil, work)
+  dispatchAsyncF(dispatchMainQueue, context, work)
 
 proc nsConstant*(lib: LibHandle, name: string): Id =
   let p = symAddr(lib, name)
