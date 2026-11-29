@@ -1,0 +1,28 @@
+# Keep GitHub's language stats focused on implementation source.
+# The Windows backend's C shims are platform glue, and the vendored Microsoft
+# WebView2 SDK header is third-party; markup, styles, and build/config files
+# are not source languages either. Without this, the 2.8 MB MIDL-generated
+# WebView2.h alone outweighs all Nim code and GitHub labels the repo as C.
+
+*.c    linguist-detectable=false
+*.h    linguist-detectable=false
+*.cc   linguist-detectable=false
+*.cpp  linguist-detectable=false
+*.hpp  linguist-detectable=false
+
+*.html linguist-detectable=false
+*.htm  linguist-detectable=false
+*.css  linguist-detectable=false
+
+*.json linguist-detectable=false
+*.yml  linguist-detectable=false
+*.yaml linguist-detectable=false
+*.toml linguist-detectable=false
+*.ini  linguist-detectable=false
+*.cfg  linguist-detectable=false
+*.conf linguist-detectable=false
+*.xml  linguist-detectable=false
+*.iss  linguist-detectable=false
+
+# Microsoft WebView2 SDK is vendored verbatim (see docs/31-windows-environment.md).
+src/nimi/platform/windows/webview2/sdk/** linguist-vendored
