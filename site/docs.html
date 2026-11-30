@@ -3,12 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light">
   <title>文档 — Nimi</title>
   <meta name="description" content="Nimi 的 macOS、Windows、Linux 安装、快速开始、类型化 IPC、原生 UI、打包与验证指南。">
   <link rel="canonical" href="https://nimi.zhi.moe/docs.html">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <script>document.documentElement.classList.add("js");</script>
   <link rel="stylesheet" href="styles.css">
   <script src="main.js" defer></script>
 </head>
@@ -26,10 +25,9 @@
         <span class="sr-only">打开导航</span>
       </button>
       <nav class="site-nav" id="site-nav" aria-label="主导航">
-        <a href="index.html#why-nim">为什么 Nim</a>
         <a href="index.html#features">框架能力</a>
-        <a href="index.html#architecture">架构</a>
-        <a href="index.html#demo">示例</a>
+        <a href="index.html#demo">应用示例</a>
+        <a href="index.html#quickstart">快速开始</a>
         <a href="docs.html" aria-current="page">文档</a>
         <a class="nav-github" href="https://github.com/zhimoe/nimi" target="_blank" rel="noreferrer">
           GitHub <span aria-hidden="true">↗</span>
@@ -41,11 +39,10 @@
   <main id="main">
     <section class="docs-hero">
       <div class="wrap">
-        <p class="eyebrow"><span class="pulse"></span> Documentation</p>
-        <h1>Nimi 文档<span class="accent">.</span></h1>
+        <h1>Nimi 文档</h1>
         <p class="lede">
-          从源码运行第一个窗口,到 WebView IPC、原生 UI、三平台后端与打包。
-          当前版本为 <strong>v0.6.0 Preview</strong>（macOS / Windows / Linux）;API 仍可能调整。
+          学习如何运行第一个窗口、接入 WebView IPC、编写原生 UI，以及为三平台打包。
+          开发者预览版 <a href="https://github.com/zhimoe/nimi/releases/tag/v0.6.0">v0.6.0</a> 提供三平台下载，API 仍可能调整。
         </p>
       </div>
     </section>
@@ -80,9 +77,11 @@
         <section id="quickstart">
           <h2>快速开始</h2>
           <p><code>hello</code> 运行系统 WebView 和 IPC，<code>counter-native</code> 运行自绘原生 UI。</p>
+          <p>下面从已发布的 <code>v0.6.0</code> 标签构建。试用 <code>main</code> 分支的最新功能时，
+            将克隆命令里的 <code>--branch v0.6.0</code> 改为 <code>--branch main</code>。</p>
 
           <h3>macOS / Linux</h3>
-          <pre><code>git clone https://github.com/zhimoe/nimi.git
+          <pre><code>git clone --branch v0.6.0 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -94,7 +93,7 @@ nim c -r --path:src examples/counter-native/main.nim
 ./nimi build examples/hello</code></pre>
 
           <h3>Windows PowerShell</h3>
-          <pre><code>git clone https://github.com/zhimoe/nimi.git
+          <pre><code>git clone --branch v0.6.0 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -104,6 +103,12 @@ nim c -o:nimi.exe src/nimi/cli.nim
 nim c -r --path:src examples/counter-native/main.nim
 .\nimi.exe build examples/hello</code></pre>
           <p><code>nimi dev</code> 监听 <code>.nim</code>、<code>.nims</code> 和 <code>nimi.json</code>，变化后重建并重启。</p>
+
+          <h3>使用 CLI 发布包</h3>
+          <p>从 <a href="https://github.com/zhimoe/nimi/releases">GitHub Releases</a> 下载目标平台的 CLI。
+            v0.6.0 的 CLI 压缩包需要另外检出同版本源码，并将 <code>NIMI_LIB</code> 设为其 <code>src/</code> 的绝对路径。
+            装好 Nim 和 C 工具链后，在解压目录依次运行 <code>./nimi init demo</code>、<code>./nimi generate demo</code> 和 <code>./nimi dev demo</code>。
+            Windows PowerShell 下将 <code>./nimi</code> 换成 <code>.\nimi.exe</code>。</p>
 
           <h3>构建产物</h3>
           <p>示例默认输出到 <code>examples/hello/dist/&lt;平台&gt;-&lt;架构&gt;/</code>。</p>
@@ -117,10 +122,13 @@ nim c -r --path:src examples/counter-native/main.nim
         <section id="ipc">
           <h2>WebView 与类型化 IPC</h2>
           <p>
-            Nim 侧用 <code>bindService</code> 显式暴露方法。宏在编译期读取 proc 签名,
-            生成 JSON 参数解码、结果编码和 TypeScript 客户端。
+            用 <code>bindService</code> 注册 Nim 方法。宏在编译期生成 JSON 参数解码和结果编码逻辑，
+            页面通过 <code>window.nimi.call</code> 调用并接收返回值。
           </p>
-          <pre><code><span class="kw">import</span> nimi
+          <details class="docs-example">
+            <summary>展开完整的问候窗口示例</summary>
+            <p>保存为 <code>greeting.nim</code>，在仓库根目录运行 <code>nim c -r --path:src greeting.nim</code>。</p>
+            <pre id="ipc-example" tabindex="0" aria-label="完整的 Nim IPC 示例"><code><span class="kw">import</span> nimi
 
 <span class="kw">type</span>
   Greeter = <span class="kw">ref object</span>
@@ -129,9 +137,25 @@ nim c -r --path:src examples/counter-native/main.nim
   <span class="st">"Hello, "</span> &amp; name &amp; <span class="st">"!"</span>
 
 <span class="kw">let</span> greeter = Greeter()
-bindService(greeter, greet)</code></pre>
-          <p>页面通过注入的 bridge 调用:</p>
-          <pre><code><span class="kw">const</span> text = <span class="kw">await</span> window.nimi.call(<span class="st">"Greeter.greet"</span>, <span class="st">"Nim"</span>);</code></pre>
+bindService(greeter, greet)
+
+<span class="kw">const</span> page = <span class="st">"""
+&lt;p id="greeting"&gt;&lt;/p&gt;
+&lt;script&gt;
+  window.nimi.call("Greeter.greet", "Nim").then(text =&gt; {
+    document.getElementById("greeting").textContent = text;
+  });
+&lt;/script&gt;
+"""</span>
+
+app.whenReady(<span class="kw">proc</span>() =
+  <span class="kw">discard</span> newWindow(WindowOptions(
+    title: <span class="st">"Hello Nimi"</span>,
+    html: page
+  ))
+)
+app.run()</code></pre>
+          </details>
           <p>
             Bridge 在文档开始时注入，IPC 请求携带窗口的 secret 与 token。
             耗时或流式任务可用 <code>bindBackground</code> 注册到后台工作池，通过 <code>ctx.sendChunk</code> 与前端 <code>window.nimi.stream(..., { signal })</code> 实现流式回传和单请求取消。
@@ -206,8 +230,8 @@ app.run()</code></pre>
         <section id="platforms">
           <h2>平台与 Preview</h2>
           <p>
-            core 只依赖 <code>platform/contract</code>。macOS、Windows、Linux
-            Preview 后端复用同一 Backend / NativeWindow / SurfaceHandler 模型。
+            macOS、Windows 和 Linux 共用 <code>Backend</code>、<code>NativeWindow</code> 和
+            <code>SurfaceHandler</code> 契约。<code>core/app.nim</code> 负责选择后端、装配渲染器和启动前探测。
           </p>
           <table class="docs-table">
             <thead>
@@ -219,7 +243,10 @@ app.run()</code></pre>
               <tr><td>Linux</td><td>Preview</td><td>GTK3、WebKitGTK、Cairo/Pango、X11/MPRIS/GStreamer</td></tr>
             </tbody>
           </table>
-          <p>本地媒体播放与系统媒体控制覆盖 macOS 和 Linux。托盘、快捷键、文件监视和 IME 的行为因系统与桌面环境而异。</p>
+          <p>已发布的 v0.6.0 支持 macOS 和 Linux 的本地媒体播放与系统媒体控制。
+            <code>main</code> 分支新增 Windows 本地音频和 SMTC、Windows/Linux 登录项及三平台单实例参数转发，
+            也为三平台 WebView 加入异步 JavaScript 求值和磁盘资源的单段 HTTP Range。
+            测试环境和实机验收状态见平台能力矩阵。</p>
           <div class="docs-links">
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/28-remediation-status.md" target="_blank" rel="noreferrer">平台能力矩阵与 CI 验证 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/05-roadmap.md#当前执行计划" target="_blank" rel="noreferrer">路线图与通过条件 ↗</a>

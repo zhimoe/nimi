@@ -3,17 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light">
   <title>Nimi — 用 Nim 构建原生桌面应用</title>
   <meta name="description" content="用 Nim 构建 macOS、Windows、Linux 桌面应用。系统 WebView、类型化 IPC、自绘原生 UI 和平台打包。">
   <meta property="og:title" content="Nimi — 用 Nim 构建原生桌面应用">
-  <meta property="og:description" content="系统 WebView + 类型化/流式 IPC + 自绘原生 UI。v0.6.0 Preview（macOS / Windows / Linux）。">
+  <meta property="og:description" content="系统 WebView、类型化流式 IPC 和自绘原生 UI。支持 macOS、Windows 和 Linux。">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://nimi.zhi.moe/">
   <meta property="og:image" content="https://nimi.zhi.moe/assets/nimi-notes.png">
   <link rel="canonical" href="https://nimi.zhi.moe/">
   <link rel="icon" type="image/png" href="assets/icon.png">
-  <script>document.documentElement.classList.add("js");</script>
   <link rel="stylesheet" href="styles.css">
   <script src="main.js" defer></script>
 </head>
@@ -31,10 +30,9 @@
         <span class="sr-only">打开导航</span>
       </button>
       <nav class="site-nav" id="site-nav" aria-label="主导航">
-        <a href="#why-nim">为什么 Nim</a>
         <a href="#features">框架能力</a>
-        <a href="#architecture">架构</a>
-        <a href="#demo">示例</a>
+        <a href="#demo">应用示例</a>
+        <a href="#quickstart">快速开始</a>
         <a href="docs.html">文档</a>
         <a class="nav-github" href="https://github.com/zhimoe/nimi" target="_blank" rel="noreferrer">
           GitHub <span aria-hidden="true">↗</span>
@@ -45,339 +43,175 @@
 
   <main id="main">
     <section class="hero">
-      <div class="hero-glow" aria-hidden="true"></div>
       <div class="wrap hero-grid">
-        <div class="hero-copy reveal">
-          <p class="eyebrow"><span class="pulse"></span> Nim 2.4 · v0.6.0 Preview · macOS / Windows / Linux</p>
-          <h1>用 <em>Nim</em> 构建<br>原生桌面应用。</h1>
+        <div class="hero-copy">
+          <a class="version-link" href="docs.html#platforms">v0.6.0 开发者预览 <span aria-hidden="true">→</span></a>
+          <h1>用 <em>Nim</em> 构建<br>原生桌面应用</h1>
           <p class="lede">
-            Nimi 将 MyGo 的桌面开发模型带到 Nim。用系统 WebView 或自绘原生 UI 构建界面，通过同一套核心操作窗口、菜单和事件。
+            用系统 WebView 加载你的前端，或用 Nim 直接编写自绘界面。两种方式共享同一套窗口、菜单和打包工具。
           </p>
           <div class="actions">
-            <a class="button primary" href="docs.html">开始使用</a>
-            <a class="button ghost" href="https://github.com/zhimoe/nimi" target="_blank" rel="noreferrer">
-              在 GitHub 查看 <span aria-hidden="true">↗</span>
-            </a>
+            <a class="button primary" href="docs.html#quickstart">开始使用 <span aria-hidden="true">→</span></a>
+            <a class="button ghost" href="#demo">查看应用示例</a>
           </div>
         </div>
 
-        <div class="hero-code reveal" role="group" aria-label="Nimi 代码示例">
+        <div class="hero-code">
           <div class="code-window">
             <div class="code-bar">
-              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span>hello.nim</span>
-              <button class="copy" type="button" data-copy="#hero-code">复制</button>
+              <button class="copy" type="button" data-copy="#hero-code" hidden>复制代码</button>
             </div>
-            <pre id="hero-code"><code><span class="kw">import</span> nimi
+            <pre id="hero-code" tabindex="0" aria-label="打开 WebView 窗口的 Nim 代码"><code><span class="kw">import</span> nimi
 
-<span class="kw">type</span>
-  Greeter = <span class="kw">ref object</span>
-
-<span class="kw">proc</span> greet(self: Greeter, name: <span class="ty">string</span>): <span class="ty">string</span> =
-  <span class="st">"Hello, "</span> &amp; name &amp; <span class="st">"!"</span>
-
-<span class="kw">let</span> greeter = Greeter()
-bindService(greeter, greet)
-
-<span class="kw">const</span> page = <span class="st">"""
-&lt;p id="greeting"&gt;&lt;/p&gt;
-&lt;script&gt;
-  window.nimi.call("Greeter.greet", "Nim").then(text =&gt; {
-    document.getElementById("greeting").textContent = text;
-  });
-&lt;/script&gt;
-"""</span>
-
-app.whenReady(<span class="kw">proc</span>() =
-  <span class="kw">discard</span> newWindow(WindowOptions(
+app.<span class="fn">whenReady</span>(<span class="kw">proc</span>() =
+  <span class="kw">discard</span> <span class="fn">newWindow</span>(<span class="ty">WindowOptions</span>(
     title: <span class="st">"Hello Nimi"</span>,
-    html: page
+    html: <span class="st">"&lt;h1&gt;Hello, Nimi!&lt;/h1&gt;"</span>
   ))
 )
-app.run()</code></pre>
+app.<span class="fn">run</span>()</code></pre>
             <div class="code-foot">
-              <span>页面侧</span>
-              <code><span class="kw">await</span> window.nimi.call(<span class="st">"Greeter.greet"</span>, <span class="st">"Nim"</span>)</code>
+              <span>系统 WebView 窗口</span>
+              <a href="docs.html#ipc">WebView 指南 <span aria-hidden="true">→</span></a>
             </div>
           </div>
-          <div class="glow-card" aria-hidden="true"></div>
         </div>
       </div>
     </section>
 
-    <section class="demo-section" id="demo">
+    <section class="platform-strip" id="status" aria-labelledby="platform-title">
+      <div class="wrap platform-grid">
+        <div class="platform-intro">
+          <h2 id="platform-title">支持平台</h2>
+          <a href="docs.html#platforms">查看依赖与验证 <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="platform"><strong>macOS</strong><span>AppKit · WKWebView</span></div>
+        <div class="platform"><strong>Windows</strong><span>Win32 · WebView2</span></div>
+        <div class="platform"><strong>Linux</strong><span>GTK3 · WebKitGTK</span></div>
+      </div>
+    </section>
+
+    <section class="section" id="features">
       <div class="wrap">
-        <div class="section-head reveal">
-          <p class="eyebrow">WebView 示例</p>
-          <h2>Nimi Notes<span class="accent">.</span></h2>
-          <p>
-            一个本地优先的 Markdown 笔记应用:侧边栏、搜索、实时预览、自动保存,
-            以及 Nim 提供的原生菜单和文件对话框。
-          </p>
+        <div class="section-head">
+          <h2>两种界面，共用一套桌面能力</h2>
+          <p>从现有前端接入桌面能力，或用 Nim 从布局写到事件处理。</p>
         </div>
 
-        <figure class="app-shot reveal">
+        <div class="ui-grid">
+          <article class="ui-card">
+            <h3>系统 WebView</h3>
+            <p>沿用 HTML、CSS 和 JavaScript。用 <code>bindService</code> 注册 Nim 方法，用 CLI 生成 TypeScript 客户端。IPC 支持后台任务、流式返回与取消。</p>
+            <div class="ui-flow" role="img" aria-label="调用路径：网页经由类型化 IPC 调用 Nim">
+              <span>网页</span><span aria-hidden="true">→</span><span>类型化 IPC</span><span aria-hidden="true">→</span><span>Nim</span>
+            </div>
+            <a class="text-link" href="docs.html#ipc">查看 WebView 与 IPC <span aria-hidden="true">→</span></a>
+          </article>
+          <article class="ui-card">
+            <h3>自绘原生 UI</h3>
+            <p>用 Nim 编写布局和控件。内置文本输入、滚动和虚拟列表，支持键盘焦点与系统输入法，绘制由平台渲染器完成。</p>
+            <div class="ui-flow" role="img" aria-label="渲染路径：Nim 控件经由布局和绘制呈现在系统窗口">
+              <span>Nim 控件</span><span aria-hidden="true">→</span><span>布局与绘制</span><span aria-hidden="true">→</span><span>系统窗口</span>
+            </div>
+            <a class="text-link" href="docs.html#native-ui">查看原生 UI <span aria-hidden="true">→</span></a>
+          </article>
+        </div>
+
+        <div class="capability-grid">
+          <article>
+            <h3>桌面集成</h3>
+            <p>调用系统菜单、文件对话框和剪贴板。托盘、通知、全局快捷键与媒体控制因平台而异。</p>
+          </article>
+          <article>
+            <h3>开发与打包</h3>
+            <p>用 <code>nimi dev</code> 随 Nim 源码变更重启应用，用 <code>nimi build</code> 打包为 macOS DMG、Windows EXE 或 Linux DEB。</p>
+          </article>
+          <article>
+            <h3>离屏测试</h3>
+            <p>用 <code>Tester</code> 验证文本、点击、焦点和控件状态，也可离屏渲染为 PNG。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section demo-section" id="demo">
+      <div class="wrap demo-grid">
+        <div class="section-head">
+          <p class="eyebrow">应用示例</p>
+          <h2>Nimi Notes</h2>
+          <p>一个本地 Markdown 笔记应用。网页界面负责搜索、编辑和实时预览，Nim 负责自动保存、原生菜单和文件对话框。</p>
+          <div class="actions">
+            <a class="button ghost" href="https://github.com/zhimoe/nimi/tree/main/examples/notes" target="_blank" rel="noreferrer">查看源码 <span aria-hidden="true">↗</span></a>
+            <a class="text-link" href="https://github.com/zhimoe/nimi/blob/main/docs/12-notes-demo.md" target="_blank" rel="noreferrer">实现说明 <span aria-hidden="true">↗</span></a>
+          </div>
+          <a class="more-examples" href="docs.html#examples">浏览其他示例 <span aria-hidden="true">→</span></a>
+        </div>
+        <figure class="app-shot">
           <div class="shot-frame">
             <img src="assets/nimi-notes.png"
-                 alt="Nimi Notes 应用界面:左侧笔记列表,中间 Markdown 编辑器,右侧实时预览"
+                 alt="Nimi Notes 窗口，左侧是笔记列表，中间是 Markdown 编辑器，右侧是实时预览"
                  width="1800" height="1202" loading="lazy">
           </div>
-          <figcaption>
-            <div class="shot-meta">
-              <span class="status-dot"></span>
-              <span>Nimi Notes · macOS · WKWebView + Nim IPC</span>
-            </div>
-            <div class="shot-links">
-              <a href="https://github.com/zhimoe/nimi/tree/main/examples/notes" target="_blank" rel="noreferrer">查看源码 ↗</a>
-              <a href="https://github.com/zhimoe/nimi/blob/main/docs/12-notes-demo.md" target="_blank" rel="noreferrer">实现说明 ↗</a>
-            </div>
-          </figcaption>
+          <figcaption>macOS 实机截图 · WKWebView + Nim IPC</figcaption>
         </figure>
-
-        <div class="demo-points reveal">
-          <div><strong>原生菜单</strong><span>⌘N / ⌘S / ⌘O / ⇧⌘S</span></div>
-          <div><strong>系统对话框</strong><span>NSOpenPanel / NSSavePanel</span></div>
-          <div><strong>自动保存</strong><span>450ms debounce + 串行队列</span></div>
-          <div><strong>本地存储</strong><span>Application Support / JSON</span></div>
-        </div>
       </div>
     </section>
 
-    <section class="section why" id="why-nim">
+    <section class="section" id="why-nim">
       <div class="wrap">
-        <div class="section-head reveal">
-          <p class="eyebrow">Why Nim</p>
-          <h2>为什么用 Nim 写桌面应用?</h2>
-          <p>
-            Nim 把现代语言的表达力、C 的执行模型和直接的 C/ObjC FFI 放在一起。
-            对桌面框架来说,这三点正好对应启动速度、内存行为和系统集成。
-          </p>
+        <div class="section-head">
+          <h2>为什么选择 Nim</h2>
+          <p>Nimi 用 Nim 的编译器、宏和 FFI 实现桌面运行时与开发工具。</p>
         </div>
-
-        <div class="card-grid">
-          <article class="feature-card reveal">
-            <h3>没有 VM,也没有 cgo</h3>
-            <p>
-              Nim 编译为 C,再交给系统编译器生成原生二进制。直接调用 ObjC runtime、
-              AppKit、CoreGraphics,不需要 cgo 桥接层。
-            </p>
+        <div class="reason-grid">
+          <article>
+            <h3>编译为原生程序</h3>
+            <p>Nim 生成 C，由本机工具链编译。网页界面复用系统 WebView，应用包无需附带 Chromium 和 Node.js。</p>
           </article>
-          <article class="feature-card reveal">
-            <h3>确定性的内存模型</h3>
-            <p>
-              使用 <code>--mm:atomicArc</code>:引用计数 + 原子操作,避免 GC 停顿。
-              跨线程只传值,主线程队列负责 UI 调度。
-            </p>
+          <article>
+            <h3>编译期生成接口</h3>
+            <p><code>bindService</code> 宏生成参数解码和结果编码逻辑，CLI 从绑定导出 TypeScript 类型与调用方法。</p>
           </article>
-          <article class="feature-card reveal">
-            <h3>小二进制,快启动</h3>
-            <p>
-              Nimi 应用没有 Chromium/Node 运行时。WebView 来自系统,
-              业务代码和框架一起编译成几 MB 的可执行文件。
-            </p>
-          </article>
-          <article class="feature-card reveal">
-            <h3>宏生成类型化 IPC</h3>
-            <p>
-              <code>bindService(instance, procs...)</code> 在编译期生成 JSON 参数解码、
-              结果编码和 TypeScript 客户端,页面调用有类型可循。
-            </p>
-          </article>
-          <article class="feature-card reveal">
-            <h3>系统 API 直接可达</h3>
-            <p>
-              NSMenu、NSOpenPanel、NSPasteboard、WKWebView、CoreText 都是普通 FFI 调用。
-              平台后端是独立的 native 模块,不要求写 Objective-C 胶水文件。
-            </p>
-          </article>
-          <article class="feature-card reveal">
-            <h3>同一套平台契约</h3>
-            <p>
-              核心逻辑通过 <code>platform/contract</code> 调用 AppKit、Win32 或 GTK3。
-              原生绘制分别使用 CoreGraphics、GDI 和 Cairo。
-            </p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section features" id="features">
-      <div class="wrap">
-        <div class="section-head reveal">
-          <p class="eyebrow">Framework</p>
-          <h2>两条 UI 路径,一套核心。</h2>
-          <p>
-            需要富文本、复杂布局时用系统 WebView;需要完全自绘、贴近系统观感时用原生 UI。
-            两者共享窗口、菜单、事件和打包。
-          </p>
-        </div>
-
-        <div class="bento">
-          <article class="bento-card wide reveal">
-            <div class="bento-head">
-              <span class="tag">WebView-first</span>
-              <h3>系统 WebView 与类型化 IPC</h3>
-            </div>
-            <p>
-              WKWebView、WebView2 或 WebKitGTK 承载应用页面。
-              支持 <code>bindService</code>、后台工作池 <code>bindBackground</code>、流式分块与 <code>AbortSignal</code> 取消，以及结构体/枚举/可选类型的 TypeScript 生成。
-            </p>
-            <div class="mini-code"><code>page → secret + token → JSON dispatch → Nim proc</code></div>
-          </article>
-
-          <article class="bento-card reveal">
-            <div class="bento-head">
-              <span class="tag">Native UI</span>
-              <h3>自绘,不依赖 HTML</h3>
-            </div>
-            <p>
-              Column/Row 布局、TextInput/TextArea、滚动与固定行高虚拟列表，
-              支持命中测试、键盘焦点和系统输入法。
-            </p>
-          </article>
-
-          <article class="bento-card reveal">
-            <div class="bento-head">
-              <span class="tag">Desktop API</span>
-              <h3>菜单、对话框、剪贴板</h3>
-            </div>
-            <p>
-              系统菜单、打开和保存对话框、文本/HTML 剪贴板。
-              托盘、通知、全局快捷键和媒体控制的行为取决于平台。
-            </p>
-          </article>
-
-          <article class="bento-card reveal">
-            <div class="bento-head">
-              <span class="tag">Tooling</span>
-              <h3>从模板到平台构建</h3>
-            </div>
-            <p>
-              <code>nimi init / generate / dev / build / doctor</code>。
-              Nim 源码变更自动重启应用；支持本机产出 macOS .app/DMG、Linux .desktop/.deb、Windows exe，以及通过 <code>zig cc</code> 跨平台交叉构建。
-            </p>
-          </article>
-
-          <article class="bento-card wide reveal">
-            <div class="bento-head">
-              <span class="tag">Testing</span>
-              <h3>无窗口也能测试 UI</h3>
-            </div>
-            <p>
-              <code>Tester</code> 复用同一套布局、绘制和命中逻辑,直接断言文本、
-              点击、键盘、焦点和控件状态;离屏渲染输出 PNG。
-            </p>
-            <div class="mini-code"><code>tester.click("add"); tester.typeText("Ada"); check tester.hasText("Ada")</code></div>
+          <article>
+            <h3>直接调用系统 API</h3>
+            <p>平台后端通过 FFI 调用 AppKit、Win32 和 GTK3，并使用 CoreGraphics、GDI 或 Cairo 绘制界面。</p>
           </article>
         </div>
       </div>
     </section>
 
     <section class="section architecture" id="architecture">
-      <div class="wrap">
-        <div class="section-head reveal">
-          <p class="eyebrow">Architecture</p>
-          <h2>core 不依赖具体平台。</h2>
-          <p>
-            应用策略、窗口、IPC、菜单和 UI 场景在上;平台契约在中;
-            AppKit/WebView、Win32/WebView2 或 GTK/WebKitGTK 在下。
-          </p>
+      <div class="wrap architecture-grid">
+        <div class="section-head">
+          <h2>跨平台架构</h2>
+          <p>窗口和桌面 API 通过同一份平台契约调用后端。<code>core/app.nim</code> 负责平台探测、后端装配和默认渲染器初始化。</p>
+          <a class="text-link" href="https://github.com/zhimoe/nimi/blob/main/docs/01-architecture.md" target="_blank" rel="noreferrer">阅读架构文档 <span aria-hidden="true">↗</span></a>
         </div>
-
-        <div class="arch reveal" role="group" aria-label="Nimi 分层架构">
-          <div class="arch-row">
-            <div class="arch-box app-box">
-              <span>应用代码</span>
-              <strong>Nim</strong>
-            </div>
-            <div class="arch-box">
-              <span>core</span>
-              <strong>app · window · ipc · menu · dialog</strong>
-            </div>
-            <div class="arch-box">
-              <span>ui / scene / render / text</span>
-              <strong>Column · Row · widgets · CoreText</strong>
-            </div>
-          </div>
-          <div class="arch-arrow" aria-hidden="true">↓</div>
-          <div class="arch-row">
-            <div class="arch-box contract-box">
-              <span>platform contract</span>
-              <strong>Backend · NativeWindow · SurfaceHandler · Dialogs</strong>
-            </div>
-          </div>
-          <div class="arch-arrow" aria-hidden="true">↓</div>
-          <div class="arch-row backends">
-            <div class="arch-box mac">
-              <span>macOS · Preview</span>
-              <strong>AppKit · WKWebView · CoreGraphics · CoreText</strong>
-            </div>
-            <div class="arch-box">
-              <span>Windows · Preview</span>
-              <strong>Win32 · WebView2 · GDI</strong>
-            </div>
-            <div class="arch-box">
-              <span>Linux · Preview</span>
-              <strong>GTK3 · WebKitGTK · Cairo / Pango</strong>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section status" id="status">
-      <div class="wrap status-grid">
-        <div class="section-head reveal">
-          <p class="eyebrow">Preview</p>
-          <h2>三平台预览,持续迭代。</h2>
-          <p>
-            Nimi 现在是开发者预览版，公开 API 仍可能调整。系统 WebView、类型化 IPC、自绘原生 UI 和
-            桌面 API 已在 macOS、Windows、Linux 落地。
-          </p>
-          <a class="text-link" href="docs.html#platforms">查看平台依赖、验证和路线图 ↗</a>
-        </div>
-        <ol class="milestones reveal">
-          <li class="done"><span>macOS</span><div><strong>AppKit + WKWebView</strong><small>CoreGraphics/CoreText、桌面 API、.app / DMG</small></div></li>
-          <li class="done"><span>Windows</span><div><strong>Win32 + WebView2</strong><small>GDI、原生菜单/IME/托盘、exe / manifest</small></div></li>
-          <li class="done"><span>Linux</span><div><strong>GTK3 + WebKitGTK</strong><small>Cairo/Pango、桌面 API、.deb / CI</small></div></li>
+        <ol class="architecture-layers" aria-label="Nimi 分层架构">
+          <li><strong>应用与框架核心</strong><span>窗口、IPC、菜单、对话框、UI 布局</span></li>
+          <li><strong>平台契约</strong><span><code>Backend</code> · <code>NativeWindow</code> · <code>SurfaceHandler</code></span></li>
+          <li><strong>系统后端</strong><span>AppKit · Win32 · GTK3</span></li>
         </ol>
       </div>
     </section>
 
     <section class="section quickstart" id="quickstart">
       <div class="wrap quickstart-grid">
-        <div class="section-head reveal">
-          <p class="eyebrow">Quick start</p>
-          <h2>几分钟内跑起来。</h2>
-          <p>需要 Nim 2.4+ 和 C 工具链。运行网页示例前，请检查对应平台的 WebView 依赖。</p>
-          <a class="text-link" href="docs.html#quickstart">查看 Linux 依赖与 Windows PowerShell 命令 ↗</a>
+        <div class="section-head">
+          <h2>运行第一个窗口</h2>
+          <p>准备 Nim 2.4+、C 工具链和对应平台的 WebView 依赖。下方从已发布的 v0.6.0 源码构建 CLI，运行自带的 <code>hello</code> 示例。</p>
+          <a class="text-link" href="docs.html#quickstart">查看 Windows、开发版和发布包命令 <span aria-hidden="true">→</span></a>
         </div>
-        <div class="terminal reveal">
-          <div class="terminal-bar">
-            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div class="code-window">
+          <div class="code-bar">
             <span>macOS / Linux</span>
+            <button class="copy" type="button" data-copy="#quickstart-code" hidden>复制命令</button>
           </div>
-          <pre><code><span class="prompt">$</span> git clone https://github.com/zhimoe/nimi.git
-<span class="prompt">$</span> cd nimi
-<span class="prompt">$</span> nim c -o:nimi src/nimi/cli.nim
-<span class="prompt">$</span> ./nimi dev examples/hello
-
-<span class="comment"># 原生 UI：计数器</span>
-<span class="prompt">$</span> nim c -r --path:src examples/counter-native/main.nim</code></pre>
-        </div>
-      </div>
-    </section>
-
-    <section class="section docs-cta">
-      <div class="wrap cta-card reveal">
-        <div>
-          <p class="eyebrow">Documentation</p>
-          <h2>从架构到三平台后端,全部公开。</h2>
-          <p>架构、macOS/Windows/Linux 实现、原生 UI、IPC 和 Nimi Notes 验收都有记录。</p>
-        </div>
-        <div class="cta-actions">
-          <a class="button primary" href="docs.html">阅读文档</a>
-          <a class="button ghost" href="https://github.com/zhimoe/nimi" target="_blank" rel="noreferrer">GitHub ↗</a>
+          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code>git clone --branch v0.6.0 https://github.com/zhimoe/nimi.git
+cd nimi
+nim c -o:nimi src/nimi/cli.nim
+./nimi dev examples/hello</code></pre>
         </div>
       </div>
     </section>
