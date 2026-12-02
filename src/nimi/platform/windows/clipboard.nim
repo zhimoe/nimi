@@ -55,3 +55,38 @@ proc newWindowsClipboard*(ownsHost: proc(): bool): Clipboard =
     let payload = encodeClipboardHTML(html)
     if hostClipboardWriteHTML(payload.cstring, csize_t(payload.len)) == 0:
       raise newException(ClipboardError, "Cannot write Windows HTML clipboard")
+
+  result.readFiles = proc(): seq[string] =
+    requireClipboard()
+    if hostClipboardReadFiles(appendFile, addr result) < 0:
+      raise newException(ClipboardError, "Cannot read Windows file clipboard")
+
+  result.writeFiles = proc(paths: seq[string]) =
+    requireClipboard()
+    var storage: seq[WideCStringObj]
+    var names: seq[WideCString]
+    for path in paths:
+      storage.add newWideCString(path)
+    for value in storage.mitems:
+      names.add value
+    let ok =
+      if names.len == 0: hostClipboardClear()
+      else: hostClipboardWriteFiles(addr names[0], csize_t(names.len))
+    if ok == 0:
+      raise newException(ClipboardError, "Cannot write Windows file clipboard")
+
+  result.readImage = proc(): string =
+    requireClipboard()
+    var data: cstring
+    var length: csize_t
+    let status = hostClipboardReadPng(addr data, addr length)
+    if status < 0: raise newException(ClipboardError, "Cannot read Windows PNG clipboard")
+    if status == 0: return ""
+    defer: hostFree(cast[pointer](data))
+    result = newString(int(length))
+    copyMem(addr result[0], data, result.len)
+
+  result.writeImage = proc(png: string) =
+    requireClipboard()
+    if hostClipboardWritePng(png.cstring, csize_t(png.len)) == 0:
+      raise newException(ClipboardError, "Cannot write Windows PNG clipboard")

@@ -1,5 +1,7 @@
 ## GDK display/theme queries and libnotify integration.
 
+import std/tables
+
 import ../contract
 import ./[ffi, state]
 
@@ -7,6 +9,7 @@ var
   probeWindow: pointer
   desktopHooked: bool
   notifyReady: bool
+  notificationClicks: Table[pointer, proc() {.closure.}]
 
 # --- displays --------------------------------------------------------------
 
@@ -154,8 +157,24 @@ proc initNotifications*(appName: string) =
 
 proc shutdownNotifications*() =
   if notifyReady:
+    let active = move(notificationClicks)
+    for notification in active.keys:
+      g_object_unref(notification)
     notify_uninit()
     notifyReady = false
+
+proc notificationClosed(notification, data: pointer) {.cdecl.} =
+  if notification in notificationClicks:
+    notificationClicks.del(notification)
+    g_object_unref(notification)
+
+proc notificationActivated(notification: pointer, action: cstring,
+                            data: pointer) {.cdecl.} =
+  let callback = notificationClicks.getOrDefault(notification)
+  if callback != nil:
+    notificationClicks[notification] = nil
+    try: callback()
+    except CatchableError: discard
 
 proc sendNotification*(n: PlatformNotification) =
   if not notifyReady:
@@ -171,10 +190,17 @@ proc sendNotification*(n: PlatformNotification) =
                                              "dialog-information".cstring)
   if notification == nil:
     return
-  try:
-    discard notify_notification_show(notification, nil)
-  finally:
+  if n.onClick != nil:
+    notificationClicks[notification] = n.onClick
+    notify_notification_add_action(notification, "default", "Open",
+      cast[pointer](notificationActivated), nil, nil)
+    discard g_signal_connect_data(notification, "closed",
+      cast[pointer](notificationClosed), nil, nil, 0)
+  let shown = notify_notification_show(notification, nil)
+  if n.onClick == nil:
     g_object_unref(notification)
+  elif shown == 0:
+    notificationClosed(notification, nil)
 
 # --- shutdown --------------------------------------------------------------
 

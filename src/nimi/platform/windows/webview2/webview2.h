@@ -32,7 +32,11 @@ typedef struct NimiWebResource {
 
 typedef struct NimiWebView2Callbacks {
     void (*ready)(void *context);
-    void (*message)(void *context, char *text);
+    void (*message)(void *context, char *source, char *text);
+    int (*navigation)(void *context, char *url, int user_initiated, int popup);
+    int (*permission)(void *context, char *source, char *origin, int kind);
+    char *(*download)(void *context, char *source, char *url, char *filename);
+    void (*free_string)(void *text);
     void (*error)(void *context, char *text);
     void (*finalized)(void *context);
     int (*serve_resource)(void *context, char *path, char *http_method,

@@ -1,16 +1,16 @@
 # 实施路线图
 
-> 更新于 2026-11-29 · 当前基线为 **v0.6.0**（macOS、Windows、Linux 三平台 Preview）。
-> 本页前半记录近期执行顺序和验收条件。M0–M10 的工作包保留最初的设计范围、历史工期和当时的验收记录。
+> 更新于 2026-11-30 · 开发基线 **v0.6.8 Preview**，已发布 **v0.6.0**。
+> 页首是当前验收状态。M0–M10 保留原始范围和工期，其中已实现的基础项目标明当前入口。
 
 ## 当前执行计划
 
-| 顺序 | 工作 | 通过条件 |
-|---|---|---|
-| 1 | 核实并恢复 macOS CI，补齐三平台 Preview 验收记录 | macOS 测试与示例 DMG 构建通过。Windows 与 Linux 记录实际运行环境，分别复核真实输入法、窗口/DPI、托盘和快捷键。 |
-| 2 | 完善后台 IPC 和窗口关闭路径 | 慢调用不阻塞 UI。流式交付的背压、完成、页面离开与取消有自动化用例。 |
-| 3 | 补齐高频桌面能力和音乐示例体验 | 按平台复核通知交互、拖放和媒体键。音乐验证缓存清理、完整下载与后续流式播放的行为。 |
-| 4 | 验证分发与安装 | macOS 在干净设备验证签名、公证和 DMG。Windows 与 Linux 分别复核打包产物的安装或启动，记录 WebView 运行时与桌面环境条件。 |
+| 顺序 | 工作 | 已完成 | 仍需验收或实现 |
+|---|---|---|---|
+| 1 | 三平台 Preview 验收 | Windows/Linux 对 `90a76b4` 的 CI 通过，macOS seek 测试已调整为等待可播放和目标位置 | 新提交的 macOS CI 和示例 DMG，Windows/Linux 真实输入法、窗口/DPI、托盘和快捷键 |
+| 2 | WebView 与后台 IPC | 导航取消、分块确认、精确来源信任、preload、导航与下载策略、平台权限回调 | 类型化流消费、消息批处理及平台权限覆盖 |
+| 3 | 桌面能力与 Music | 三平台原生拖放、文件与 PNG 剪贴板、文件关联、通知点击 | GNOME/KDE、Wayland、实机媒体键、Music 缓存淘汰和 Subsonic 边下边播 |
+| 4 | 分发与安装 | 发布构建后由独立任务安装 Hello 和 Document，验证首次启动及文件关联 | 使用生产证书验证签名、公证，补齐升级、回滚和自更新 |
 
 平台任务见 [Backlog](backlog/README.md)，实现与验证证据见 [开发基线](28-remediation-status.md)。MyGo 的编辑器、原生模块和浏览器后端等能力仍在 [能力对照](30-mygo-alignment.md) 中跟踪。
 
@@ -35,13 +35,13 @@
 | M1 | 仓库骨架 + core + macOS WebView + IPC + `hello` | 6–10 周 | 2–3 月 | 切片(WebView/IPC/TS/CLI 已跑通;Channel/preload/下载权限未完成) |
 | M2 | 原生 UI 基础 + CoreText + `counter-native` | 8–12 周 | 4–6 月 | 切片(布局/文本/输入/渲染/Tester 已跑通;完整控件/动画/无障碍未完成) |
 | M3 | 控件/布局/滚动 + Metal 起步 + `gallery` 子集 | 10–16 周 | 7–10 月 | 切片(控件/ScrollView/Image/纹理四边形/NSTimer;Metal 专用效果/其余控件未完成) |
-| M4 | 桌面 API:菜单/托盘/通知/快捷键/对话框/剪贴板/登录项 | 8–12 周 | 9–13 月 | 切片(macOS 桌面 API 大部分;登录项与首次激活点击已落地;剪贴板图片/通知点击/托盘图标未完成) |
-| M5 | 文档/会话/Cookie/协议/文件监视/深链/单实例 | 8–12 周 | 11–16 月 | 切片(协议/FileServer/深链/Session/FSEvents/Cookie/文档;Linux 单实例已落地;其余未开始) |
+| M4 | 桌面 API | 8–12 周 | 9–13 月 | 常用桌面 API、三端登录项和媒体控制已落地。通知点击、拖放与剪贴板图片仍待完成 |
+| M5 | 文档/会话/Cookie/协议/文件监视/深链/单实例 | 8–12 周 | 11–16 月 | 文档、会话、默认 Cookie 查询、监听、三端单实例与 FileServer Range 已落地。下载、权限与独立会话 Cookie 写入待补 |
 | M6 | 文本编辑/IME/可访问性 + Metal 完整 | 12–20 周 | 14–21 月 | Preview（TextInput/TextArea、grapheme 编辑、IME、滚动及固定行高虚拟列表已实现） |
 | M7 | 打包/签名/公证/DMG/更新/CI | 6–10 周 | 16–23 月 | 切片(.app/DMG/签名/图标/三端 CI 与自动 Release 工作流已落地;自更新与公证实测待补) |
 | M8 | Windows:Win32 + WebView2 + D3D11 + 打包 | 4–8 月 | 20–31 月 | 切片(Win32/WebView2/GDI/菜单/IME/打包已落地;D3D11/实机验收待补) |
 | M9 | Linux:GTK3 + WebKitGTK + GL + 打包 | 4–8 月 | 24–39 月 | 切片(GTK3/WebKitGTK/Cairo/Pango/桌面 API/.deb 已落地;GL/ATK/Wayland 待补) |
-| M10 | 插件/i18n/音频/自动化/浏览器后端 | 持续 | | |
+| M10 | 插件/i18n/音频/自动化/浏览器后端 | 持续 | | 三端本地音频已落地。混音、通用流式解码和其余项目待推进 |
 
 > 表内工期为初稿按单人全职估算的量级。当前优先级见页首。
 
@@ -69,17 +69,17 @@
 
 **目标**:`examples/hello` 的 Nim 版。页面调用 Nim `Greeter.greet`,返回字符串;`nimi generate` 输出 TS;`nimi dev` 可启动;`nimi build` 产出 `.app`。
 
-**切片记录（2026-11-07）**:核心垂直切片已跑通。已实现 AppKit 窗口、WKWebView、bridge 注入、JS→Nim JSON 调用、`bindService` 宏、TS 生成、IPC secret/token、页面侧事件、`init/generate/dev/build/doctor` CLI、dev 文件监听/自动重启、`.app` 打包、单元测试。后台 IPC 已有显式服务注册、有界工作池和主线程结果回投，见 [异步 IPC](29-async-ipc.md)。50 次连续调用 + 关窗退出压测通过。剩余项:页面侧 Channel、`Eval` 返回值、trusted/untrusted 细分、更多 IPC 类型黄金测试。详见 [M1 实现状态](08-m1-notes.md)。
+核心切片已跑通。三端 WebView 已支持类型化调用、异步 Eval 返回值、后台工作池、页面事件和 TypeScript 生成。v0.6.8 补上导航取消和流式分块确认。剩余工作包括双向 Channel、preload、页面信任分级、下载权限和更多类型黄金测试。详见 [异步 IPC](29-async-ipc.md) 与 [M1 历史记录](08-m1-notes.md)。
 
 ### 3.1 工作包
 
 #### W1.1 仓库骨架(2–3 天)
 
-- [ ] `nimi.nimble`、`config.nims`(`--mm:atomicArc --threads:on`)。
-- [ ] `src/nimi.nim` 门面;`src/nimi/core/`、`platform/`、`ui/`、`tsgen/`、`cli/` 目录。
-- [ ] `tests/`、`examples/hello`、`docs/`。
-- [ ] CI:macOS `nim c` + `nimble test` + 示例构建。
-- [ ] 版本/许可证/README。
+- [x] `nimi.nimble`、`config.nims`(`--mm:atomicArc --threads:on`)。
+- [x] `src/nimi.nim` 门面及 core、platform、UI、CLI 模块。TS 生成实现位于 `core/ipc_tsgen.nim`。
+- [x] `tests/`、`examples/hello`、`docs/`。
+- [x] macOS CI 已接入静态检查、测试运行器、CLI 和示例构建。
+- [x] 版本/许可证/README。
 - [ ] 编码规范:命名、错误、线程、内存、FFI。
 
 **验收**:空项目 `nim c` 通过;CI 绿。
@@ -89,22 +89,22 @@
 - [ ] `core/loop.nim`:`postMain`、`onMain`、`onMainValue`、`await`、`deliver`、`shutdown`。
 - [ ] `core/events.nim`:监听器表、可取消事件、`off` 返回值。
 - [ ] `core/app.nim`:`Application` 单例、`run`、`whenReady`、`isReady`、`quit`、`exit`、`relaunch`、`path`、`name/version`。
-- [ ] `core/window.nim`:窗口注册表、`WindowOptions`、`newWindow`、`show/hide/close/destroy`、基本几何/标题、事件注册。
+- [x] `core/window.nim`:窗口注册表、`WindowOptions`、`newWindow`、`show/hide/close/destroy`、基本几何/标题、事件注册。
 - [ ] `core/page.nim`:`Page`、`loadURL/loadFile/loadHTML`、`eval`、导航事件。
-- [ ] `core/paths.nim`。
-- [ ] `core/platform.nim` 选择后端(`when defined(macosx)`)。
+- [x] `core/paths.nim`。
+- [x] `core/app.nim` 按目标系统装配平台后端。
 
 **验收**:Fake 后端下窗口创建/关闭/事件顺序正确;`postMain`/`await` 单元测试;主线程阻塞测试。
 
 #### W1.3 平台契约 + macOS 基础(2–3 周)
 
-- [ ] `platform/contract.nim`:`Backend`、`Window`、`Surface`、`AppHandler`、`WindowHandler`、事件类型。
+- [x] `platform/contract.nim`:`Backend`、`Window`、`Surface`、`AppHandler`、`WindowHandler`、事件类型。
 - [ ] `platform/darwin/objc.nim`:typed msgSend、selector/class 缓存、runtime 类、block、autorelease pool、Owned/Borrowed。
 - [ ] `platform/darwin/app.nim`:NSApplication、delegate、run/quit/signal/step/wake、CFRunLoopSource。
-- [ ] `platform/darwin/window.nim`:NSWindow 子类、创建/样式/标题/几何/显隐/关闭、事件 delegate、坐标转换。
-- [ ] `platform/darwin/webview.nim`:WKWebView、configuration、user content controller、script message handler、navigation delegate、loadHTML/URL、eval。
+- [x] `platform/darwin/window.nim`:NSWindow 子类、创建/样式/标题/几何/显隐/关闭、事件 delegate、坐标转换。
+- [x] WKWebView 的配置、脚本注入、导航 delegate、加载和 Eval 实现在 `platform/darwin/window.nim`。
 - [ ] `platform/fake/`:内存后端,覆盖 Backend/Window/Page 最小集。
-- [ ] `platform/unsupported.nim`。
+- [x] `platform/unsupported.nim`。
 
 **验收**:真实窗口显示 HTML;JS `window.webkit.messageHandlers.nimi.postMessage` 到达 Nim;`eval` 返回;关闭窗口进程退出;Fake 后端单测通过。
 
@@ -114,52 +114,52 @@
 - [ ] `core/bridge.nim`:注入脚本、secret、消息解析、`dom-ready`、事件保留、批量 `eval`。
 - [ ] `core/ipc.nim`:`ServiceDef`/`MethodDef`/`TypeDef`;`{.rpc.}` + `bindService(instance, procs...)` 宏(显式 proc 列表,按 self 类型选重载);JSON 编解码;显式后台服务 + 有界工作池;错误/panic 转换;`CallContext`。异步边界见 [异步 IPC](29-async-ipc.md)。
 - [ ] `core/channel.nim`:`Channel[T]`、1 MiB 窗口、ack、close、取消。
-- [ ] `core/events_ipc.nim`: `newEvent[T]`、`emit`、`broadcast`。
+- [x] `newEvent[T]`、`emitPage`、`emitWindow` 和 `broadcastPage` 已接入事件及窗口桥接。
 - [ ] 内置 `nimi:window` 服务(最小:close/minimize/maximize)。
-- [ ] TS 生成:`tsgen/` 描述符 → TypeScript;`generate` 模式。
+- [x] IPC 描述符通过 `core/ipc_tsgen.nim` 和 `nimi generate` 生成 TypeScript。
 
-**验收**:页面 `nimi.call("Greeter.Greet","world")` resolve;Nim 事件到页面;Channel 流式传输;TS 客户端可被 `tsc` 编译;协议黄金测试。
+**验收**：页面 `nimi.call("Greeter.greet", "world")` 返回结果，Nim 事件到达页面，生成的客户端可由 `tsc` 编译。双向 Channel 和协议黄金测试仍是完整里程碑的验收项。
 
 #### W1.5 CLI 最小集(1–2 周)
 
-- [ ] `cli/main.nim`:命令分发。
-- [ ] `init`:web/native 模板;生成配置/图标。
-- [ ] `generate`:编译 + `NIMI_GENERATE` 运行 + 写 TS。
-- [ ] `dev`:构建 + 启动 + 文件监听 + 重启;`devUrl` 等待。
-- [ ] `build`:macOS `.app` 最小;资源复制;ad-hoc 签名。
-- [ ] `doctor`:Nim/clang/SDK/Bun 检查。
-- [ ] 配置解析/默认值/校验。
+- [x] `src/nimi/cli.nim` 负责命令分发。
+- [x] `init` 生成 WebView 或原生 UI 模板及项目配置。
+- [x] `generate` 在生成模式下编译并运行应用，写入 TypeScript 客户端。
+- [x] `dev`:构建 + 启动 + 文件监听 + 重启;`devUrl` 等待。
+- [x] `build`:macOS `.app` 最小;资源复制;ad-hoc 签名。
+- [x] `doctor` 检查 Nim、平台工具链及相应 SDK 或运行库。
+- [x] 配置解析/默认值/校验。
 
 **验收**:`nimi init` → `nimi dev` 打开窗口;修改 Nim 文件自动重启;`nimi build` 产出可双击的 `.app`。
 
 #### W1.6 桌面基础(1 周,可并行)
 
-- [ ] 菜单:模型、role、默认菜单、快捷键、点击回调。
-- [ ] 对话框:open/save/message。
+- [x] 菜单:模型、role、默认菜单、快捷键、点击回调。
+- [x] 对话框:open/save/message。
 - [ ] 剪贴板:text/HTML/image。
-- [ ] Shell:openExternal/openPath。
-- [ ] 主题:isDark/preferences(只读)。
+- [x] Shell:openExternal/openPath。
+- [x] 主题快照和 `isDark`。
 
 **验收**:`examples/hello` 有应用菜单;Cmd+Q 走 core 退出;打开文件对话框;复制/粘贴。
 
 #### W1.7 测试与示例(1 周)
 
-- [ ] `tests/unit`:loop/events/ipc/json/tsgen。
+- [x] 共享测试覆盖事件循环、IPC、JSON 和 TS 生成，入口在 `tests/test_*.nim`。
 - [ ] `tests/golden`:TS 输出。
-- [ ] `tests/e2e`:真实 WKWebView 加载 hello,JS 调用,断言。
-- [ ] `examples/hello`:最小 WebView + Bind。
+- [x] 原生 WebView 测试覆盖 JS 求值、Range、IPC 导航和流式分块。
+- [x] `examples/hello`:最小 WebView + Bind。
 - [ ] `examples/todo`(可选):前端 + TS 客户端。
 
 ### 3.2 M1 验收清单
 
-- [ ] `nimi init web` + `nimi dev` 打开窗口,页面显示。
-- [ ] 页面调用 Nim 方法,参数/返回值/错误正确。
-- [ ] Nim `emit` 事件,页面 `on` 收到。
+- [x] `nimi init demo` 和 `nimi dev demo` 打开 WebView 模板。
+- [x] 页面调用 Nim 方法,参数/返回值/错误正确。
+- [x] Nim `emitPage` 事件由页面 `on` 接收。
 - [ ] `Channel` 流式发送,页面收到 `end`。
-- [ ] `nimi generate` 生成 TS,`tsc --noEmit` 通过。
+- [x] `nimi generate` 生成 TS,`tsc --noEmit` 通过。
 - [ ] `nimi build` 产出 `.app`,双击运行。
 - [ ] 菜单/Cmd+Q 退出,无 crash/僵尸线程。
-- [ ] 关闭最后一个窗口,进程按策略退出。
+- [x] 关闭最后一个窗口,进程按策略退出。
 - [ ] `nimble test` 绿;E2E 绿。
 - [ ] 二进制大小记录(基线)。
 
@@ -189,15 +189,15 @@
 
 - [ ] `platform/darwin/surface.nim`:NimiSurfaceView、layer、tracking area、帧请求、display link/timer、PresentPixels(CGImage)。
 - [ ] `core/content.nim`:`Content`、`uiView`、`invalidate`、`update`、surface 事件路由。
-- [ ] 输入事件:鼠标/键盘/滚轮/焦点;坐标转换。
-- [ ] 最小 IME 接口(先不实现完整 composition)。
+- [x] 输入事件:鼠标/键盘/滚轮/焦点;坐标转换。
+- [x] Surface 提供输入法组合与提交事件。
 
 **验收**:窗口显示纯色/圆角矩形;鼠标/键盘事件到达。
 
 #### W2.2 Scene + CPU 渲染(2 周)
 
 - [ ] `scene/`:Op/Glyph/Scene/Atlas;fill/border/clip;damage 先不做。
-- [ ] `render/cg.nim`:CGBitmapContext 画矩形/圆角/边框/图片/裁剪。
+- [x] `render/cg.nim`:CGBitmapContext 画矩形/圆角/边框/图片/裁剪。
 - [ ] `render/raster.nim` 骨架(可先用 CG)。
 - [ ] 颜色/缩放/HiDPI。
 
@@ -210,7 +210,7 @@
 - [ ] `text/layout.nim`:行/段落/对齐/ellipsis。
 - [ ] `text/glyphcache.nim`:alpha/color bitmap;atlas。
 - [ ] `text/caret.nim`:caret/selection 基础。
-- [ ] UI Text 控件:换行/字号/颜色/粗体。
+- [x] UI Text 控件:换行/字号/颜色/粗体。
 
 **验收**:中英日混排正确;golden;字体回退正确。
 
@@ -219,11 +219,11 @@
 - [ ] `ui/context.nim`、`ui/element.nim`、`ui/node.nim`、`ui/build.nim`。
 - [ ] arena/chunk/generation;state 表;key。
 - [ ] flexbox:Column/Row/Box;Width/Height/Fill/Grow/Padding/Gap/Align/Justify/Margin。
-- [ ] paint:背景/边框/文本/裁剪。
+- [x] paint:背景/边框/文本/裁剪。
 - [ ] `children` 模板 + 构造器 begin/end。
 - [ ] Button/PrimaryButton、Text、Spacer/Divider、Checkbox/Radio/Switch。
-- [ ] hover/press/click;焦点/Tab/Enter/Space。
-- [ ] Theme(浅/深)。
+- [x] hover/press/click;焦点/Tab/Enter/Space。
+- [x] Theme(浅/深)。
 
 **验收**:counter-native 运行;点击/键盘;布局嵌套正确。
 
@@ -231,7 +231,7 @@
 
 - [ ] headless host;确定性时钟;离屏渲染。
 - [ ] click/key/type/settle/find/texts。
-- [ ] `render(view,w,h,scale)`。
+- [x] Tester 和 CoreGraphics 渲染器支持离屏输出。
 - [ ] counter 行为测试 + golden。
 
 #### W2.6 构建/打包完善(1 周)
@@ -242,9 +242,9 @@
 
 ### 4.2 M2 验收清单
 
-- [ ] `nimi init native` → `nimi dev` 打开 counter。
-- [ ] 点击 +/− 改变数字;键盘 ↑/↓ 生效。
-- [ ] 窗口 resize 后布局正确。
+- [ ] `nimi init demo --native` 后用 `nimi dev demo` 打开原生模板。
+- [x] 点击 +/− 改变数字;键盘 ↑/↓ 生效。
+- [x] 窗口 resize 后布局正确。
 - [ ] Tester:点击后文本变 "1";golden PNG。
 - [ ] 空闲 CPU ≈0%;不请求帧。
 - [ ] 关闭 100 次无泄漏/crash。

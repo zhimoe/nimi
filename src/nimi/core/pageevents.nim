@@ -5,7 +5,7 @@
 ## through the window bridge during main-loop dispatch, eliminating any need for
 ## applications to hand-roll shared ring buffers or `pollEvents` RPCs.
 
-import std/locks
+import std/[atomics, locks]
 
 import ./[loop, sharedqueue]
 
@@ -18,11 +18,22 @@ type
     kind: PageFrameKind
     windowId: uint64    ## 0 = broadcast to all open windows (for pfkEvent)
     callId: int64       ## used by pfkStreamChunk
+    requestId, chunkId: uint64
     name: SharedBytes
     payload: SharedBytes
 
   EventDeliveryHook* = proc(windowId: uint64, name, payloadJson: string) {.closure.}
-  ChunkDeliveryHook* = proc(windowId: uint64, callId: int64, chunkJson: string) {.closure.}
+  ChunkDeliveryHook* = proc(windowId: uint64, callId: int64,
+                            requestId, chunkId: uint64, chunkJson: string) {.closure.}
+
+  IpcFlow* = object
+    cancelled*: Atomic[bool]
+    references: Atomic[int]
+    lock: Lock
+    ready: Cond
+    nextChunk, awaiting: uint64
+
+const MaxIpcChunkBytes* = 1024 * 1024
 
 var
   initOnceLock: Lock
@@ -58,8 +69,8 @@ proc queuePageEvent*(windowId: uint64, name, payloadJson: string) {.gcsafe.} =
     payload: toSharedBytes(payloadJson)))
   wakeMainThread()
 
-proc queueStreamChunk*(windowId: uint64, callId: int64,
-                       chunkJson: string) {.gcsafe.} =
+proc queueStreamChunk*(windowId: uint64, callId: int64, chunkJson: string,
+                       requestId = 0'u64, chunkId = 0'u64) {.gcsafe.} =
   ## Safe from ANY thread. Pushes one streaming chunk to an in-flight call.
   if windowId == 0 or callId <= 0:
     return
@@ -68,8 +79,56 @@ proc queueStreamChunk*(windowId: uint64, callId: int64,
     kind: pfkStreamChunk,
     windowId: windowId,
     callId: callId,
+    requestId: requestId,
+    chunkId: chunkId,
     payload: toSharedBytes(chunkJson)))
   wakeMainThread()
+
+proc newIpcFlow*(): ptr IpcFlow =
+  result = createShared(IpcFlow)
+  result.references.store(1)
+  result.cancelled.store(false)
+  initLock(result.lock)
+  initCond(result.ready)
+
+proc retainIpcFlow*(flow: ptr IpcFlow) =
+  discard flow.references.fetchAdd(1)
+
+proc releaseIpcFlow*(flow: ptr IpcFlow) =
+  if flow.references.fetchSub(1) == 1:
+    deinitCond(flow.ready)
+    deinitLock(flow.lock)
+    deallocShared(flow)
+
+proc cancel*(flow: ptr IpcFlow) =
+  acquire(flow.lock)
+  flow.cancelled.store(true)
+  signal(flow.ready)
+  release(flow.lock)
+
+proc acknowledge*(flow: ptr IpcFlow, chunkId: uint64) =
+  acquire(flow.lock)
+  if flow.awaiting == chunkId:
+    flow.awaiting = 0
+    signal(flow.ready)
+  release(flow.lock)
+
+proc sendStreamChunk*(flow: ptr IpcFlow, windowId: uint64, callId: int64,
+                      requestId: uint64, chunkJson: string): bool {.gcsafe.} =
+  acquire(flow.lock)
+  if flow.cancelled.load() or flow.awaiting != 0:
+    release(flow.lock)
+    return false
+  inc flow.nextChunk
+  let chunkId = flow.nextChunk
+  flow.awaiting = chunkId
+  release(flow.lock)
+  queueStreamChunk(windowId, callId, chunkJson, requestId, chunkId)
+  acquire(flow.lock)
+  while flow.awaiting == chunkId and not flow.cancelled.load():
+    wait(flow.ready, flow.lock)
+  result = not flow.cancelled.load()
+  release(flow.lock)
 
 proc drainPageEvents*() =
   ## UI thread only. Drains queued events and streaming chunks in FIFO order.
@@ -88,6 +147,6 @@ proc drainPageEvents*() =
     of pfkStreamChunk:
       if deliverChunkHook != nil:
         try:
-          deliverChunkHook(raw.windowId, raw.callId, payload)
+          deliverChunkHook(raw.windowId, raw.callId, raw.requestId, raw.chunkId, payload)
         except CatchableError:
           discard

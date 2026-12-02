@@ -1,4 +1,4 @@
-import std/[unittest, widestrs]
+import std/[base64, os, strutils, unittest, widestrs]
 import nimi/platform/contract
 import nimi/platform/windows/app
 
@@ -138,6 +138,14 @@ suite "Win32 native input boundaries":
     finally: unlockClipboard()
     backend.clipboard.clear()
     check backend.clipboard.readHTML() == ""
+    let files = @[getTempDir() / "alpha file.nimidoc", getTempDir() / "文档.nimidoc"]
+    backend.clipboard.writeFiles(files)
+    check backend.clipboard.readFiles() == files
+    let png = decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+    backend.clipboard.writeImage(png)
+    check backend.clipboard.readImage().startsWith("\x89PNG\r\n\x1a\n")
+    check formatAvailable(2) != 0 # CF_BITMAP for apps using the standard Windows image formats.
+    backend.clipboard.clear()
     window.destroy()
 
   test "message dialog returns Unicode button index or cancellation":

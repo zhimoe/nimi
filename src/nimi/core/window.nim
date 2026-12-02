@@ -3,7 +3,7 @@
 import std/[strutils, sysrand, tables]
 
 import ./[content, fileserver, window_base, window_bridge, window_state]
-import ../platform/contract
+import ../platform/[contract, pagepolicy]
 
 export window_state, window_base, window_bridge
 
@@ -90,6 +90,7 @@ proc newWindow*(opts: WindowOptions): Window =
           if i < w.frameListeners.len:
             w.frameListeners[i](time, dt)
         w.invalidate(),
+    drop: o.onDrop,
     surface: surface
   )
 
@@ -115,8 +116,19 @@ proc newWindow*(opts: WindowOptions): Window =
     userDataDir: o.userDataDir,
     ephemeral: o.session == smEphemeral,
     ime: o.ime,
-    consumeActivationClick: o.consumeActivationClick)
-  win.native = currentBackend.newWindow(popts, h)
+    consumeActivationClick: o.consumeActivationClick,
+    page: o.page,
+    acceptDrops: o.content != nil and o.onDrop != nil)
+  if o.content == nil:
+    win.bridgeTrust = popts.pageTrust(webView2 = defined(windows))
+  # Register before backend creation so synchronous native callbacks
+  # (e.g. initial focus/title events) can look up this window immediately.
+  windows[id] = win
+  try:
+    win.native = currentBackend.newWindow(popts, h)
+  except CatchableError:
+    windows.del(id)
+    raise
   if hasSaved:
     if saved.hasPosition and win.native != nil and win.native.setPosition != nil:
       let clamped = clampToDisplays(saved.x, saved.y, o.width, o.height)
@@ -141,7 +153,6 @@ proc newWindow*(opts: WindowOptions): Window =
         (proc(text: string) = currentBackend.clipboard.writeText(text))
       else: nil
     o.content.bindWindow(reqFrame, clipRead, clipWrite)
-  windows[id] = win
   focusedWindowId = id
   win.focused = true
   result = win

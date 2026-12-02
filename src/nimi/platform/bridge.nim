@@ -2,21 +2,20 @@
 ## plus cross-platform async JS evaluation envelope helpers.
 ##
 ## Protocol:
-##   page -> app: {t:"call", id, k, method, args}
-##                {t:"cancel", id, k}
-##                {t:"jserror", k, message}
-##   app -> page: window.__nimi._resolve(id, value)
-##                window.__nimi._reject(id, message)
-##                window.__nimi._chunk(id, chunk)
+##   page -> app: lifecycle, call, cancel, ack and jserror messages carry p
+##                (document identifier) and k (window token)
+##   app -> page: window.__nimi._resolve(id, value, page)
+##                window.__nimi._reject(id, message, page)
+##                window.__nimi._chunk(id, chunk, page, requestId, chunkId)
 ##                window.__nimi._event(name, payload)
 
 import std/[json, strutils]
 
-import ./contract
+import ./[contract, pagepolicy]
 
 const bridgeJs* = """
 (function () {
-  if (window.__nimi) return;
+  if (window !== window.top || window.__nimi) return;
   var secret = "__NIMI_SECRET__";
   var token = "__NIMI_TOKEN__";
   var resourceBase = __NIMI_RESOURCE_BASE__;
@@ -24,29 +23,53 @@ const bridgeJs* = """
   var pending = new Map();
   var eventListeners = new Map();
   var next = 1;
+  var page = "";
+  function activate() {
+    page = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (byte) {
+      return byte.toString(16).padStart(2, "0");
+    }).join("");
+    postToHost({t: "hello"});
+  }
   function postToHost(payload) {
     payload.k = token;
+    payload.p = page;
     window.webkit.messageHandlers.nimi.postMessage(secret + JSON.stringify(payload));
   }
   window.__nimi = {
-    _resolve: function (id, value) {
+    _resolve: function (id, value, destination) {
+      if (!page || destination !== page) return;
       var p = pending.get(id);
       if (!p) return;
       pending.delete(id);
       if (p.cleanup) p.cleanup();
       p.resolve(value);
     },
-    _reject: function (id, message) {
+    _reject: function (id, message, destination) {
+      if (!page || destination !== page) return;
       var p = pending.get(id);
       if (!p) return;
       pending.delete(id);
       if (p.cleanup) p.cleanup();
-      p.reject(new Error(message));
+      var err;
+      if (message && typeof message === "object") {
+        err = new Error(message.message || "");
+        if (message.kind) err.kind = message.kind;
+        if (message.hint) err.hint = message.hint;
+      } else {
+        err = new Error(message);
+      }
+      p.reject(err);
     },
-    _chunk: function (id, chunk) {
+    _chunk: async function (id, chunk, destination, requestId, chunkId) {
+      if (!page || destination !== page) return;
       var p = pending.get(id);
-      if (!p || !p.onChunk) return;
-      try { p.onChunk(chunk); } catch (e) { console.error(e); }
+      try {
+        if (p && p.onChunk) await p.onChunk(chunk);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (destination === page) postToHost({t: "ack", requestId: requestId, chunkId: chunkId});
+      }
     },
     _event: function (name, payload) {
       var list = eventListeners.get(name);
@@ -68,6 +91,7 @@ const bridgeJs* = """
     call: function (method) {
       var args = Array.prototype.slice.call(arguments, 1);
       return new Promise(function (resolve, reject) {
+        if (!page) return reject(new Error("Page navigated away"));
         var id = next++;
         pending.set(id, {resolve: resolve, reject: reject});
         postToHost({t: "call", id: id, method: method, args: args});
@@ -79,6 +103,7 @@ const bridgeJs* = """
       var onChunk = typeof opts.onChunk === "function" ? opts.onChunk : null;
       var signal = opts.signal || null;
       return new Promise(function (resolve, reject) {
+        if (!page) return reject(new Error("Page navigated away"));
         if (signal && signal.aborted) {
           reject(new Error("IPC call cancelled"));
           return;
@@ -89,6 +114,7 @@ const bridgeJs* = """
           var onAbort = function () {
             if (pending.has(id)) {
               postToHost({t: "cancel", id: id});
+              window.__nimi._reject(id, "IPC call cancelled", page);
             }
           };
           signal.addEventListener("abort", onAbort, {once: true});
@@ -117,6 +143,19 @@ const bridgeJs* = """
     }
   };
   window.mygo = window.nimi;
+  window.addEventListener("pagehide", function () {
+    if (!page) return;
+    postToHost({t: "leave"});
+    var destination = page;
+    pending.forEach(function (p, id) {
+      window.__nimi._reject(id, "Page navigated away", destination);
+    });
+    page = "";
+  }, true);
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted && !page) activate();
+  }, true);
+  activate();
 })();
 """
 
@@ -131,6 +170,30 @@ proc renderBridgeJs*(secret, token: string, preamble: string = "",
     preamble & "\n" & injected
   else:
     injected
+
+proc guardPageScript*(trust: PageTrust, js: string): string =
+  ## Also wraps outbound bridge messages, which can execute after a navigation.
+  result = """
+(function () {
+  if (window !== window.top) return;
+  const local = location.protocol === "about:" && location.pathname === "blank" &&
+    location.search === "" && window.origin === "null";
+  const origin = location.origin;
+  if (!(local"""
+  if trust.scheme.len > 0:
+    result.add " || (location.protocol === " & $(%(trust.scheme & ":")) &
+      " && location.host === 'app')"
+  for origin in trust.origins:
+    result.add " || origin === " & $(%origin)
+  result.add ")) return;\n" & js & "\n})();"
+
+proc trustedBridgeJs*(opts: PlatformWindowOptions, trust: PageTrust,
+                      preamble: string = "", resourceBase: string = ""): string =
+  var js = renderBridgeJs(opts.secret, opts.token, preamble, resourceBase,
+                         opts.scheme & ":")
+  if opts.page.preload.len > 0:
+    js.add "\n;(function () {\n" & opts.page.preload & "\n})();"
+  trust.guardPageScript(js)
 
 const
   evalWrapperHead =

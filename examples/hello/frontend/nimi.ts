@@ -21,5 +21,8 @@ export const AppControl = {
   report(text: string): Promise<void> {
     return call("AppControl.report", text) as Promise<void>;
   },
+  installReady(greeting: string, preload: boolean): Promise<void> {
+    return call("AppControl.installReady", greeting, preload) as Promise<void>;
+  },
 } as const;
 

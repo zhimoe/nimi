@@ -24,8 +24,10 @@ proc runBuildWindowsCross*(dir, arch: string, portable, installer: bool) =
   copyResources(cfg, resourcesDir)
   let loader = libraryPath() / "nimi" / "platform" / "windows" / "webview2" /
     "sdk" / loaderArch / "WebView2Loader.dll"
-  if fileExists(loader):
+  if cfg.requiresWebView2 and fileExists(loader):
     copyFile(loader, outRoot / "WebView2Loader.dll")
+  elif cfg.requiresWebView2:
+    raise fail("WebView2Loader.dll not found at " & loader)
 
   let workDir = cfg.projectDir / ".nimi" / ("zig-win-" & arch)
   createDir(workDir)
@@ -44,7 +46,8 @@ proc runBuildWindowsCross*(dir, arch: string, portable, installer: bool) =
     " --nimcache:" & quoteShell(workDir / "nimcache") &
     " --out:" & quoteShell(exe) & " " & quoteShell(mainPath),
     workingDir = cfg.projectDir)
-  assembleWindowsExtras(cfg, outRoot, portable, installer)
+  signWindowsFile(exe)
+  assembleWindowsExtras(cfg, outRoot, portable, installer, arch)
   echo "Built " & exe
 
 proc runBuildWindows*(dir: string, portable = false, installer = false) =
@@ -64,10 +67,10 @@ proc runBuildWindows*(dir: string, portable = false, installer = false) =
   copyResources(cfg, resourcesDir)
   let loader = libraryPath() / "nimi" / "platform" / "windows" / "webview2" /
     "sdk" / (if arch == "arm64": "arm64" else: "x64") / "WebView2Loader.dll"
-  if fileExists(loader):
+  if cfg.requiresWebView2 and fileExists(loader):
     copyFile(loader, outRoot / "WebView2Loader.dll")
-  else:
-    echo "warning: WebView2Loader.dll not found at " & loader
+  elif cfg.requiresWebView2:
+    raise fail("WebView2Loader.dll not found at " & loader)
   let exeName = if cfg.slug.len > 0: cfg.slug else: "app"
   let exe = outRoot / (exeName & ".exe")
   let resources = buildWindowsResources(cfg)
@@ -76,5 +79,6 @@ proc runBuildWindows*(dir: string, portable = false, installer = false) =
     " --passL:-Wl,--subsystem,windows" & resources &
     " --out:" & quoteShell(exe) & " " & quoteShell(mainPath),
     workingDir = cfg.projectDir)
-  assembleWindowsExtras(cfg, outRoot, portable, installer)
+  signWindowsFile(exe)
+  assembleWindowsExtras(cfg, outRoot, portable, installer, arch)
   echo "Built " & exe

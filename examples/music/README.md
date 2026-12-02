@@ -1,17 +1,17 @@
 # Nimi Music
 
-Nimi 自绘音乐播放器示例，通过 `nimi/audio` 接入 macOS AVAudioPlayer 与 Linux GStreamer。Windows 音频后端待实现。
+Nimi 自绘音乐播放器示例，通过 `nimi/audio` 使用系统音频后端。macOS AVAudioPlayer 和 Linux GStreamer 已用于示例验收。v0.6.8 增加 Windows 本地音频与 SMTC，Music 在 Windows 的完整桌面体验仍待验收。
 
 ```sh
 nim c -r --path:src examples/music/main.nim
 ./nimi build examples/music
 ```
 
-当前支持本地文件导入、自动/手动队列切换、顺序/单曲/列表循环、随机播放、历史返回、退出恢复、播放/暂停、进度拖动和音量。本地文件格式取决于系统解码器或已安装的 GStreamer 插件。自动化测试使用生成的无声 WAV，真实输出设备和完整格式矩阵另需验证。
+通过 **Import…** 多选文件，或直接把音频文件拖入窗口加入队列。当前支持自动和手动队列切换、顺序、单曲和列表循环、随机播放、历史返回、退出恢复、播放、暂停、进度拖动和音量。本地文件格式取决于系统解码器或已安装的 GStreamer 插件。自动化测试使用生成的无声 WAV，真实输出设备和完整格式矩阵另需验证。
 
 会话保存在 `getConfigDir()/nimi-music/session.json`，版本 2 保存每首歌的路径、标题、歌手、专辑、来源、远程 ID、封面 ID 和时长；仍能读取版本 1 的纯路径会话并迁移为本地曲目。恢复队列、进度、音量与模式但不自动播放。正常退出保存，崩溃恢复与周期性检查点尚未实现。
 
-播放器从 macOS delegate 或 Linux GStreamer 接收结束事件。暂停不触发自动切歌。播放器须在主线程使用并显式关闭。切歌时先确认新文件可加载，再关闭旧播放器。大文件的加载延迟尚待测量。
+播放器通过共享的 `onFinished` 接收结束事件。暂停不触发自动切歌。播放器须在主线程使用并显式关闭。切歌时先确认新文件可加载，再关闭旧播放器。大文件的加载延迟尚待测量。
 
 远程歌曲的封面通过后台 `getCoverArt` 下载，缓存到 `getCacheDir()/nimi-music/covers`，当前播放区显示封面；会话保存封面路径。macOS 通过 `MPNowPlayingInfoCenter` / `MPRemoteCommandCenter` 集成 Now Playing，Linux 通过 MPRIS2 集成系统媒体控制：系统媒体控制显示标题/歌手/专辑/进度，播放/暂停/seek/上一首/下一首/停止回传到应用。待完成：流式播放、服务登录与 Keychain、真实媒体键人工验收、视觉和交互对齐参考应用。真实媒体键与发布验收见 [平台清单](../../docs/backlog/README.md)。
 

@@ -6,7 +6,9 @@ import std/[os, strutils, widestrs]
 
 const hostHeader* = (currentSourcePath.parentDir / "host.h").replace('\\', '/')
 {.compile: "host.c".}
-{.passL: "-luser32 -lgdi32 -ladvapi32 -lshell32 -lole32".}
+{.compile: "drop.c".}
+{.compile: "clipboard_image.c".}
+{.passL: "-luser32 -lgdi32 -ladvapi32 -lshell32 -lole32 -luuid -lwindowscodecs".}
 
 type
   Paint* {.importc: "NimiPaint", header: hostHeader, bycopy.} = object
@@ -22,6 +24,15 @@ type
     primary*: cint
 
   EventCallback* = proc(window: pointer, message: cuint, wp: uint, lp: int): int {.cdecl.}
+  FileItemCallback* = proc(context: pointer, path: WideCString) {.cdecl.}
+  DropCallback* = proc(window, files: pointer, url, text: WideCString): cint {.cdecl.}
+
+proc enableDrop*(window: pointer, callback: DropCallback): cint
+  {.cdecl, importc: "nimi_enable_drop", header: hostHeader.}
+proc fileItems*(files: pointer, callback: FileItemCallback, context: pointer)
+  {.cdecl, importc: "nimi_file_items", header: hostHeader.}
+proc appendFile*(context: pointer, path: WideCString) {.cdecl.} =
+  cast[ptr seq[string]](context)[].add $path
 
 proc hostScale*(w: pointer): cfloat {.cdecl, importc: "nimi_host_scale", header: hostHeader.}
 proc hostModifiers*(): cuint {.cdecl, importc: "nimi_host_modifiers", header: hostHeader.}
@@ -61,6 +72,14 @@ proc hostClipboardWrite*(text: WideCString): cint {.cdecl, importc: "nimi_host_c
 proc hostClipboardReadHTML*(text: ptr cstring, length: ptr csize_t): cint {.cdecl, importc: "nimi_host_clipboard_read_html", header: hostHeader.}
 proc hostClipboardWriteHTML*(text: cstring, length: csize_t): cint {.cdecl, importc: "nimi_host_clipboard_write_html", header: hostHeader.}
 proc hostClipboardClear*(): cint {.cdecl, importc: "nimi_host_clipboard_clear", header: hostHeader.}
+proc hostClipboardReadFiles*(callback: FileItemCallback, context: pointer): cint
+  {.cdecl, importc: "nimi_host_clipboard_read_files", header: hostHeader.}
+proc hostClipboardWriteFiles*(paths: ptr WideCString, count: csize_t): cint
+  {.cdecl, importc: "nimi_host_clipboard_write_files", header: hostHeader.}
+proc hostClipboardReadPng*(data: ptr cstring, length: ptr csize_t): cint
+  {.cdecl, importc: "nimi_host_clipboard_read_png", header: hostHeader.}
+proc hostClipboardWritePng*(data: cstring, length: csize_t): cint
+  {.cdecl, importc: "nimi_host_clipboard_write_png", header: hostHeader.}
 proc hostInputError*() {.cdecl, importc: "nimi_host_input_error", header: hostHeader.}
 proc hostMessage*(title, text: WideCString, confirm: cint): cint {.cdecl, importc: "nimi_host_message", header: hostHeader.}
 proc hostDisplays*(items: ptr NimiDisplay, capacity: cint): cint {.cdecl, importc: "nimi_host_displays", header: hostHeader.}

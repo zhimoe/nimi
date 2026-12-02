@@ -1,4 +1,4 @@
-## macOS desktop API demo: screens, theme, window controls, dynamic menu.
+## Desktop API demo: screens, window controls, drag and drop and notifications.
 ##
 ##   nim c -r --path:src examples/desktop-native/main.nim
 ##   NIMI_SMOKE=desktop nim c -r --path:src examples/desktop-native/main.nim
@@ -15,6 +15,30 @@ type
     message: string
     focusCount: int
     statusTray: Tray
+    dropped: DropData
+
+proc update(s: DesktopState, message: string) =
+  s.message = message
+  if s.win != nil: s.win.invalidate()
+
+proc sendDemoNotification(s: DesktopState) =
+  notify(NotificationOptions(title: "Nimi Desktop",
+    body: "Click this notification to return to the desktop demo.",
+    onClick: proc() =
+      if s.win != nil and not s.win.isClosed():
+        s.win.show()
+        s.win.focus()
+        s.update("Notification clicked")))
+
+proc receiveDrop(s: DesktopState, data: DropData): bool =
+  s.dropped = data
+  if data.files.len > 0:
+    s.update($data.files.len & " file(s) · " & data.files[0].lastPathPart)
+  elif data.urls.len > 0:
+    s.update(data.urls[0])
+  else:
+    s.update(data.text)
+  true
 
 proc hexColor(c: Color): string =
   "#" & toHex(int(c.r * 255), 2) & toHex(int(c.g * 255), 2) &
@@ -52,8 +76,8 @@ proc view(s: DesktopState, c: Context) =
   let muted = rgb(0.55, 0.55, 0.60)
   let accent = theme.accent
   column(c).fill().padding(24, 24).gap(9).children(c, proc() =
-    text(c, "macOS Desktop APIs").fontSize(27).bold()
-    text(c, "Screens, appearance, window controls and dynamic menus from Nim.").
+    text(c, "Nimi Desktop APIs").fontSize(27).bold()
+    text(c, "Drop files, text or links onto this window.").
       fontSize(12).color(muted)
     divider(c)
     text(c, "theme: " & (if theme.dark: "dark" else: "light") &
@@ -76,10 +100,26 @@ proc view(s: DesktopState, c: Context) =
       button(c, "Always on Top", proc() = toggleTop(s), key = "top")
       button(c, "Fullscreen", proc() = fullscreenWindow(s), key = "full")
       button(c, "Minimize", proc() = minimizeWindow(s), key = "min")
-      button(c, "Notify", proc() =
-        notify(NotificationOptions(
-          title: "Nimi Desktop",
-          body: "Screens, theme, tray and window APIs are live.")), key = "notify")
+      button(c, "Notify", proc() = s.sendDemoNotification(), key = "notify")
+    )
+    row(c).gap(8).children(c, proc() =
+      button(c, "Copy dropped files", proc() =
+        if s.dropped.files.len > 0:
+          clipboard.writeFiles(s.dropped.files)
+          s.update("Files copied"), key = "copy-files")
+      button(c, "Paste files", proc() =
+        let files = clipboard.readFiles()
+        if files.len > 0: discard s.receiveDrop(DropData(files: files))
+        else: s.update("Clipboard has no files"), key = "paste-files")
+      button(c, "Copy PNG", proc() =
+        let files = dialog.open("Choose a PNG", filters = @["png"])
+        if files.len > 0:
+          clipboard.writeImage(readFile(files[0]))
+          s.update("PNG copied"), key = "copy-png")
+      button(c, "Read image", proc() =
+        let png = clipboard.readImage()
+        s.update(if png.len > 0: "Clipboard PNG · " & $png.len & " bytes"
+                 else: "Clipboard has no image"), key = "read-image")
     )
     text(c, s.message).fontSize(12).color(accent)
   )
@@ -127,7 +167,8 @@ app.whenReady(proc() =
     title: "Nimi Desktop",
     width: 760,
     height: 560,
-    content: content
+    content: content,
+    onDrop: proc(data: DropData): bool = state.receiveDrop(data)
   ))
   state.win = w
   w.onFocusChanged(proc(focused: bool) =
@@ -151,9 +192,7 @@ app.whenReady(proc() =
       menuItem("Always on Top", onSelect = proc() =
         toggleTop(state)
         if state.win != nil: state.win.invalidate()),
-      menuItem("Notify", onSelect = proc() =
-        notify(NotificationOptions(title: "Nimi Desktop",
-                                   body: "Hello from a status bar item."))),
+      menuItem("Notify", onSelect = proc() = state.sendDemoNotification()),
       separator(),
       menuItem("Quit Nimi Desktop", onSelect = proc() = app.quit()),
     ])

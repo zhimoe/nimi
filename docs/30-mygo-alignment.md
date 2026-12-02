@@ -36,9 +36,9 @@
 
 | 领域 | MyGo 当前能力 | Nimi 当前 | 计划/文档动作 |
 |---|---|---|---|
-| WebView / IPC | 绑定服务、事件、Channel（1 MiB 窗口/ack）、trusted/untrusted、preload、注入脚本顺序、Eval、页面导航/下载/权限、`WebViewAvailable`、GPU 进程 ID | 类型化 IPC、事件、后台工作池（超时/窗口取消）、secret/token；无 Channel、preload、trust 细分、下载/权限 | 保留 `docs/04` 的目标协议；M1 剩余项改为“Channel、preload/trust、页面下载/权限、Eval 返回值”；后台池见 `29` |
+| WebView / IPC | 绑定服务、事件、Channel（1 MiB 窗口/ack）、trusted/untrusted、preload、注入脚本顺序、Eval、页面导航/下载/权限、`WebViewAvailable`、GPU 进程 ID | 类型化 IPC、事件、后台工作池、文档级取消和单向分块确认，三端运行时探测与异步 Eval | 双向 Channel、preload、页面信任分级、下载与权限仍在路线图。详见 [异步 IPC](29-async-ipc.md) |
 | 原生 UI | ~100 组件：editor、richtext、markdown、chart、video、table/tree/outline/grid、split/sidebar/toolbar、calendar/date/time/color、combobox/autocomplete/token、find bar/diff viewer；无障碍、RTL、transitions/motion/transforms/shaders、Tester、WASM 浏览器 | 少量基础控件、TextInput/TextArea、ScrollView、固定行高虚拟列表、基础 IME | `docs/03` 的 120 入口是旧快照；M3 只承诺基础控件；编辑器/富文本/图表/视频/无障碍进入 M6/M10/P2，不挤进 M3 |
-| 音频 | Go 内混音；WAV/MP3/Vorbis/FLAC/AAC/ALAC（含 MP4 容器）；流式解码、seek、loop、变速/保持音高；Now Playing/媒体键；三平台输出 | macOS AVAudioPlayer / Linux GStreamer 本地文件、播放/暂停/seek/音量；队列元数据、会话 v2、远程封面与系统媒体控制；流式与混音待实现 | 音乐应用下一步做缓存管理与流式播放；通用音频引擎（混音、流式、格式注册）列为 M10/P2，不阻塞 1.0 |
+| 音频 | Go 内混音；WAV/MP3/Vorbis/FLAC/AAC/ALAC（含 MP4 容器）；流式解码、seek、loop、变速/保持音高；Now Playing/媒体键；三平台输出 | macOS AVAudioPlayer、Linux GStreamer、Windows WAV/Media Foundation 和 waveOut。三端接入系统媒体控制 | Music 后续补缓存管理与流式播放。通用混音、流式解码和格式注册列在 M10 |
 | 原生模块 | Swift/Rust/Zig 实现 Go 接口，无 cgo；`mygo native build/add/check/call/publish`；视图/回调/缓冲区/纹理 | 未规划 | 新增 M10/P2 条目；明确 1.0 不做，插件/动态库继续走现有路线 |
 | 桌面 API | Now Playing/媒体键、Power、Network/Proxy、Secrets、权限（PermissionFlow）、Downloads、拖放、通知点击/权限、最近文档、Jump List、登录项、窗口状态、vibrancy、SetInputRegion | 菜单/托盘/通知/快捷键/对话框/剪贴板/屏幕/主题/窗口控制/Cookie 查询/文件监视/Document/Now Playing/登录项/首次激活点击 | `docs/14` 后补差距表；M4 增加 Power、Secrets、拖放、通知点击；M5 增加 Downloads、权限、窗口状态 |
 | 文档 | autosave、恢复副本、外部修改、File 菜单、最近文档、文件关联、每窗口文档 | Document 控制器、原子保存、外部冲突检测；无 autosave/recovery/recent 菜单 | M5 扩展验收：崩溃恢复、自动保存、最近文档、关闭/退出询问 |
@@ -139,7 +139,7 @@
 |---|---|---|
 | `edf2ac39` | Character Viewer 在窗口非 key 时插入文本 | Nimi 的 `surfaceInsertText` 直接调用 core 的 `insertText`，没有 MyGo 修复前的 `input.Active` 前置门槛；窗口失焦不清除文本输入状态 |
 | `ceb1b992` | 韩文输入法用 Backspace 取回一个字母 | Nimi 的 `surfaceKeyDown` 先调用 `interpretKeyEvents:`，`doCommandBySelector:` 的 `deleteBackward:` 再交给 core；不会先删除整个音节 |
-| `96dcfd62` | 页面离开时挂起的 Eval 返回错误 | Nimi `NativeWindow.eval` 是单向发送，没有返回 Promise，不存在该挂起状态 |
+| `96dcfd62` | 页面离开时挂起的 Eval 返回错误 | v0.6.8 的 `evalFuture` 和带回调的 `eval` 等待 Promise，并在页面离开时返回错误 |
 | `e1a96e8e` | 自定义协议处理程序看到请求体长度 | Nimi 的 scheme 目前只提供静态文件读取，不接收请求体 |
 
 ### 7.3 未进入本切片
@@ -162,6 +162,5 @@
 - 真实窗口冒烟：`NIMI_SMOKE=quit examples/hello`（NimiWebView）与 `NIMI_SMOKE=appkit examples/counter-native`（NimiSurfaceView）通过。
 - `./scripts/test.sh` 全量通过（192 个测试用例，2026-11-22）。
 
-登录项的 Linux/Windows 后端仍走显式不支持：`setOpenAtLogin` 抛
-`UnsupportedBackendError`，后端两个查询返回 false；core 的
-`app.wasOpenedAtLogin` 仍能识别命令行标记，供外部自启动配置使用。
+v0.6.8 将登录项扩到 Windows 用户启动项和 Linux XDG Autostart，并保留
+`app.wasOpenedAtLogin` 的启动标记。系统实机验收见 [开发基线](28-remediation-status.md)。

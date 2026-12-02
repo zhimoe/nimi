@@ -13,14 +13,14 @@
 ## 输入与桌面 API
 
 - 微软拼音/日语输入法实机验证、候选窗多屏 DPI/滚动定位、TSF/重转换。
-- WinRT Toast 与点击回调、Now Playing/媒体键。
-- 登录项（注册表 Run 项或计划任务）尚未实现；`setOpenAtLogin` 抛不支持。
-- 文件关联、下载、权限、独立会话 Cookie、拖放与剪贴板图片/文件。
+- WinRT Toast、SMTC 和真实媒体键验收。通知区域已转发运行中应用的点击回调。
+- 当前用户登录项已接入 Run/StartupApproved，注销后登录与任务管理器启停待实机验收。
+- 独立会话 Cookie、作为拖放源。
 - Power/Network/Secrets、最近文档与 Jump List。
 
 ## 打包与发布
 
-- 安装器、签名、自动更新。
+- Windows 安装器已接入 Inno Setup 与产物安装检查，仍需正式证书签名验收及自动更新。
 - 完成 Windows 11 x64/ARM64 GUI 验收矩阵。现有 ARM64 虚拟机记录和 Windows CI 覆盖见 [验证记录](../32-windows-framework.md#验证)。
 - WebView2 Runtime 缺失/Loader 版本与真实页面视觉回归。
 

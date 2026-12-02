@@ -1,29 +1,38 @@
 # 框架整改与后续开发基线
 
-更新于 2026-11-29。当前开发基线为 **v0.6.0**（三平台 Preview）。设计参考 MyGo v0.10.0（`ebde9399`），已对照的本地快照为 `9b0ae9ef`。参阅 [MyGo 能力对照](30-mygo-alignment.md)。
+更新于 2026-12-01。开发基线为 **v0.6.8 Preview**，最新已发布版本为 [v0.6.0](https://github.com/zhimoe/nimi/releases/tag/v0.6.0)（`fdffc03`）。MyGo 能力参考见 [能力对照](30-mygo-alignment.md)。
 
 ## 平台能力
 
-| 能力 | macOS | Windows | Linux |
+| 能力 | 已发布 v0.6.0 的基线 | 首次纳入 v0.6.8 开发版 | 验收 |
 |---|---|---|---|
-| WebView 与原生渲染 | WKWebView · CoreGraphics/CoreText | WebView2 · GDI | WebKitGTK · Cairo/Pango |
-| 原生 IME | NSTextInputClient | IMM32 | GtkIMContext |
-| 文件监视 | FSEvents | ReadDirectoryChangesW | inotify |
-| 媒体控制与本地音频 | Now Playing · AVAudioPlayer | 待实现 | MPRIS2 · GStreamer |
-| URL 深链、登录项与单实例 | URL 深链和登录项 | 待实现 | D-Bus 单实例与 URL 转发 |
-| 构建输出 | `.app`、DMG、签名与公证配置 | exe、manifest、WebView2 Loader | 程序目录、`.desktop`，有 `dpkg-deb` 时生成 `.deb` |
+| WebView 和原生渲染 | macOS · WKWebView/CoreGraphics/CoreText。Windows · WebView2/GDI。Linux · WebKitGTK/Cairo/Pango | 三端运行时探测、`evalFuture` 和异步求值回调 | `test_eval_and_range_webview`。Windows/Linux 的新增接口在 `90a76b4` CI 通过 |
+| 类型化 IPC 和流式分块 | 三平台工作池、分块和 `AbortSignal` | 文档隔离、导航取消、分块确认和每请求 1 MiB 上限 | `test_eval_and_range_webview` 覆盖真实 WebView 的新旧文档切换、分块和取消 |
+| FileServer 与文件监视 | 三平台 VFS、macOS FSEvents、Windows ReadDirectoryChangesW、Linux inotify | 三端磁盘分块读取、单段 HTTP Range 和 `fileURL` | `test_fileserver` 和原生 WebView seek。macOS CI 记录见下表 |
+| 原生 IME | macOS NSTextInputClient、Windows IMM32、Linux GtkIMContext | 已有平台集成继续维护 | 合成测试覆盖基础输入，真实多语种、候选窗和 DPI 待验收 |
+| 本地音频与媒体控制 | macOS AVAudioPlayer/Now Playing，Linux GStreamer/MPRIS2 | Windows WAV/Media Foundation、waveOut 和 SMTC | Windows 原生音频和 SMTC 测试通过，桌面媒体键和设备矩阵待验收 |
+| URL 深链、登录项、单实例 | macOS 深链和登录项，Linux D-Bus 自动激活和 URL 转发 | 三平台显式单实例锁、参数和工作目录转发。Windows 用户启动项和 Linux XDG Autostart | `test_login_and_single_instance`；登录时实际拉起和桌面审批待验收 |
+| 打包与分发 | macOS `.app`/DMG，Windows exe/manifest/Loader，Linux `.desktop`/`.deb` | CLI 包附带同版本 `src/`，加入 Inno 安装器、WebView2 引导和三平台产物验收 | 检查解压后的 CLI、应用安装和首次启动。生产签名、公证和升级回滚待实机验收 |
+| WebView 权限边界 | 系统 WebView 与 IPC | 主文档来源校验、preload、导航拦截、弹窗处理、下载与平台权限回调 | `test_eval_and_range_webview` 使用不同端口的真实 HTTP 页面校验 IPC 隔离、iframe、导航和下载 |
+| 桌面文件与通知 | 文本和 HTML 剪贴板、通知展示与 URL 深链 | 文件及 PNG 剪贴板、原生文件/文本/链接拖放、应用运行时通知点击、安装器文件关联 | `desktop-native`、`document-native`，以及 Linux 和 Windows 剪贴板测试 |
+
+[安装验收](04-tooling-and-ipc.md#安装包与签名) 已接入发布工作流。Hello 验证安装后 WebView 启动和 IPC，Document 验证系统入口打开 `.nimidoc`。正式签名、公证与缺少 WebView2 Runtime 的安装分支需要对应设备和凭据。
+
+2026-12-01 本地验证了 macOS arm64 DMG 的挂载、安装、启动与文档打开。Ubuntu 24.04 arm64 空容器完成 `.deb` 安装、桌面入口打开文档和卸载。Windows 11 arm64 虚拟机编译 Inno 安装器并跑通安装、WebView 启动、文件关联和卸载。Windows 验收机已有 WebView2 Runtime。
 
 三平台共用 IPC、原生 UI 布局、基础控件与文件服务。平台细节见 [macOS 桌面 API](14-macos-desktop-apis.md)、[Windows 后端](32-windows-framework.md)、[Linux 后端](33-linux-framework.md)。
 
 ## 自动化与实机验收
 
-| 平台 | 最近的 GitHub Actions 记录（2026-11-22） | 人工验收重点 |
+| 平台 | 最近发布前功能提交的 GitHub Actions（2026-11-29，`90a76b4`） | 人工验收重点 |
 |---|---|---|
-| macOS | 测试和 CLI 构建通过。`protocol-native` 的 DMG 校验返回 `Resource temporarily unavailable`，未上传产物。[运行记录](https://github.com/zhimoe/nimi/actions/runs/44978676441) | 真实输入法、媒体键、登录项审批、签名与公证 |
-| Windows | Windows 原生测试、CLI 和示例构建通过。[运行记录](https://github.com/zhimoe/nimi/actions/runs/44978288254) | 微软拼音/日语 IME、混合 DPI、WebView2 Runtime 安装场景 |
-| Linux | Xvfb/D-Bus 测试、CLI 和示例构建与打包检查通过。[运行记录](https://github.com/zhimoe/nimi/actions/runs/44978676429) | GNOME/KDE、原生 Wayland、输入法、媒体键、实际安装 |
+| macOS | 媒体 seek 断言收到 0 秒，示例 DMG 步骤跳过。v0.6.8 让测试等待媒体可播放及目标 seek 完成，修正后的远端记录待产生。[运行记录](https://github.com/zhimoe/nimi/actions/runs/46239757805) | 真实输入法、媒体键、登录项审批、签名与公证 |
+| Windows | Windows 原生测试、CLI 和示例构建通过。[运行记录](https://github.com/zhimoe/nimi/actions/runs/46239757812) | 微软拼音/日语 IME、混合 DPI、WebView2 Runtime 安装场景 |
+| Linux | Xvfb/D-Bus 测试、CLI 和示例构建与打包检查通过。[运行记录](https://github.com/zhimoe/nimi/actions/runs/46239757832) | GNOME/KDE、原生 Wayland、输入法、媒体键、实际安装 |
 
-2026-11-29（v0.6.0）本地复核通过 `./scripts/check.sh` 三平台 ~2s 静态门禁、macOS 36 个测试文件（202 项断言）、11 项真实窗口/WebView/Metal 冒烟、8 个示例 DMG `hdiutil verify` 校验，以及 `zig cc` Windows `amd64`/`arm64` 双架构全套交叉构建；Linux 套件自动发现 40 个测试文件，Windows 套件自动发现 42 个测试文件。
+v0.6.8 的测试运行器发现 macOS 38、Linux 42、Windows 46 个测试文件。上表的远端记录对应功能提交，实机验收按平台继续追踪。v0.6.0 的发布产物见 [Release 运行记录](https://github.com/zhimoe/nimi/actions/runs/46169964213)。
+
+2026-11-30 本地三平台静态检查通过。macOS 27.2 arm64 的 38 个测试文件和 CI 清单内 6 个 DMG 校验通过，Nim 2.4.0 复跑 WebView 和 IPC 专项通过。Ubuntu 24.04 amd64 容器使用 Nim 2.4.0 在 Xvfb/D-Bus 下通过 42 个测试文件，Notes 和 Counter 的 `.deb` 均通过包信息检查。macOS/Linux 的 CLI 压缩包解压后均能初始化项目并生成绑定。Windows 的 46 个测试文件、CLI 和 Environment 已完成 amd64/arm64 交叉编译。
 
 后续顺序见 [路线图](05-roadmap.md#当前执行计划)，未完成项见 [各平台 backlog](backlog/README.md)。
 
@@ -41,7 +50,7 @@ CG renderer 新增 clearImageCache、setImageCacheLimit、imageCacheStats。原�
 ## 当前契约
 
 - 应用状态、控件树、服务注册与平台操作应在主线程使用；不能承诺所有公开 API 任意线程安全。后台结果通过 postMain 投递，捕获对象的所有权仍由调用者保证。
-- IPC 分为两条路径：`bindService` 方法仍在 UI 线程同步执行，适合短小状态操作；`bindBackground` / `bindBackgroundService` 方法进入有界工作池，基于无 GC 跨线程队列 `SharedQueue` 传递字节载荷，支持 `ctx.sendChunk` 流式分块回传、前端 `window.nimi.stream(..., { signal })` 单请求取消、per-call 超时、窗口关闭取消与跨线程事件推送（`emitWindow` / `broadcastPage`）。详见 [异步 IPC](29-async-ipc.md)。
+- `bindService` 在 UI 线程同步执行。`bindBackground` 和 `bindBackgroundService` 使用有界工作池，支持流式分块、`AbortSignal` 与每请求超时。请求跟随发起文档，导航时取消。每个流式请求等待页面处理确认后再发下一块，单块上限 1 MiB。独立的跨线程事件仍用 `emitWindow` 或 `broadcastPage`。详见 [异步 IPC](29-async-ipc.md)。
 - 编译期 TypeScript 生成已覆盖结构体（`interface`）、枚举字面量联合、`seq[T]`、`Option[T]`（`| null`）与 `Table[string, T]`。`window.mygo` 别名不构成上游 runtime 或 wire protocol 的完整兼容保证。
 - 原生 UI 每帧建树、遍历布局；已有固定行高虚拟列表和换行行偏移；尚无可变行高虚拟化和布局缓存。通用渲染器分别是 CoreGraphics、GDI 和 Cairo。Metal 路径用于 macOS 碎纸专用效果。
 - 单元和离屏测试不等于真实窗口、输入法、网络、音频与发布验收。
@@ -125,7 +134,7 @@ Music 新增后台 Subsonic token 认证和 search3 曲库搜索。系统 curl �
 - 新增 `app.setOpenAtLogin(enabled)`、`app.openAtLogin()`、`app.wasOpenedAtLogin()`。macOS 13+ 使用 `SMAppService`，macOS 12 回退到 `~/Library/LaunchAgents`；要求应用运行在 `.app` 内。
 - `wasOpenedAtLogin` 在 `applicationDidFinishLaunching:` 读取 launch Apple Event，并识别 `--nimi-opened-at-login` 标记。
 - 新增 `WindowOptions.consumeActivationClick`；Darwin 的 `NimiWebView`/`NimiSurfaceView` 按窗口选项覆盖 `acceptsFirstMouse:`。Linux/Windows 暂忽略该选项。
-- Linux/Windows 的 `setOpenAtLogin` 抛 `UnsupportedBackendError`；两个查询返回 false，命令行标记仍由共享层识别。
+- 该切片先实现 macOS。Windows 用户启动项和 Linux XDG Autostart 纳入 v0.6.8，当前状态见本页平台能力矩阵。
 - 测试：`tests/test_window_options.nim`、`tests/test_darwin_login.nim`；macOS 套件 192 项通过。真实 `.app` 的登录项注册/系统审批仍需人工验收。
 
 ## v0.6.0 架构降熵、模块解耦与发布流水线（2026-11-29）

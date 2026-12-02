@@ -5,7 +5,7 @@
 
 import std/[os, strutils]
 
-import ../contract
+import ../[contract, desktopdata]
 import ./[ffi, state]
 
 const
@@ -66,8 +66,12 @@ proc hashPath(path: string): string =
 
 proc urlArguments(): seq[string] =
   for arg in commandLineParams():
-    if "://" in arg:
+    if "://" in arg and not fileExists(filePathFromUri(arg)):
       result.add arg
+  for path in launchFiles(commandLineParams(), getCurrentDir()):
+    let url = localFileUri(path)
+    if url notin result:
+      result.add url
 
 proc stringVariant(value: string): pointer =
   g_variant_new_string(value.cstring)

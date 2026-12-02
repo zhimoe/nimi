@@ -158,11 +158,15 @@ proc playRemote(track: RemoteTrack) =
   )
   if downloadId == 0: catalogStatus = "Background queue is busy"
 
-proc importTracks() =
-  let paths = dialog.open("Import music")
+proc addTracks(paths: seq[string]): bool =
   for path in paths:
-    queue.add(path)
+    if fileExists(path):
+      queue.add(path)
+      result = true
   if queue.selected < 0 and queue.tracks.len > 0: selectTrack(0)
+
+proc importTracks() =
+  discard addTracks(dialog.open("Import music", multiple = true))
 
 proc view(c: Context) =
   let engine = c.engine
@@ -268,7 +272,7 @@ app.whenReady(proc() =
     updateNowPlaying()
   )
   let w = newWindow(WindowOptions(title: "Nimi Music", width: 760, height: 820,
-    content: uiView(view)))
+    content: uiView(view), onDrop: proc(data: DropData): bool = addTracks(data.files)))
   let saved = loadSession(sessionPath)
   queue = saved.queue
   volume = saved.volume

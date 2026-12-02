@@ -3,5 +3,9 @@
   "slug": "nimi-document",
   "identifier": "com.example.nimi-document",
   "version": "0.1.0",
-  "main": "main.nim"
+  "main": "main.nim",
+  "fileTypes": [
+    { "extension": "nimidoc", "mime": "application/vnd.nimi.document", "name": "Nimi Document" }
+  ],
+  "windows": { "webView2": false }
 }

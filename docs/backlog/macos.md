@@ -7,8 +7,8 @@
 ## WebView 与 IPC
 
 - 共用 IPC 计划见 [核心与工具链](core.md)。
-- preload、trusted/untrusted 页面、下载与权限回调、`WebViewAvailable`、GPU 进程 ID。
-- Eval 返回值与页面导航失败回调。
+- 继续扩展 WebKit 权限类型与页面事件，增加 GPU 进程 ID。
+- 完整的页面导航失败回调与连续导航验收。
 - 自定义协议：每个窗口的多 scheme 注册、CORS 与缓存策略。
 
 ## 原生 UI 与输入
@@ -22,8 +22,8 @@
 
 ## 桌面 API
 
-- 通知权限、点击回调、移除与前台展示策略（迁移到 UNUserNotificationCenter）。
-- 剪贴板图片/文件与自定义格式；文件/文本/URL 拖放与窗口输入区域。
+- 通知移除与可配置的前台展示策略。打包应用已使用 UNUserNotificationCenter 请求授权和处理点击。
+- 剪贴板自定义格式、作为拖放源、窗口输入区域。
 - Power/App Nap、Network 状态与代理、Keychain/Secrets。
 - 最近文档、Jump List、文件关联、窗口状态恢复、Dock 菜单/徽标/弹跳/图标 API。
 - 自动化 socket（兼容 MyGo `MYGO_AUTOMATION`）。
@@ -35,7 +35,7 @@
 - 自动更新（manifest/delta）与 Sparkle 风格更新窗口（macOS CI DMG 校验重试与三端 Release workflow 已落地）。
 - DMG 自定义背景与图标布局（`/Applications` 软链接已落地）。
 - 实际 Developer ID 签名与 notarytool 公证验证。
-- 干净机器首次启动与升级回滚人工验收。
+- 使用正式带公证产物，在干净机器验收首次启动、升级和回滚。
 
 ## 验证
 

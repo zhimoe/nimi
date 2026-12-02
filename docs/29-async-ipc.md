@@ -1,10 +1,20 @@
 # 异步 IPC 与工作池
 
-> 2026-11-29 更新（v0.6.0）：当前三平台共享无 GC 跨线程队列 `core/sharedqueue.nim` 与后台池 `core/ipcpool.nim`，并提供宏驱动 `bindBackground`、`ctx.sendChunk` 流式分块回传、前端 `AbortSignal` 单请求取消以及结构体/枚举/可选类型的完整 TypeScript 反射生成（实现位于 `core/ipc_{registry,macros,tsgen}.nim`）。下文保留最初设计动机与基础用法说明。
+> 2026-11-30 更新（v0.6.8 开发版）。新增文档级请求隔离和流式分块确认。三平台共用 `core/sharedqueue.nim`、`core/ipcpool.nim` 与 `core/pageevents.nim`。
 
 > 2026-11-07 · 对应 `src/nimi/core/ipcpool.nim`、`src/nimi/core/ipc.nim`、
 > `src/nimi/core/window.nim`。本文解释“IPC 在 UI 线程同步 dispatch”的含义、
 > 为什么不能把所有服务直接搬到线程池，以及现在的使用方式和边界。
+
+---
+
+## 页面生命周期与流控
+
+顶层文档的 Bridge 在启动时注册唯一文档标识。页面离开或新文档注册时，宿主取消旧文档的后台请求，丢弃未投递的分块和迟到结果。响应执行时 Bridge 再核对文档标识。浏览器从返回缓存恢复页面时会建立新的文档会话。
+
+`ctx.sendChunk(json)` 在工作线程等待页面确认。每个请求最多有一个未确认分块，JSON 编码上限为 1 MiB。前端的 `onChunk` 可以返回 Promise，处理结束后 Bridge 确认分块，最终结果在所有分块确认后交付。参数超限、JSON 无效或请求取消时返回 `false`。页面离开、`AbortSignal`、请求超时或关窗会释放等待中的工作线程。分块处理期间该请求占用一个工作线程。服务可用 `timeoutMs` 限制等待时间，并在 `sendChunk` 返回 `false` 后结束工作。
+
+独立的窗口事件和广播由 `emitWindow`、`broadcastPage` 投递。需要跟随某次请求的进度应使用 `sendChunk`。
 
 ---
 
@@ -204,9 +214,8 @@ shutdownLoop()
 
 - 超时/取消不会强行终止正在阻塞的 work；work 必须自行检查取消并限制 I/O
   时间（例如 curl 的 `--max-time`、文件读取大小上限）。
-- 没有 Channel/流式返回和批处理。
-- 后台 work 的复杂类型仍需要在 `backgroundMethod` 中手动声明
-  `params`/`resultType`；TS 只保证基础标量。
+- 双向 Channel 和消息批处理仍待实现。单向返回使用 `ctx.sendChunk`。
+- 手写 `backgroundMethod` 需要声明 `params` 和 `resultType`。`bindBackground` 可自动生成结构体、枚举、数组、`Option` 和 `Table` 的 TypeScript 类型。
 - 一个进程只有一个全局 IPC 池；不同服务共享 4 个默认 worker。重 CPU 和
   慢 I/O 混在一起时，建议调大 `workers` 或拆成应用自己的 `TaskExecutor`。
 - `bindService` 的同步方法仍按主线程契约执行；短小 UI 状态操作应继续用它。

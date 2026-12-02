@@ -2,12 +2,13 @@
 ## change detection via the file watcher. UI policy stays in the application;
 ## this layer owns the file lifecycle.
 
-import std/[os, times, tempfiles]
+import std/[os, tables, times, tempfiles]
 
 import ./watch
 
 type
-  Document* = ref object
+  DocumentObj* = object
+    id: uint64
     path*: string
     text*: string
     dirty*: bool
@@ -18,6 +19,28 @@ type
     changeListeners*: seq[proc(doc: Document) {.closure.}]
     conflictListeners*: seq[proc(doc: Document) {.closure.}]
     saveListeners*: seq[proc(doc: Document) {.closure.}]
+
+  Document* = ref DocumentObj
+
+var
+  activeDocuments: Table[uint64, pointer]
+  nextDocumentId: uint64
+
+proc `=destroy`(doc: var DocumentObj) =
+  if doc.id != 0:
+    activeDocuments.del(doc.id)
+    doc.id = 0
+  if doc.watcher != nil:
+    try:
+      doc.watcher.close()
+    except Exception:
+      discard
+    doc.watcher = nil
+  `=destroy`(doc.path)
+  `=destroy`(doc.text)
+  `=destroy`(doc.changeListeners)
+  `=destroy`(doc.conflictListeners)
+  `=destroy`(doc.saveListeners)
 
 proc stamp(path: string): tuple[modifiedAt, fileSize: int64] =
   if not fileExists(path):
@@ -70,11 +93,20 @@ proc checkExternal*(doc: Document) =
 proc watchDocument(doc: Document) =
   if doc.path.len == 0:
     return
+  if doc.id == 0:
+    inc nextDocumentId
+    doc.id = nextDocumentId
+  let docId = doc.id
+  activeDocuments[docId] = cast[pointer](doc)
   let parent = parentDir(doc.path)
   let target = doc.path
   doc.watcher = watch(parent, proc(e: FileEvent) =
+    let raw = activeDocuments.getOrDefault(docId, nil)
+    if raw == nil:
+      return
+    let targetDoc = cast[Document](raw)
     if e.path == target or e.kind in {feCreated, feRemoved, feRenamed}:
-      doc.checkExternal())
+      targetDoc.checkExternal())
 
 proc openDocument*(path: string): Document =
   let doc = Document(path: absolutePath(path))
@@ -147,6 +179,9 @@ proc reload*(doc: Document) =
 proc close*(doc: Document) =
   if doc == nil:
     return
+  if doc.id != 0:
+    activeDocuments.del(doc.id)
+    doc.id = 0
   if doc.watcher != nil:
     doc.watcher.close()
     doc.watcher = nil

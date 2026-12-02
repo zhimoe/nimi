@@ -48,6 +48,8 @@ proc render*(engine: Engine, view: proc(c: Context),
 
   engine.hits.setLen(0)
   engine.scrollRegions.setLen(0)
+  engine.hoverRects.clear()
+  engine.hoverLayers.clear()
   engine.topModalLayer = 0
   if c.root != nil:
     measure(c.root, width, height)

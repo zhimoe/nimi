@@ -613,3 +613,84 @@ suite "line-numbered no-wrap textarea":
     t.engine.pageScroll(1)
     check t.engine.inputOffsets.getOrDefault("area") == 40
     check t.engine.scrollOffsets.getOrDefault("area") == 40
+
+  test "modal overlays block background clicks, hover, clickKey, and focused input":
+    var bgClicks = 0
+    var modalClicks = 0
+    var bgText = "abc"
+    var modal = false
+    var bgHovered = false
+    let t = newTester(proc(c: Context) =
+      column(c).padding(10, 10).gap(8).children(c, proc() =
+        bgHovered = c.pointerIn("bg-btn")
+        discard button(c, "BG", (proc() = inc bgClicks), key = "bg-btn")
+        discard textInput(c, bgText, (proc(v: string) = bgText = v), key = "bg-input")
+      )
+      if modal:
+        overlay(c, "dlg", modal = true).padding(120, 10, 10, 10).children(c, proc() =
+          discard button(c, "OK", (proc() = inc modalClicks), key = "modal-ok")
+        ),
+      300, 200)
+    discard t.render()
+    # Focus background input and hover background button before modal opens
+    check t.engine.clickKey("bg-input")
+    t.engine.handleMouseMove(25, 20)
+    discard t.render()
+    check bgHovered
+
+    # Open modal: background button is at (25, 20), outside modal-ok
+    modal = true
+    discard t.render()
+    t.engine.handleMouseMove(25, 20)
+    discard t.render()
+    check not bgHovered
+
+    # Direct pointer click on background button coordinates must not fire bgClicks
+    t.engine.handleMouseDown(25, 20)
+    t.engine.handleMouseUp(25, 20)
+    check bgClicks == 0
+
+    # clickKey must not bypass modal to hit background button
+    check not t.engine.clickKey("bg-btn")
+    check bgClicks == 0
+
+    # Keyboard input / IME must not edit background focused input behind modal
+    t.engine.handleKeyDown("backspace")
+    t.engine.insertText("Z")
+    check bgText == "abc"
+
+    # Controls on the modal layer itself still work normally
+    check t.engine.clickKey("modal-ok")
+    check modalClicks == 1
+
+  test "insertBacktab moves focus backward while insertTab moves forward":
+    let content = uiView(proc(c: Context) =
+      column(c).children(c, proc() =
+        discard button(c, "One", (proc() = discard), key = "b1")
+        discard button(c, "Two", (proc() = discard), key = "b2")
+        discard button(c, "Three", (proc() = discard), key = "b3")
+      ))
+    discard content.renderContent(200, 200)
+    check content.handleCommand("insertTab:")
+    check content.engine.focusedKey == "b1"
+    check content.handleCommand("insertTab:")
+    check content.engine.focusedKey == "b2"
+    check content.handleCommand("insertBacktab:")
+    check content.engine.focusedKey == "b1"
+    check content.handleCommand("insertBacktab:")
+    check content.engine.focusedKey == "b3"
+
+when defined(macosx):
+  import nimi/platform/darwin/surface as darwinSurface
+
+  suite "darwin surface scroll normalization":
+    test "negates AppKit deltas and scales non-precise wheel lines by 40 DIPs":
+      let precise = darwinSurface.darwinScrollDeltas(-12.5, -25.0, precise = true)
+      check precise.dx == 12.5'f32
+      check precise.dy == 25.0'f32
+      let wheel = darwinSurface.darwinScrollDeltas(0.0, -1.0, precise = false)
+      check wheel.dx == 0.0'f32
+      check wheel.dy == 40.0'f32
+      let upWheel = darwinSurface.darwinScrollDeltas(0.5, 2.0, precise = false)
+      check upWheel.dx == -20.0'f32
+      check upWheel.dy == -80.0'f32

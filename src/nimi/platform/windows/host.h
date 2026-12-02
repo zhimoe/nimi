@@ -1,5 +1,6 @@
 #ifndef NIMI_WINDOWS_HOST_H
 #define NIMI_WINDOWS_HOST_H
+#include "drop.h"
 #include <stdint.h>
 #include <wchar.h>
 typedef intptr_t (*NimiEvent)(void *, unsigned, uintptr_t, intptr_t);
@@ -51,6 +52,10 @@ void nimi_host_free(void *memory);
 int nimi_host_clipboard_write(const wchar_t *text);
 int nimi_host_clipboard_read_html(char **text, size_t *length);
 int nimi_host_clipboard_write_html(const char *text, size_t length);
+int nimi_host_clipboard_read_files(NimiFileItem item, void *context);
+int nimi_host_clipboard_write_files(const wchar_t **files, size_t count);
+int nimi_host_clipboard_read_png(char **png, size_t *length);
+int nimi_host_clipboard_write_png(const char *png, size_t length);
 int nimi_host_clipboard_clear(void);
 void nimi_host_input_error(void);
 int nimi_host_message(const wchar_t *title,const wchar_t *text,int confirm);

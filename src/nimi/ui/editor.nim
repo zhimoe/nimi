@@ -9,6 +9,8 @@ import ../text/[grapheme, measure, range]
 
 proc hitIndexInEditor(engine: Engine, x, y: float32): int =
   for i in countdown(engine.hits.len - 1, 0):
+    if engine.hits[i].layer < engine.topModalLayer:
+      continue
     let r = engine.hits[i].rect
     let c = engine.hits[i].clip
     if c.w <= 0 or c.h <= 0 or
@@ -92,7 +94,8 @@ proc selectWordOrLine*(engine: Engine, hit: Hit, clicks: int) =
 
 proc focusedInputIndex*(engine: Engine): int =
   for i in 0 ..< engine.hits.len:
-    if engine.hits[i].key == engine.focusedKey and engine.hits[i].input:
+    if engine.hits[i].layer >= engine.topModalLayer and
+        engine.hits[i].key == engine.focusedKey and engine.hits[i].input:
       return i
   result = -1
 

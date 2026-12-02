@@ -87,99 +87,110 @@ proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
   let root = schemeRoots.getOrDefault(self)
   if cb == nil and root.len == 0:
     return
-  withPool(proc() =
-    let request = send0(task, sel("request"))
-    let url = if request != nil: send0(request, sel("URL")) else: nil
-    let path = if url != nil: goString(send0(url, sel("path"))) else: "/"
-    var httpMethod =
-      if request != nil: goString(send0(request, sel("HTTPMethod"))) else: "GET"
-    if httpMethod.len == 0:
-      httpMethod = "GET"
-    let reqHeaders =
-      if request != nil: send0(request, sel("allHTTPHeaderFields")) else: nil
-    var rangeHeader = headerValueCi(reqHeaders, "Range")
-    if rangeHeader.len == 0 and request != nil:
-      rangeHeader = goString(sendId1(request, sel("valueForHTTPHeaderField:"),
-                                     nsString("Range")))
+  try:
+    withPool(proc() =
+      let request = send0(task, sel("request"))
+      let url = if request != nil: send0(request, sel("URL")) else: nil
+      let path = if url != nil: goString(send0(url, sel("path"))) else: "/"
+      var httpMethod =
+        if request != nil: goString(send0(request, sel("HTTPMethod"))) else: "GET"
+      if httpMethod.len == 0:
+        httpMethod = "GET"
+      let reqHeaders =
+        if request != nil: send0(request, sel("allHTTPHeaderFields")) else: nil
+      var rangeHeader = headerValueCi(reqHeaders, "Range")
+      if rangeHeader.len == 0 and request != nil:
+        rangeHeader = goString(sendId1(request, sel("valueForHTTPHeaderField:"),
+                                       nsString("Range")))
 
-    let req = PlatformSchemeRequest(
-      path: path,
-      httpMethod: httpMethod,
-      rangeHeader: rangeHeader)
-    var served =
-      if cb != nil:
-        cb(req)
+      let req = PlatformSchemeRequest(
+        path: path,
+        httpMethod: httpMethod,
+        rangeHeader: rangeHeader)
+      var served =
+        try:
+          if cb != nil:
+            cb(req)
+          else:
+            diskSchemeHandler(root)(req)
+        except CatchableError:
+          PlatformResource(status: 500, mime: "text/plain", data: "internal error")
+      let isHead = httpMethod.toUpperAscii() == "HEAD"
+      var file: File
+      if served.filePath.len > 0 and not isHead:
+        try:
+          file = open(served.filePath, fmRead)
+          file.setFilePos(served.fileOffset)
+        except IOError, OSError:
+          if file != nil:
+            file.close()
+            file = nil
+          served = PlatformResource(status: 404, mime: "text/plain", data: "not found")
+
+      let status = if served.status > 0: served.status else: 404
+      let respHeaders = send0(loadClass("NSMutableDictionary"), sel("dictionary"))
+      if respHeaders != nil:
+        sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                    nsString(contentTypeHeader(served.mime)),
+                    nsString("Content-Type"))
+        sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                    nsString($served.resourceLength()),
+                    nsString("Content-Length"))
+        sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                    nsString("*"),
+                    nsString("Access-Control-Allow-Origin"))
+        if served.acceptRanges:
+          sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                      nsString("bytes"),
+                      nsString("Accept-Ranges"))
+        if served.contentRange.len > 0:
+          sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                      nsString(served.contentRange),
+                      nsString("Content-Range"))
+
+      var response = initHTTPURLResponse(url, status, respHeaders)
+      if response == nil:
+        let textEncoding =
+          if served.mime.startsWith("text/") or served.mime in
+              ["application/json", "application/xml", "image/svg+xml"]:
+            nsString("utf-8")
+          else:
+            nil
+        response = initURLResponse(url, nsString(served.mime),
+                                   served.resourceLength(), textEncoding)
+      if response == nil:
+        if file != nil: file.close()
+        sendVoidId(task, sel("didFailWithError:"), nsError("NimiFileServer", 500))
+        return
+      defer: release(response)
+
+      if file != nil:
+        inc nextStreamId
+        let id = nextStreamId
+        retain(task)
+        streams[id] = SchemeStream(handler: self, task: task, file: file,
+                                   remaining: served.contentLength)
+        taskStreams[task] = id
+        sendVoidId(task, sel("didReceiveResponse:"), response)
+        dispatchAsyncMain(streamChunk, cast[pointer](id))
       else:
-        diskSchemeHandler(root)(req)
-    let isHead = httpMethod.toUpperAscii() == "HEAD"
-    var file: File
-    if served.filePath.len > 0 and not isHead:
-      try:
-        file = open(served.filePath, fmRead)
-        file.setFilePos(served.fileOffset)
-      except IOError, OSError:
-        if file != nil:
-          file.close()
-          file = nil
-        served = PlatformResource(status: 404, mime: "text/plain", data: "not found")
-
-    let status = if served.status > 0: served.status else: 404
-    let respHeaders = send0(loadClass("NSMutableDictionary"), sel("dictionary"))
-    if respHeaders != nil:
-      sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                  nsString(contentTypeHeader(served.mime)),
-                  nsString("Content-Type"))
-      sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                  nsString($served.resourceLength()),
-                  nsString("Content-Length"))
-      sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                  nsString("*"),
-                  nsString("Access-Control-Allow-Origin"))
-      if served.acceptRanges:
-        sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                    nsString("bytes"),
-                    nsString("Accept-Ranges"))
-      if served.contentRange.len > 0:
-        sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                    nsString(served.contentRange),
-                    nsString("Content-Range"))
-
-    var response = initHTTPURLResponse(url, status, respHeaders)
-    if response == nil:
-      let textEncoding =
-        if served.mime.startsWith("text/") or served.mime in
-            ["application/json", "application/xml", "image/svg+xml"]:
-          nsString("utf-8")
-        else:
-          nil
-      response = initURLResponse(url, nsString(served.mime),
-                                 served.resourceLength(), textEncoding)
-    if response == nil:
-      if file != nil: file.close()
-      sendVoidId(task, sel("didFailWithError:"), nsError("NimiFileServer", 500))
-      return
-    defer: release(response)
-
-    if file != nil:
-      inc nextStreamId
-      let id = nextStreamId
-      retain(task)
-      streams[id] = SchemeStream(handler: self, task: task, file: file,
-                                 remaining: served.contentLength)
-      taskStreams[task] = id
-      sendVoidId(task, sel("didReceiveResponse:"), response)
-      dispatchAsyncMain(streamChunk, cast[pointer](id))
-    else:
-      sendVoidId(task, sel("didReceiveResponse:"), response)
-      if not isHead and served.data.len > 0:
-        sendVoidId(task, sel("didReceiveData:"), nsData(served.data))
-      sendVoid(task, sel("didFinish")))
+        sendVoidId(task, sel("didReceiveResponse:"), response)
+        if not isHead and served.data.len > 0:
+          sendVoidId(task, sel("didReceiveData:"), nsData(served.data))
+        sendVoid(task, sel("didFinish")))
+  except CatchableError as e:
+    stderr.writeLine("nimi: uncaught error in darwin scheme task: " & e.msg)
+    withPool(proc() =
+      sendVoidId(task, sel("didFailWithError:"), nsError("NimiFileServer", 500)))
 
 proc stopURLSchemeTask(self: Id, cmd: SEL, webView: Id,
                        task: Id) {.cdecl.} =
-  let id = taskStreams.getOrDefault(task)
-  if id != 0:
-    closeStream(id)
+  try:
+    let id = taskStreams.getOrDefault(task)
+    if id != 0:
+      closeStream(id)
+  except CatchableError:
+    discard
 
 proc schemeHandlerClass(): Id =
   registerClass(NimiSchemeHandlerClass, loadClass("NSObject"), [

@@ -81,6 +81,7 @@ template bindOptional*(dst: untyped, lib: LibHandle, symbol: string) =
 
 var
   g_free*: proc(mem: pointer) {.cdecl.}
+  g_strfreev*: proc(strings: cstringArray) {.cdecl.}
   g_error_free*: proc(err: pointer) {.cdecl.}
   g_malloc0*: proc(size: csize_t): pointer {.cdecl.}
   g_list_free*: proc(list: ptr GList) {.cdecl.}
@@ -227,6 +228,13 @@ var
   cairo_paint_with_alpha*: proc(cr: pointer, alpha: cdouble) {.cdecl.}
 
   gdk_pixbuf_new_from_file*: proc(filename: cstring, error: ptr pointer): pointer {.cdecl.}
+  gdk_pixbuf_loader_new_with_type*: proc(typ: cstring, error: ptr pointer): pointer {.cdecl.}
+  gdk_pixbuf_loader_write*: proc(loader: pointer, data: pointer, size: csize_t,
+                                 error: ptr pointer): cint {.cdecl.}
+  gdk_pixbuf_loader_close*: proc(loader: pointer, error: ptr pointer): cint {.cdecl.}
+  gdk_pixbuf_loader_get_pixbuf*: proc(loader: pointer): pointer {.cdecl.}
+  gdk_pixbuf_save_to_buffer*: proc(pixbuf: pointer, buffer: ptr cstring, size: ptr csize_t,
+                                  typ: cstring, error: ptr pointer): cint {.cdecl, varargs.}
   gdk_pixbuf_new_subpixbuf*: proc(src: pointer, x, y, width, height: cint): pointer {.cdecl.}
   gdk_pixbuf_get_width*: proc(pixbuf: pointer): cint {.cdecl.}
   gdk_pixbuf_get_height*: proc(pixbuf: pointer): cint {.cdecl.}
@@ -243,6 +251,8 @@ var
   notify_uninit*: proc() {.cdecl.}
   notify_notification_new*: proc(summary, body, icon: cstring): pointer {.cdecl.}
   notify_notification_show*: proc(notification: pointer, error: ptr pointer): cint {.cdecl.}
+  notify_notification_add_action*: proc(notification: pointer, action, label: cstring,
+                                        callback, data, freeFunc: pointer) {.cdecl.}
 
 proc ensureCore*() =
   ## Loads Cairo, Pango and GdkPixbuf. Required by layout and offscreen
@@ -253,6 +263,7 @@ proc ensureCore*() =
   if glibLib.handle == nil:
     raise loadFailed("libglib-2.0.so.0")
   mustBind(g_free, glibLib.handle, "g_free")
+  mustBind(g_strfreev, glibLib.handle, "g_strfreev")
   bindOptional(g_error_free, glibLib.handle, "g_error_free")
   mustBind(g_malloc0, glibLib.handle, "g_malloc0")
   gobjectLib = openGroup("libgobject-2.0.so.0|libgobject-2.0.so")
@@ -334,6 +345,11 @@ proc ensureCore*() =
   mustBind(pango_cairo_show_layout, pangocairoLib.handle, "pango_cairo_show_layout")
 
   mustBind(gdk_pixbuf_new_from_file, pixbufLib.handle, "gdk_pixbuf_new_from_file")
+  mustBind(gdk_pixbuf_loader_new_with_type, pixbufLib.handle, "gdk_pixbuf_loader_new_with_type")
+  mustBind(gdk_pixbuf_loader_write, pixbufLib.handle, "gdk_pixbuf_loader_write")
+  mustBind(gdk_pixbuf_loader_close, pixbufLib.handle, "gdk_pixbuf_loader_close")
+  mustBind(gdk_pixbuf_loader_get_pixbuf, pixbufLib.handle, "gdk_pixbuf_loader_get_pixbuf")
+  mustBind(gdk_pixbuf_save_to_buffer, pixbufLib.handle, "gdk_pixbuf_save_to_buffer")
   mustBind(gdk_pixbuf_new_subpixbuf, pixbufLib.handle, "gdk_pixbuf_new_subpixbuf")
   mustBind(gdk_pixbuf_get_width, pixbufLib.handle, "gdk_pixbuf_get_width")
   mustBind(gdk_pixbuf_get_height, pixbufLib.handle, "gdk_pixbuf_get_height")
@@ -359,6 +375,7 @@ proc ensureNotify*(): bool =
     mustBind(notify_uninit, notifyLib.handle, "notify_uninit")
     mustBind(notify_notification_new, notifyLib.handle, "notify_notification_new")
     mustBind(notify_notification_show, notifyLib.handle, "notify_notification_show")
+    mustBind(notify_notification_add_action, notifyLib.handle, "notify_notification_add_action")
   except BackendError:
     return false
   notifyAvailable = true

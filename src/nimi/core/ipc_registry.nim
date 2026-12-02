@@ -38,6 +38,8 @@ type
 
   IpcCallContext* = object
     control: ptr Atomic[bool]
+    flow: ptr IpcFlow
+    requestId: uint64
     windowId*: uint64
     callId*: int64
 
@@ -98,14 +100,27 @@ proc isCancelled*(context: IpcCallContext): bool {.inline.} =
 
 proc newIpcCallContext*(control: ptr Atomic[bool],
                         windowId: uint64 = 0,
-                        callId: int64 = 0): IpcCallContext =
-  IpcCallContext(control: control, windowId: windowId, callId: callId)
+                        callId: int64 = 0, flow: ptr IpcFlow = nil,
+                        requestId: uint64 = 0): IpcCallContext =
+  IpcCallContext(control: control, windowId: windowId, callId: callId,
+                 flow: flow, requestId: requestId)
 
 proc sendChunk*(context: IpcCallContext, chunkJson: string): bool {.gcsafe.} =
   ## Stream an intermediate JSON payload chunk to the calling page promise.
-  ## Returns false if the call has been cancelled or has no window receiver.
+  ## On a page-backed request, waits for the page's chunk handler to finish.
+  ## Returns false on cancellation, oversized chunks, or no window receiver.
   if context.isCancelled() or context.windowId == 0 or context.callId <= 0:
     return false
+  if chunkJson.len > MaxIpcChunkBytes:
+    return false
+  try:
+    if chunkJson.len > 0:
+      discard parseJson(chunkJson)
+  except JsonParsingError:
+    return false
+  if context.flow != nil:
+    return sendStreamChunk(context.flow, context.windowId, context.callId,
+                           context.requestId, chunkJson)
   queueStreamChunk(context.windowId, context.callId, chunkJson)
   true
 

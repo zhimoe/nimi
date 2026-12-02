@@ -1,6 +1,6 @@
 ## `nimi init`: scaffold a new WebView or native UI Nimi application.
 
-import std/os
+import std/[json, os]
 
 import ./config
 
@@ -16,15 +16,17 @@ proc runInit*(dir: string, native: bool) =
   createDir(root / "src")
   createDir(root / "resources")
   let name = "My App"
-  writeFile(root / "nimi.json", """{
-  "name": """" & name & """",
-  "slug": "my-app",
-  "identifier": "com.example.my-app",
-  "version": "0.1.0",
-  "main": "src/main.nim",
-  "bindings": "frontend/nimi.ts"
-}
-""")
+  let config = %*{
+    "name": name,
+    "slug": "my-app",
+    "identifier": "com.example.my-app",
+    "version": "0.1.0",
+    "main": "src/main.nim",
+    "bindings": "frontend/nimi.ts"
+  }
+  if native:
+    config["windows"] = %*{"webView2": false}
+  writeFile(root / "nimi.json", config.pretty() & "\n")
   if native:
     writeFile(root / "src" / "main.nim", """import nimi
 import nimi/ui

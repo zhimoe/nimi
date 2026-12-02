@@ -3,12 +3,20 @@
 import std/[json, strutils, tables]
 
 import ./[events, ipc, ipcpool, loop, pageevents, window_base]
+import ../platform/bridge
+
+proc evalBridge(w: Window, js: string) =
+  w.native.eval(w.bridgeTrust.guardPageScript(js))
 
 proc deliverEventToWindow(w: Window, name, payloadJson: string) =
   if w == nil or w.closed or w.native == nil or w.native.eval == nil:
     return
-  let body = if payloadJson.len > 0: payloadJson else: "null"
-  w.native.eval("window.__nimi._event(" & $(%*name) & "," & body & ")")
+  let body =
+    try:
+      if payloadJson.len > 0: $parseJson(payloadJson) else: "null"
+    except CatchableError:
+      return
+  w.evalBridge("window.__nimi?._event(" & $(%*name) & "," & body & ")")
 
 proc deliverPageEventMain(windowId: uint64, name, payloadJson: string) =
   if windowId == 0:
@@ -18,33 +26,55 @@ proc deliverPageEventMain(windowId: uint64, name, payloadJson: string) =
     let w = windows.getOrDefault(windowId)
     deliverEventToWindow(w, name, payloadJson)
 
-proc deliverStreamChunkMain(windowId: uint64, callId: int64, chunkJson: string) =
+proc deliverStreamChunkMain(windowId: uint64, callId: int64,
+                            requestId, chunkId: uint64, chunkJson: string) =
   let w = windows.getOrDefault(windowId)
   if w == nil or w.closed or w.native == nil or w.native.eval == nil:
     return
   let body = if chunkJson.len > 0: chunkJson else: "null"
-  w.native.eval("window.__nimi._chunk(" & $callId & "," & body & ")")
+  if requestId == 0 and w.ipcPageId.len == 0:
+    w.evalBridge("window.__nimi._chunk(" & $callId & "," & body & ")")
+  else:
+    let pageId = activeIpcPage(windowId, requestId)
+    if pageId.len > 0 and pageId == w.ipcPageId:
+      w.evalBridge("window.__nimi?._chunk(" & $callId & "," & body & "," &
+                   $(%pageId) & "," & $requestId & "," & $chunkId & ")")
 
 setPageDeliveryHooks(deliverPageEventMain, deliverStreamChunkMain)
 
+proc reply(w: Window, action: string, callId: int64, body, pageId: string) =
+  if w == nil or w.closed or w.native == nil or w.native.eval == nil or
+      w.ipcPageId != pageId:
+    return
+  let destination = if pageId.len == 0: "" else: "," & $(%pageId)
+  w.evalBridge("window.__nimi?._" & action & "(" & $callId & "," & body &
+               destination & ")")
+
+proc replyReject(w: Window, callId: int64, message, pageId: string,
+                 kind = "", hint = "") =
+  if kind.len == 0 and hint.len == 0:
+    w.reply("reject", callId, $(%message), pageId)
+  else:
+    var payload = %*{"message": message}
+    if kind.len > 0:
+      payload["kind"] = %kind
+    if hint.len > 0:
+      payload["hint"] = %hint
+    w.reply("reject", callId, $payload, pageId)
+
 proc completeIpcCall*(result: IpcResult) =
-  ## Main thread. Flush any pending stream chunks first so chunks always arrive
-  ## before `_resolve` / `_reject`.
+  ## Main thread. Page-scoped chunks are acknowledged before the worker returns.
   drainPageEvents()
   let w = windows.getOrDefault(result.windowId)
-  if w == nil or w.closed or w.native == nil or w.native.eval == nil:
-    return
   if result.error.len > 0:
-    w.native.eval("window.__nimi._reject(" & $result.callId & "," &
-                  $(%*result.error) & ")")
+    w.replyReject(result.callId, result.error, result.pageId,
+                  result.errorKind, result.errorHint)
     return
   try:
     let value = parseJson(result.value)
-    w.native.eval("window.__nimi._resolve(" & $result.callId & "," &
-                  $value & ")")
+    w.reply("resolve", result.callId, $value, result.pageId)
   except CatchableError:
-    w.native.eval("window.__nimi._reject(" & $result.callId & "," &
-                  $(%*"invalid background IPC response") & ")")
+    w.replyReject(result.callId, "invalid background IPC response", result.pageId)
 
 setIpcCompletion(completeIpcCall)
 
@@ -65,10 +95,29 @@ proc handleMessage*(w: Window, msg: string) =
     if node.kind != JObject or not node.hasKey("t"):
       return
     let kind = node["t"].getStr
+    let pageId = node{"p"}.getStr()
+    if kind == "hello":
+      if pageId.len == 32 and pageId.allCharsInSet({'0'..'9', 'a'..'f'}) and
+          pageId != w.ipcPageId:
+        cancelIpcWindow(w.id)
+        w.ipcPageId = pageId
+      return
+    if pageId != w.ipcPageId or (pageId.len == 0 and w.token.len > 0):
+      return
     case kind
+    of "leave":
+      w.ipcPageId = ""
+      cancelIpcWindow(w.id)
+      return
+    of "ack":
+      let requestId = node{"requestId"}.getBiggestInt()
+      let chunkId = node{"chunkId"}.getBiggestInt()
+      if requestId > 0 and chunkId > 0:
+        acknowledgeIpcChunk(w.id, uint64(requestId), uint64(chunkId), pageId)
+      return
     of "cancel":
       if node.hasKey("id"):
-        discard cancelIpcCall(w.id, int64(node["id"].getInt))
+        discard cancelIpcCall(w.id, int64(node["id"].getInt), pageId)
       return
     of "jserror":
       let errMsg = node{"message"}.getStr("")
@@ -81,23 +130,30 @@ proc handleMessage*(w: Window, msg: string) =
     else:
       return
 
-    let callId = node["id"].getInt
-    let target = node["method"].getStr
+    let idNode = node{"id"}
+    let methodNode = node{"method"}
+    if idNode == nil or idNode.kind != JInt:
+      return
+    let callId = idNode.getBiggestInt
+    if methodNode == nil or methodNode.kind != JString or methodNode.getStr.len == 0:
+      w.replyReject(callId, "invalid IPC method name", pageId)
+      return
+    let target = methodNode.getStr
     let args =
       if node.hasKey("args"): node["args"] else: newJArray()
     if hasBackgroundMethod(target):
       let work = backgroundWork(target)
-      if not submitIpc(w.id, int64(callId), target, $args, work,
-                       backgroundTimeout(target)):
-        w.native.eval("window.__nimi._reject(" & $callId & "," &
-                      $(%*"IPC queue is full or worker pool is closed") & ")")
+      if not submitIpc(w.id, callId, target, $args, work,
+                       backgroundTimeout(target), pageId):
+        w.replyReject(callId, "IPC queue is full or worker pool is closed", pageId)
       return
     try:
       let value = dispatch(target, args)
-      w.native.eval("window.__nimi._resolve(" & $callId & "," & $value & ")")
+      w.reply("resolve", callId, $value, pageId)
+    except IpcAppError as e:
+      w.replyReject(callId, e.msg, pageId, e.kind, e.hint)
     except CatchableError as e:
-      let encoded = %*e.msg
-      w.native.eval("window.__nimi._reject(" & $callId & "," & $encoded & ")")
+      w.replyReject(callId, e.msg, pageId)
   except CatchableError:
     discard
 

@@ -30,6 +30,14 @@ proc newUnsupportedClipboard*(platform: string): Clipboard =
     unsupported(platform, "Clipboard.readHTML")
   result.writeHTML = proc(html: string) =
     unsupported(platform, "Clipboard.writeHTML")
+  result.readFiles = proc(): seq[string] =
+    unsupported(platform, "Clipboard.readFiles")
+  result.writeFiles = proc(paths: seq[string]) =
+    unsupported(platform, "Clipboard.writeFiles")
+  result.readImage = proc(): string =
+    unsupported(platform, "Clipboard.readImage")
+  result.writeImage = proc(png: string) =
+    unsupported(platform, "Clipboard.writeImage")
   result.clear = proc() =
     unsupported(platform, "Clipboard.clear")
 

@@ -3,8 +3,8 @@
 
 import std/[math, monotimes, strutils, tables]
 
-import ../[bridge, contract, unsupported]
-import ./[menu, objc, protocol, surface, types]
+import ../[bridge, contract, pagepolicy, unsupported]
+import ./[drop, menu, objc, page, protocol, surface, types]
 export surface.keyName
 
 const
@@ -52,19 +52,26 @@ proc wkJsErrorString(err: Id): string =
   let desc = goString(send0(err, sel("localizedDescription")))
   if desc.len > 0: desc else: "JavaScript evaluation failed"
 
+template windowGuard(body: untyped) =
+  try:
+    body
+  except CatchableError as e:
+    stderr.writeLine("nimi: uncaught error in darwin window callback: " & e.msg)
+
 proc evalBlockDone(blk: ptr EvalBlock, res: Id, err: Id) {.cdecl.} =
-  if blk == nil:
-    return
-  let reqId = blk.requestId
-  var item: PendingDarwinEval
-  if not pendingDarwinEvals.pop(reqId, item) or item.cb == nil:
-    return
-  if err != nil:
-    item.cb("", wkJsErrorString(err))
-  elif res == nil:
-    item.cb("", "")
-  else:
-    item.cb(goString(res), "")
+  windowGuard:
+    if blk == nil:
+      return
+    let reqId = blk.requestId
+    var item: PendingDarwinEval
+    if not pendingDarwinEvals.pop(reqId, item) or item.cb == nil:
+      return
+    if err != nil:
+      item.cb("", wkJsErrorString(err))
+    elif res == nil:
+      item.cb("", "")
+    else:
+      item.cb(goString(res), "")
 
 proc cancelDarwinWindowEvals(windowId: uint64) =
   var ids: seq[uint64]
@@ -106,95 +113,102 @@ proc windowLookupId(delegate: Id): uint64 =
 # --- runtime delegate methods ---------------------------------------------
 
 proc windowShouldClose(self: Id, cmd: SEL, sender: Id): bool {.cdecl.} =
-  let id = windowLookupId(self)
-  if id == 0:
-    return true
-  let h = gState.windowHandlers.getOrDefault(id)
-  if h.shouldClose == nil:
-    return true
-  result = h.shouldClose(id)
+  result = true
+  windowGuard:
+    let id = windowLookupId(self)
+    if id == 0:
+      return true
+    let h = gState.windowHandlers.getOrDefault(id)
+    if h.shouldClose == nil:
+      return true
+    result = h.shouldClose(id)
 
 proc windowWillClose(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  let id = windowLookupId(self)
-  if id == 0:
-    return
-  if gState.windowTimers.hasKey(id):
-    let timer = gState.windowTimers[id]
-    if timer != nil:
-      sendVoid(timer, sel("invalidate"))
-    gState.windowTimers.del(id)
-  gState.animationLast.del(id)
-  let surfaceView = gState.surfaceViews.getOrDefault(id)
-  if surfaceView != nil:
-    let ctx = gState.inputContexts.getOrDefault(surfaceView)
-    if ctx != nil:
-      gState.inputContexts.del(surfaceView)
-      release(ctx)
-  let h = gState.windowHandlers.getOrDefault(id)
-  if h.closed != nil:
-    h.closed(id)
-  gState.windowHandlers.del(id)
-  gState.delegateToId.del(self)
-  let webView = gState.webViews.getOrDefault(id)
-  if webView != nil:
-    gState.webViewToId.del(webView)
-  gState.webViews.del(id)
-  gState.consumeActivationClicks.del(id)
-  gState.userContentControllers.del(id)
-  gState.windowDelegates.del(id)
-  if surfaceView != nil:
-    gState.surfaceToId.del(surfaceView)
-  gState.surfaceViews.del(id)
-  gState.surfaceHandlers.del(id)
-  gState.imeWindows.del(id)
-  cancelDarwinWindowEvals(id)
-  releaseSchemeHandler(id)
+  windowGuard:
+    let id = windowLookupId(self)
+    if id == 0:
+      return
+    if gState.windowTimers.hasKey(id):
+      let timer = gState.windowTimers[id]
+      if timer != nil:
+        sendVoid(timer, sel("invalidate"))
+      gState.windowTimers.del(id)
+    gState.animationLast.del(id)
+    let surfaceView = gState.surfaceViews.getOrDefault(id)
+    if surfaceView != nil:
+      let ctx = gState.inputContexts.getOrDefault(surfaceView)
+      if ctx != nil:
+        gState.inputContexts.del(surfaceView)
+        release(ctx)
+    let h = gState.windowHandlers.getOrDefault(id)
+    if h.closed != nil:
+      try:
+        h.closed(id)
+      except CatchableError as e:
+        stderr.writeLine("nimi: uncaught error in window closed callback: " & e.msg)
+    gState.windowHandlers.del(id)
+    gState.delegateToId.del(self)
+    let webView = gState.webViews.getOrDefault(id)
+    if webView != nil:
+      gState.webViewToId.del(webView)
+    gState.webViews.del(id)
+    gState.consumeActivationClicks.del(id)
+    gState.userContentControllers.del(id)
+    gState.windowDelegates.del(id)
+    removePagePolicy(self)
+    if surfaceView != nil:
+      gState.surfaceToId.del(surfaceView)
+    gState.surfaceViews.del(id)
+    gState.surfaceHandlers.del(id)
+    gState.imeWindows.del(id)
+    cancelDarwinWindowEvals(id)
+    releaseSchemeHandler(id)
 
 proc didReceiveScriptMessage(self: Id, cmd: SEL, controller: Id,
                              message: Id) {.cdecl.} =
-  let id = windowLookupId(self)
-  if id == 0:
-    return
-  let body = send0(message, sel("body"))
-  let text = goString(body)
-  let h = gState.windowHandlers.getOrDefault(id)
-  if h.message != nil:
-    h.message(id, text)
-
-proc didFinishNavigation(self: Id, cmd: SEL, webView: Id,
-                         navigation: Id) {.cdecl.} =
-  discard
+  windowGuard:
+    let id = windowLookupId(self)
+    if id == 0 or not trustedMessage(self, message):
+      return
+    let body = send0(message, sel("body"))
+    let text = goString(body)
+    let h = gState.windowHandlers.getOrDefault(id)
+    if h.message != nil:
+      h.message(id, text)
 
 proc windowAnimationTick(self: Id, cmd: SEL, timer: Id) {.cdecl.} =
-  if gState == nil:
-    return
-  let id = windowLookupId(self)
-  if id == 0:
-    return
-  let h = gState.windowHandlers.getOrDefault(id)
-  if h.frame == nil:
-    return
-  let now = getMonoTime().ticks.float64 / 1_000_000_000.0
-  let last = gState.animationLast.getOrDefault(id, now)
-  gState.animationLast[id] = now
-  let dt = if last <= 0: 0.0 else: now - last
-  h.frame(id, now, dt)
+  windowGuard:
+    if gState == nil:
+      return
+    let id = windowLookupId(self)
+    if id == 0:
+      return
+    let h = gState.windowHandlers.getOrDefault(id)
+    if h.frame == nil:
+      return
+    let now = getMonoTime().ticks.float64 / 1_000_000_000.0
+    let last = gState.animationLast.getOrDefault(id, now)
+    gState.animationLast[id] = now
+    let dt = if last <= 0: 0.0 else: now - last
+    h.frame(id, now, dt)
 
 proc windowDidBecomeKey(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  let id = windowLookupId(self)
-  if id == 0:
-    return
-  let h = gState.windowHandlers.getOrDefault(id)
-  if h.focused != nil:
-    h.focused(id)
+  windowGuard:
+    let id = windowLookupId(self)
+    if id == 0:
+      return
+    let h = gState.windowHandlers.getOrDefault(id)
+    if h.focused != nil:
+      h.focused(id)
 
 proc windowDidResignKey(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  let id = windowLookupId(self)
-  if id == 0:
-    return
-  let h = gState.windowHandlers.getOrDefault(id)
-  if h.blurred != nil:
-    h.blurred(id)
+  windowGuard:
+    let id = windowLookupId(self)
+    if id == 0:
+      return
+    let h = gState.windowHandlers.getOrDefault(id)
+    if h.blurred != nil:
+      h.blurred(id)
 
 proc windowDidBecomeMain(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
   windowDidBecomeKey(self, cmd, notification)
@@ -239,7 +253,21 @@ proc delegateClass(): Id =
     ("windowWillClose:", cast[pointer](windowWillClose), "v@:@"),
     ("userContentController:didReceiveScriptMessage:",
       cast[pointer](didReceiveScriptMessage), "v@:@@"),
-    ("webView:didFinishNavigation:", cast[pointer](didFinishNavigation), "v@:@@"),
+    ("webView:decidePolicyForNavigationAction:decisionHandler:",
+      cast[pointer](decideNavigation), "v@:@@@?"),
+    ("webView:decidePolicyForNavigationResponse:decisionHandler:",
+      cast[pointer](decideResponse), "v@:@@@?"),
+    ("webView:didCommitNavigation:", cast[pointer](committedNavigation), "v@:@@"),
+    ("webView:navigationAction:didBecomeDownload:", cast[pointer](becameDownload), "v@:@@@"),
+    ("webView:navigationResponse:didBecomeDownload:", cast[pointer](becameDownload), "v@:@@@"),
+    ("download:decideDestinationUsingResponse:suggestedFilename:completionHandler:",
+      cast[pointer](decideDownload), "v@:@@@@?"),
+    ("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:",
+      cast[pointer](createPopup), "@@:@@@@"),
+    ("webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:",
+      cast[pointer](mediaPermission), "v@:@@@q@?"),
+    ("webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:",
+      cast[pointer](locationPermission), "v@:@@@@?"),
     ("windowDidBecomeKey:", cast[pointer](windowDidBecomeKey), "v@:@"),
     ("windowDidResignKey:", cast[pointer](windowDidResignKey), "v@:@"),
     ("windowDidBecomeMain:", cast[pointer](windowDidBecomeMain), "v@:@"),
@@ -283,6 +311,7 @@ proc keyTextForCode(keyCode: int): string =
 proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
                    h: WindowHandler): NativeWindow =
   let id = h.windowId
+  let trust = if opts.content: PageTrust() else: opts.pageTrust()
   var style = NSWindowStyleMaskTitled or NSWindowStyleMaskClosable or
               NSWindowStyleMaskMiniaturizable
   if opts.resizable:
@@ -315,6 +344,7 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     let view = cast[MsgSendInitView](msgSend)(
       send0(viewClass, sel("alloc")),
       sel("initWithFrame:"), NSRect(x: 0, y: 0, w: frame.w, h: frame.h))
+    if opts.acceptDrops: registerDropTypes(view)
     sendVoidUInt(view, sel("setAutoresizingMask:"),
                  NSViewWidthSizable or NSViewHeightSizable)
     state.surfaceHandlers[id] = h.surface
@@ -338,7 +368,8 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     let ucc = send0(config, sel("userContentController"))
     sendVoidId2(ucc, sel("addScriptMessageHandler:name:"), delegate,
                 nsString(NimiMessageHandlerName))
-    let scriptSource = renderBridgeJs(opts.secret, opts.token)
+    setPagePolicy(delegate, opts.page, trust)
+    let scriptSource = trustedBridgeJs(opts, trust)
     let userScript = cast[MsgSendInitUserScript](msgSend)(
       send0(loadClass("WKUserScript"), sel("alloc")),
       sel("initWithSource:injectionTime:forMainFrameOnly:"),
@@ -353,6 +384,7 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     if webView == nil:
       raise newException(BackendError, "cannot create WKWebView")
     sendVoidId(webView, sel("setNavigationDelegate:"), delegate)
+    sendVoidId(webView, sel("setUIDelegate:"), delegate)
     sendVoidUInt(webView, sel("setAutoresizingMask:"),
                  NSViewWidthSizable or NSViewHeightSizable)
     sendVoidId(win, sel("setContentView:"), webView)

@@ -1,6 +1,27 @@
 # 工具链、IPC 与构建发布
 
-> 2026-11-29 复核（v0.6.0）。可直接运行的命令见 [快速开始](../README.md#快速开始)。当前 CLI 已按职责拆分为 [src/nimi/cli/](../src/nimi/cli/README.md) 子模块，支持 `nimi build --target:windows-amd64|windows-arm64 [--portable] [--installer]`、`./scripts/check.sh` 三端 ~2s 静态检查、`scripts/run_tests.nim` 测试自动发现以及 `.github/workflows/release.yml` 标签自动发布。下面的模板、配置和协议表包含扩展设计。
+> 2026-11-30 更新（v0.6.8 开发版）。CLI 入口和安装方法见 [快速开始](../README.md#快速开始)，当前页面 IPC 契约见 [异步 IPC](29-async-ipc.md)。以下模板、配置与协议表包含扩展设计。
+
+v0.6.8 的 [Release 工作流](../.github/workflows/release.yml) 将构建任务绑定到同一提交。手动指定标签会解析并检出该标签，空标签运行构建与安装验收。CLI 压缩包包含同版本的 `src/`，解压后验证 `nimi init` 和 `nimi generate`。发布前，独立 runner 或 Ubuntu 容器安装 Hello 和 Document，验证 WebView 首次启动、文件关联和卸载路径。
+
+## 当前 WebView 权限与桌面文件接入
+
+在 `WindowOptions.page` 中设置 `PageOptions`。内联应用 HTML 和窗口挂载的 FileServer 默认可用 IPC。HTTP(S) 页面需要在 `trustedOrigins` 中列出精确来源（协议、主机、端口）。开发服务器同样使用显式来源。Nimi 在信任通过后才为顶层文档安装 IPC 与 `preload`，宿主接收和发送桥接消息时也检查页面。iframe 可显示网页内容。
+
+- `onNavigate` 返回 `false` 可拦截导航。旧版 WebKitGTK 也可能将 iframe 导航传给这个回调。
+- `onNewWindow` 收到页面打开新窗口的请求，框架拦截系统默认的弹窗。应用可按自身规则调用 `shell.openExternal`，或另建受控窗口。
+- `onPermission` 为受信任页面提供逐项许可，默认拒绝可拦截的权限。WebKitGTK 回调中的来源是顶层文档。macOS 的对应权限取决于 WebKit API 版本，摄像头和麦克风还需要系统授权以及应用的用途描述。
+- `onDownload` 返回存在的父目录中的绝对路径，空字符串或已占用的路径会取消下载。应用需要使用文件名时，应先校验来源和建议名称。
+
+原生窗口通过 `WindowOptions.onDrop` 接收 `DropData`，可处理文件、链接和文本。文件和 PNG 剪贴板分别使用 `clipboard.readFiles/writeFiles`、`clipboard.readImage/writeImage`。通知可设置 `NotificationOptions.onClick`，由正在运行的应用处理点击。
+
+在 `nimi.json` 的 `fileTypes` 数组中为每种文件填写 `extension`（省略点）、`mime` 和 `name`，并在应用启动时注册 `app.onOpenFiles`。构建器生成 macOS 文档类型、Linux MIME 和桌面条目、Windows 安装器的“打开方式”注册项。完整配置见 [Document 示例](../examples/document-native/nimi.json)。
+
+### 安装包与签名
+
+- macOS 可以使用项目配置或环境变量 `NIMI_MACOS_SIGNING_IDENTITY` 和 `NIMI_MACOS_NOTARY_PROFILE`。启用公证时先提交压缩的 `.app` 并附上票据，再生成、公证和验证 DMG。
+- Windows 通过 `nimi build [dir] --installer` 调用 Inno Setup 6.3 或更新版本。在 Windows 上需安装 ISCC。安装器默认检查 Evergreen WebView2 Runtime，缺失时验证并运行微软的引导程序。原生应用可配置 `windows.webView2: false`。配置 `NIMI_WINDOWS_SIGNING_THUMBPRINT` 后，CLI 使用 PATH 中的 `signtool` 签名；可通过 `NIMI_WINDOWS_TIMESTAMP_URL` 配置时间戳服务。
+- Linux 发布任务在干净的 Ubuntu 容器内安装实际 `.deb`，以普通用户启动应用，经桌面入口打开文档，然后卸载并检查注册文件。
 
 > 2026-11-06 重评：本文包含目标设计，不能作为当前 API/线程安全/兼容性承诺。实现边界与后续验收以 [整改基线](28-remediation-status.md) 为准；历史工期不作为剩余工期。
 >
@@ -27,7 +48,7 @@
 
 ### 1.2 `init`
 
-当前 `--native` 模板仍生成最小 HTML 窗口。自绘原生 UI 项目可从 [counter-native](../examples/counter-native) 起步。独立 Web 工程、默认图标与生成客户端接入见 §3 的模板设计。
+当前 `--native` 模板生成自绘原生 UI，并在 Windows 打包时跳过 WebView2。独立 Web 工程、默认图标与生成客户端接入见 §3 的模板设计。
 
 ### 1.3 `generate`
 

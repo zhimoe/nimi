@@ -4,6 +4,7 @@ import std/[asyncfutures, json, tables]
 
 import ./[content, fileserver, ipcpool, menu, window_state]
 import ../platform/contract
+import ../platform/pagepolicy
 
 export asyncfutures, json
 
@@ -29,6 +30,8 @@ type
     ime*: bool
     consumeActivationClick*: bool
     onJsError*: proc(message: string) {.closure.}
+    page*: PageOptions
+    onDrop*: proc(data: DropData): bool {.closure.}
 
   CloseEvent* = object
     prevented*: bool
@@ -39,6 +42,8 @@ type
     native*: NativeWindow
     secret*: string
     token*: string
+    ipcPageId*: string
+    bridgeTrust*: PageTrust
     closeListeners*: seq[proc(e: var CloseEvent)]
     closedListeners*: seq[proc()]
     titleListeners*: seq[proc(title: string)]
@@ -126,6 +131,11 @@ proc invalidate*(w: Window) =
 proc windowById*(id: uint64): Window =
   windows.getOrDefault(id, nil)
 
+proc openWindows*(): seq[Window] =
+  for w in windows.values:
+    if w != nil and not w.closed:
+      result.add w
+
 proc focusedWindow*(): Window =
   if focusedWindowId != 0:
     let w = windows.getOrDefault(focusedWindowId, nil)
@@ -181,35 +191,35 @@ proc hide*(w: Window) =
     w.native.hide()
 
 proc focus*(w: Window) =
-  if w.native != nil and w.native.focus != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.focus != nil:
     w.native.focus()
 
 proc center*(w: Window) =
-  if w.native != nil and w.native.center != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.center != nil:
     w.native.center()
 
 proc minimize*(w: Window) =
-  if w.native != nil and w.native.minimize != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.minimize != nil:
     w.native.minimize()
 
 proc deminimize*(w: Window) =
-  if w.native != nil and w.native.deminimize != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.deminimize != nil:
     w.native.deminimize()
 
 proc zoom*(w: Window) =
-  if w.native != nil and w.native.zoom != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.zoom != nil:
     w.native.zoom()
 
 proc toggleFullScreen*(w: Window) =
-  if w.native != nil and w.native.toggleFullScreen != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.toggleFullScreen != nil:
     w.native.toggleFullScreen()
 
 proc isFullScreen*(w: Window): bool =
-  if not w.closed and w.native != nil and w.native.isFullScreen != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.isFullScreen != nil:
     result = w.native.isFullScreen()
 
 proc isFocused*(w: Window): bool =
-  if not w.closed and w.native != nil and w.native.isFocused != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.isFocused != nil:
     result = w.native.isFocused()
 
 proc isVisible*(w: Window): bool =
@@ -222,31 +232,31 @@ proc isMaximized*(w: Window): bool =
   not w.isClosed() and w.native != nil and w.native.isMaximized != nil and w.native.isMaximized()
 
 proc setSize*(w: Window, width, height: int) =
-  if w.native != nil and w.native.setSize != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.setSize != nil:
     w.native.setSize(width, height)
 
 proc setPosition*(w: Window, x, y: int) =
-  if w.native != nil and w.native.setPosition != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.setPosition != nil:
     w.native.setPosition(x, y)
 
 proc setResizable*(w: Window, resizable: bool) =
-  if w.native != nil and w.native.setResizable != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.setResizable != nil:
     w.native.setResizable(resizable)
 
 proc getSize*(w: Window): tuple[width, height: int] =
-  if not w.closed and w.native != nil and w.native.getSize != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.getSize != nil:
     w.native.getSize(result.width, result.height)
 
 proc getPosition*(w: Window): tuple[x, y: int] =
-  if not w.closed and w.native != nil and w.native.getPosition != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.getPosition != nil:
     w.native.getPosition(result.x, result.y)
 
 proc setDarkAppearance*(w: Window, dark: bool) =
-  if not w.closed and w.native != nil and w.native.setAppearance != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.setAppearance != nil:
     w.native.setAppearance(dark)
 
 proc setAlwaysOnTop*(w: Window, always: bool) =
-  if w.native != nil and w.native.setAlwaysOnTop != nil:
+  if w != nil and not w.closed and w.native != nil and w.native.setAlwaysOnTop != nil:
     w.native.setAlwaysOnTop(always)
 
 proc popupMenu*(w: Window, m: Menu, x: int = -1, y: int = -1) =

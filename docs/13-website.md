@@ -1,6 +1,6 @@
 # 官网与 GitHub Pages
 
-> 更新于 2026-11-29（v0.6.0）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
+> 更新于 2026-11-30（v0.6.8 开发版）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
 
 ---
 
@@ -19,8 +19,8 @@
 site/
 ├── index.html          # 首页
 ├── docs.html           # 快速文档
-├── styles.css          # 暗色主题、响应式布局
-├── main.js             # 导航、滚动 reveal、复制按钮
+├── styles.css          # 浅色主题、响应式布局
+├── main.js             # 移动端导航、复制按钮
 ├── CNAME               # nimi.zhi.moe
 ├── .nojekyll
 ├── robots.txt
@@ -40,8 +40,9 @@ site/
 | 决策 | 原因 |
 |---|---|
 | 纯静态 HTML/CSS/JS | GitHub Pages 零依赖;不需要 Node 构建链 |
-| 暗色暖色主题 | 与 Nimi Notes 应用视觉一致 |
-| 首页先用 Nimi Notes 截图 | 用真实应用证明框架可用,而不是只放抽象图形 |
+| 浅色主题，保留品牌暖橙色 | 首页、文档和代码块共用配色 |
+| 首页首屏放最小 WebView 示例 | 开发者可直接复制代码；完整 IPC 示例放在文档 |
+| Nimi Notes 放在应用示例区 | 用真实窗口展示框架能力 |
 | “为什么 Nim”独立章节 | 明确项目不是 Go 兼容层,而是选择 Nim 的执行模型与 FFI |
 | 首页只展示 Preview 能力 | 未完成项集中到 `docs/backlog/`，避免首页堆叠“待补/剩余”状态 |
 | 标题英文使用 Bricolage Grotesque | 品牌/标题更有辨识度;中文自动回退到系统中文字体 |
@@ -56,17 +57,12 @@ python3 -m http.server 8765 --directory site
 open http://127.0.0.1:8765/
 ```
 
-截图/打印时可加 `?reveal=1`,让所有滚动 reveal 元素直接显示:
-
-```text
-http://127.0.0.1:8765/?reveal=1
-```
-
 ## 5. 源码与线上版本
 
-- 首页代码可单独编译，Notes 截图保留 macOS 来源说明。
+- 首页 WebView 代码与文档页的 IPC、原生 UI 示例可单独编译。Notes 截图保留 macOS 来源说明。
 - 文档页连接 [平台能力与 CI](28-remediation-status.md)、[当前执行计划](05-roadmap.md#当前执行计划) 和 [backlog](backlog/README.md)。
-- 线上首页已通过 HTTPS 访问。最近一次部署是 2026-11-22 的 `babbeba2`。[Pages 运行记录](https://github.com/zhimoe/nimi/actions/runs/44989105116)
+- 上一版线上部署来自 2026-11-29（北京时间）的 `1b2c1b1`，发布页面与仓库的首页、文档、JS 和 CSS 字节一致。[Pages 运行记录](https://github.com/zhimoe/nimi/actions/runs/46168968784)
+- 快速开始默认检出已发布的 `v0.6.0` 标签，并说明如何切到 `main` 的 v0.6.8 开发版。功能新增、CI 与人工验收状态链接到 [平台能力矩阵](28-remediation-status.md#平台能力)。
 
 ## 6. GitHub Pages 部署
 
@@ -115,7 +111,7 @@ curl -I https://zhimoe.github.io/nimi/
 
 检查项:
 
-- 首页的 WebView 代码与文档页的原生 UI 代码均能独立编译。
+- 首页的 WebView 代码与文档页的 IPC、原生 UI 代码均能独立编译。
 - 快速开始保留 Windows PowerShell 和 macOS/Linux 两套命令，Linux 依赖与分发说明可见。
 - 校验 HTML 锚点、CSS/图片/字体路径和仓库链接。
 - 移动端无横向溢出,导航可展开。

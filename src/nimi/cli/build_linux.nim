@@ -1,6 +1,6 @@
 ## `nimi build` for Linux: executable, `.desktop` entry, and Debian `.deb` archive.
 
-import std/[os, strutils]
+import std/[os, strutils, xmltree]
 
 import ./config
 
@@ -13,13 +13,26 @@ proc desktopEntry*(cfg: Config, execPath, iconName: string): string =
     "Categories=Utility;\n"
   if iconName.len > 0:
     result.add "Icon=" & iconName & "\n"
-  if cfg.urlSchemes.len > 0:
-    var mime = ""
+  if cfg.urlSchemes.len > 0 or cfg.fileTypes.len > 0:
+    result.add "MimeType="
     for scheme in cfg.urlSchemes:
-      if mime.len > 0:
-        mime.add ";"
-      mime.add "x-scheme-handler/" & scheme
-    result.add "MimeType=" & mime & ";\n"
+      result.add "x-scheme-handler/" & scheme & ";"
+    for kind in cfg.fileTypes: result.add kind.mime & ";"
+    result.add "\n"
+
+proc mimeDefinitions(cfg: Config): string =
+  result = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" &
+    "<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
+  for kind in cfg.fileTypes:
+    result.add "  <mime-type type=\"" & xmltree.escape(kind.mime) & "\"><comment>" &
+      xmltree.escape(kind.name) & "</comment><glob pattern=\"*." & xmltree.escape(kind.extension) &
+      "\"/></mime-type>\n"
+  result.add "</mime-info>\n"
+
+proc desktopArgument(cfg: Config): string =
+  if cfg.fileTypes.len > 0: " %U"
+  elif cfg.urlSchemes.len > 0: " %u"
+  else: ""
 
 proc packageName(value: string): string =
   for ch in value.toLowerAscii:
@@ -87,18 +100,21 @@ proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
       copyFile(iconSource, iconDir / iconName)
   createSymlink("/opt/" & exeName & "/" & exeName, binDir / exeName)
   let desktopPath = applicationsDir / (pkg & ".desktop")
-  let debExec = "/opt/" & exeName & "/" & exeName &
-    (if cfg.urlSchemes.len > 0: " %u" else: "")
+  let debExec = "/opt/" & exeName & "/" & exeName & desktopArgument(cfg)
   writeFile(desktopPath, desktopEntry(cfg, debExec, iconName))
   setFilePermissions(desktopPath, {fpUserRead, fpUserWrite,
                                    fpGroupRead, fpOthersRead})
+  if cfg.fileTypes.len > 0:
+    let mimeDir = stage / "usr" / "share" / "mime" / "packages"
+    createDir(mimeDir)
+    writeFile(mimeDir / (pkg & ".xml"), mimeDefinitions(cfg))
   let control = "Package: " & pkg & "\n" &
     "Version: " & cfg.version & "\n" &
     "Section: utils\n" &
     "Priority: optional\n" &
     "Architecture: " & arch & "\n" &
     "Maintainer: Nimi contributors <noreply@nimi.zhi.moe>\n" &
-    "Depends: libgtk-3-0t64 | libgtk-3-0, libnotify4, libgstreamer1.0-0, " &
+    "Depends: libgtk-3-0t64 | libgtk-3-0, libnotify4, shared-mime-info, libgstreamer1.0-0, " &
     "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, " &
     "libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37\n" &
     "Recommends: gstreamer1.0-plugins-ugly, gstreamer1.0-libav\n" &
@@ -148,9 +164,11 @@ proc runBuildLinux*(dir: string) =
   var iconName = ""
   if fileExists(iconSource):
     iconName = lastPathPart(iconSource)
-  let execArg = if cfg.urlSchemes.len > 0: exeName & " %u" else: exeName
+  let execArg = exeName & desktopArgument(cfg)
   writeFile(outRoot / (exeName & ".desktop"),
     desktopEntry(cfg, execArg, iconName))
+  if cfg.fileTypes.len > 0:
+    writeFile(outRoot / (exeName & "-mime.xml"), mimeDefinitions(cfg))
   echo "Built " & exe
   let deb = buildDeb(cfg, outRoot, exeName, arch, iconSource)
   if deb.len > 0:

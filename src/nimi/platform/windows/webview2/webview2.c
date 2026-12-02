@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <wincrypt.h>
 #include "sdk/WebView2.h"
 #include "webview2.h"
 #include "file_stream.h"
@@ -43,12 +44,16 @@ struct NimiWebView2 {
     int has_message_token;
     EventRegistrationToken resource_token;
     int has_resource_token;
+    ICoreWebView2_4 *download_view;
+    EventRegistrationToken navigation_token, popup_token, permission_token, download_token;
+    unsigned policy_events;
     int com_initialized;
     float scale;
     int visible;
     int ready;
     int closed;
     int failed;
+    wchar_t *inline_document_data;
     LONG refs;
     char error[512];
 };
@@ -64,6 +69,12 @@ typedef struct NimiControllerHandler {
     LONG ref;
     NimiWebView2 *owner;
 } NimiControllerHandler;
+
+typedef struct NimiScriptHandler {
+    ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler iface;
+    LONG ref;
+    NimiWebView2 *owner;
+} NimiScriptHandler;
 
 typedef struct NimiMessageHandler {
     ICoreWebView2WebMessageReceivedEventHandler iface;
@@ -211,7 +222,28 @@ static void navigate_html(NimiWebView2 *owner, const wchar_t *html,
         fail(owner, "out of memory while building the HTML document");
         return;
     }
-    ICoreWebView2_NavigateToString(owner->webview, document);
+    free(owner->inline_document_data);
+    owner->inline_document_data = NULL;
+    char *bytes = wide_to_utf8(document);
+    if (bytes) {
+        DWORD size = 0;
+        DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+        DWORD length = (DWORD)strlen(bytes);
+        if (CryptBinaryToStringW((const BYTE *)bytes, length, flags, NULL, &size)) {
+            wchar_t *encoded = malloc((size_t)size * sizeof(wchar_t));
+            if (encoded && CryptBinaryToStringW((const BYTE *)bytes, length, flags,
+                                                encoded, &size))
+                owner->inline_document_data = encoded;
+            else
+                free(encoded);
+        }
+        free(bytes);
+    }
+    if (FAILED(ICoreWebView2_NavigateToString(owner->webview, document))) {
+        free(owner->inline_document_data);
+        owner->inline_document_data = NULL;
+        fail(owner, "WebView2 cannot load the inline HTML document");
+    }
     free(document);
 }
 
@@ -275,6 +307,76 @@ static void apply_pending(NimiWebView2 *owner) {
         item = next;
     }
 }
+
+static void view_ready(NimiWebView2 *owner) {
+    if (owner->closed || owner->failed) return;
+    owner->ready = 1;
+    set_bounds(owner);
+    apply_pending(owner);
+    if (!owner->closed && owner->callbacks.ready)
+        owner->callbacks.ready(owner->callbacks.context);
+}
+
+typedef ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler ScriptHandler;
+
+static ULONG STDMETHODCALLTYPE script_addref(ScriptHandler *self) {
+    return (ULONG)InterlockedIncrement(&((NimiScriptHandler *)self)->ref);
+}
+
+static ULONG STDMETHODCALLTYPE script_release(ScriptHandler *self) {
+    NimiScriptHandler *handler = (NimiScriptHandler *)self;
+    ULONG refs = (ULONG)InterlockedDecrement(&handler->ref);
+    if (!refs) {
+        owner_release(handler->owner);
+        free(handler);
+    }
+    return refs;
+}
+
+static HRESULT STDMETHODCALLTYPE script_query(ScriptHandler *self, REFIID iid, void **out) {
+    *out = NULL;
+    if (!IsEqualIID(iid, &IID_IUnknown) &&
+        !IsEqualIID(iid, &IID_ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler))
+        return E_NOINTERFACE;
+    *out = self;
+    script_addref(self);
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE script_done(ScriptHandler *self, HRESULT status, LPCWSTR id) {
+    NimiWebView2 *owner = ((NimiScriptHandler *)self)->owner;
+    if (!owner->closed) {
+        if (SUCCEEDED(status)) view_ready(owner);
+        else fail(owner, "cannot inject the Nimi bridge script");
+    }
+    return S_OK;
+}
+
+static ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandlerVtbl script_vtbl = {
+    script_query, script_addref, script_release, script_done
+};
+
+static void install_bridge(NimiWebView2 *owner) {
+    if (!owner->bridge || !*owner->bridge) {
+        view_ready(owner);
+        return;
+    }
+    NimiScriptHandler *handler = calloc(1, sizeof(*handler));
+    if (!handler) {
+        fail(owner, "out of memory while installing the Nimi bridge script");
+        return;
+    }
+    handler->iface.lpVtbl = &script_vtbl;
+    handler->ref = 1;
+    handler->owner = owner;
+    owner_addref(owner);
+    HRESULT status = ICoreWebView2_AddScriptToExecuteOnDocumentCreated(
+        owner->webview, owner->bridge, &handler->iface);
+    script_release(&handler->iface);
+    if (FAILED(status)) fail(owner, "cannot inject the Nimi bridge script");
+}
+
+#include "page_policy.h"
 
 static NimiMessageHandler *message_handler_create(NimiWebView2 *owner);
 static NimiResourceHandler *resource_handler_create(NimiWebView2 *owner);
@@ -347,12 +449,16 @@ static HRESULT STDMETHODCALLTYPE controller_Invoke(
     set_scale(owner);
     set_bounds(owner);
 
-    if (owner->bridge && *owner->bridge) {
-        if (FAILED(ICoreWebView2_AddScriptToExecuteOnDocumentCreated(
-                owner->webview, owner->bridge, NULL))) {
-            fail(owner, "cannot inject the Nimi bridge script");
-            return S_OK;
+    ICoreWebView2Settings *settings = NULL;
+    if (SUCCEEDED(ICoreWebView2_get_Settings(owner->webview, &settings))) {
+        ICoreWebView2Settings4 *settings4 = NULL;
+        if (SUCCEEDED(ICoreWebView2Settings_QueryInterface(settings,
+                &IID_ICoreWebView2Settings4, (void **)&settings4))) {
+            ICoreWebView2Settings4_put_IsGeneralAutofillEnabled(settings4, FALSE);
+            ICoreWebView2Settings4_put_IsPasswordAutosaveEnabled(settings4, FALSE);
+            ICoreWebView2Settings4_Release(settings4);
         }
+        ICoreWebView2Settings_Release(settings);
     }
 
     if (owner->scheme && *owner->scheme && owner->callbacks.serve_resource) {
@@ -407,12 +513,11 @@ static HRESULT STDMETHODCALLTYPE controller_Invoke(
         return S_OK;
     }
     owner->has_message_token = 1;
-    owner->ready = 1;
-    set_bounds(owner);
-    apply_pending(owner);
-    if (owner->callbacks.ready) {
-        owner->callbacks.ready(owner->callbacks.context);
+    if (!attach_page_policy(owner)) {
+        fail(owner, "cannot subscribe to WebView2 page policy");
+        return S_OK;
     }
+    install_bridge(owner);
     return S_OK;
 }
 
@@ -757,6 +862,9 @@ static HRESULT STDMETHODCALLTYPE message_Invoke(
     NimiWebView2 *owner = handler->owner;
     (void)sender;
     if (!owner || owner->closed || !args) return S_OK;
+    LPWSTR source = NULL;
+    if (FAILED(ICoreWebView2WebMessageReceivedEventArgs_get_Source(args, &source)))
+        return S_OK;
     LPWSTR text = NULL;
     HRESULT hr = ICoreWebView2WebMessageReceivedEventArgs_TryGetWebMessageAsString(
         args, &text);
@@ -768,12 +876,14 @@ static HRESULT STDMETHODCALLTYPE message_Invoke(
         char *utf8 = wide_to_utf8(text);
         CoTaskMemFree(text);
         if (utf8) {
-            if (owner->callbacks.message) {
-                owner->callbacks.message(owner->callbacks.context, utf8);
-            }
+            char *source_utf8 = wide_to_utf8(source);
+            if (source_utf8 && owner->callbacks.message)
+                owner->callbacks.message(owner->callbacks.context, source_utf8, utf8);
+            free(source_utf8);
             free(utf8);
         }
     }
+    CoTaskMemFree(source);
     return S_OK;
 }
 
@@ -1048,6 +1158,7 @@ static void owner_release(NimiWebView2 *owner) {
     free(owner->scheme);
     free(owner->file_root);
     free(owner->bridge);
+    free(owner->inline_document_data);
     if (owner->callbacks.finalized) {
         owner->callbacks.finalized(owner->callbacks.context);
     }
@@ -1267,6 +1378,7 @@ int32_t nimi_webview2_eval_async(NimiWebView2 *view, uintptr_t request,
 void nimi_webview2_close(NimiWebView2 *view) {
     if (!view || view->closed) return;
     view->closed = 1;
+    detach_page_policy(view);
     if (view->webview && view->has_resource_token) {
         ICoreWebView2_remove_WebResourceRequested(view->webview,
                                                   view->resource_token);

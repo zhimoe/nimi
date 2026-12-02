@@ -11,6 +11,7 @@
 import std/[json, os, strutils, sysrand, times]
 
 import nimi
+import nimi/shell as systemShell
 
 const frontendHtml = staticRead("frontend/index.html")
 const frontendCss = staticRead("frontend/style.css")
@@ -395,7 +396,16 @@ app.whenReady(proc() =
     title: "Nimi Notes",
     width: 1180,
     height: 760,
-    html: html
+    html: html,
+    page: PageOptions(
+      onNavigate: proc(request: PageNavigation): bool =
+        if request.url == "about:blank" or request.url.startsWith("about:blank#"): return true
+        if request.userInitiated:
+          discard postMain(proc() = discard systemShell.openExternal(request.url))
+        false,
+      onNewWindow: proc(request: PageNavigation) =
+        if request.userInitiated:
+          discard postMain(proc() = discard systemShell.openExternal(request.url)))
   ))
 )
 

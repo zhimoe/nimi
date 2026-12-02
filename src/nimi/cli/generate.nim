@@ -7,6 +7,7 @@ import ./config
 
 const runtimeTemplate* = """export interface StreamOptions<TChunk = unknown> {
   args?: unknown[];
+  /** The bridge awaits the handler, including asynchronous handlers. */
   onChunk?: (chunk: TChunk) => void;
   signal?: AbortSignal;
 }

@@ -138,7 +138,8 @@ proc handleCommand*(content: Content, selector: string): bool =
   of "insertNewline:", "insertParagraphSeparator:": eng.handleKeyDown("enter"); true
   of "pageUp:", "scrollPageUp:": eng.handleKeyDown("pageup"); true
   of "pageDown:", "scrollPageDown:": eng.handleKeyDown("pagedown"); true
-  of "insertTab:", "insertBacktab:": eng.handleKeyDown("tab"); true
+  of "insertTab:": eng.handleKeyDown("tab"); true
+  of "insertBacktab:": eng.handleKeyDown("tab", KeyShift); true
   of "cancelOperation:", "complete:": eng.handleKeyDown("escape"); true
   of "selectAll:": eng.selectAll(); true
   of "copy:": eng.copySelection(); true

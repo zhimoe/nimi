@@ -95,36 +95,104 @@ proc windowsManifest*(name, identifier, version: string): string =
   result = result.replace("__VERSION__", xmlEscape(winVersion(version)))
   result = result.replace("__NAME__", xmlEscape(name))
 
-proc innoSetupScript*(name, slug, identifier, version: string): string =
+proc innoQuote(value: string): string = value.replace("\"", "\"\"").replace("{", "{{")
+
+proc innoSetupScript*(name, slug, identifier, version: string,
+                      fileTypes: seq[FileType] = @[], webView2 = false,
+                      arch = "amd64"): string =
   ## Generate an Inno Setup 6 `.iss` installer definition for Windows builds.
-  let exeName = (if slug.len > 0: slug else: "app") & ".exe"
+  let appSlug = if slug.len > 0: slug else: "app"
+  let exeName = appSlug & ".exe"
   result = """[Setup]
-AppId={{""" & identifier & """}
-AppName=""" & name & """
-AppVersion=""" & version & """
-DefaultDirName={localappdata}\Programs\""" & slug & """
-DefaultGroupName=""" & name & """
+AppId={{__IDENTIFIER__}
+AppName=__APPNAME__
+AppVersion=__VERSION__
+DefaultDirName={localappdata}\Programs\__SLUG__
+DefaultGroupName=__APPNAME__
 PrivilegesRequired=lowest
 OutputDir=installer
-OutputBaseFilename=""" & slug & "-setup-" & version & """
+OutputBaseFilename=__SLUG__-setup-__VERSION__
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\""" & exeName & """
+UninstallDisplayIcon={app}\__EXE__
 
 [Files]
-Source: """" & exeName & """"; DestDir: "{app}"; Flags: ignoreversion
+Source: "__EXE__"; DestDir: "{app}"; Flags: ignoreversion
 Source: "WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 [Icons]
-Name: "{group}\""" & name & """"; Filename: "{app}\""" & exeName & """"
-Name: "{group}\{cm:UninstallProgram,""" & name & """}"; Filename: "{uninstallexe}"
+Name: "{group}\__QUOTED_NAME__"; Filename: "{app}\__EXE__"
+Name: "{group}\{cm:UninstallProgram,__QUOTED_NAME__}"; Filename: "{uninstallexe}"
 
 [Run]
-Filename: "{app}\""" & exeName & """"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\__EXE__"; Flags: nowait postinstall skipifsilent
+""".multiReplace([("__IDENTIFIER__", identifier), ("__APPNAME__", name.replace("{", "{{")),
+    ("__QUOTED_NAME__", innoQuote(name)), ("__EXE__", exeName),
+    ("__SLUG__", appSlug), ("__VERSION__", version)])
+  if arch == "arm64":
+    result = result.replace("x64compatible", "arm64")
+  if fileTypes.len > 0:
+    result = result.replace("PrivilegesRequired=lowest\n",
+      "PrivilegesRequired=lowest\nChangesAssociations=yes\n")
+    result.add "\n[Registry]\n"
+    for kind in fileTypes:
+      let progId = identifier & "." & kind.extension
+      let classes = "Root: HKCU; Subkey: \"Software\\Classes\\"
+      result.add classes & "." & kind.extension & "\\OpenWithProgids\"; ValueType: string; " &
+        "ValueName: \"" & progId & "\"; ValueData: \"\"; Flags: uninsdeletevalue uninsdeletekeyifempty\n"
+      result.add classes & progId & "\"; ValueType: string; ValueData: \"" &
+        innoQuote(kind.name) & "\"; Flags: uninsdeletekey\n"
+      result.add classes & progId & "\\DefaultIcon\"; ValueType: string; ValueData: \"{app}\\" &
+        exeName & ",0\"\n"
+      result.add classes & progId & "\\shell\\open\\command\"; ValueType: string; ValueData: " &
+        "\"\"\"{app}\\" & exeName & "\"\" --nimi-open-file \"\"%1\"\"\"\n"
+  if webView2:
+    result.add """
+
+[Code]
+function WebView2Installed(): Boolean;
+var
+  Version: String;
+begin
+  Result :=
+    (RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) and
+      (Version <> '') and (Version <> '0.0.0.0')) or
+    (RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) and
+      (Version <> '') and (Version <> '0.0.0.0'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Bootstrapper, Path, Verify: String;
+  Code: Integer;
+begin
+  Result := '';
+  if WebView2Installed() then
+    Exit;
+  Bootstrapper := 'MicrosoftEdgeWebview2Setup.exe';
+  try
+    DownloadTemporaryFile('https://go.microsoft.com/fwlink/p/?LinkId=2124703', Bootstrapper, '', nil);
+    Path := ExpandConstant('{tmp}\') + Bootstrapper;
+    StringChangeEx(Path, '''', '''''', True);
+    Verify := '-NoProfile -NonInteractive -Command "'
+      + '$s = Get-AuthenticodeSignature -LiteralPath ''' + Path + '''; '
+      + 'if ($s.Status -ne ''Valid'' -or $s.SignerCertificate.Subject -notlike ''*O=Microsoft Corporation*'') { exit 1 }"';
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        Verify, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+      Result := 'The Microsoft WebView2 installer signature could not be verified.';
+      Exit;
+    end;
+    if not Exec(ExpandConstant('{tmp}\') + Bootstrapper, '/silent /install', '',
+        SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) or not WebView2Installed() then
+      Result := 'The Microsoft WebView2 Runtime could not be installed.';
+  except
+    Result := 'The Microsoft WebView2 Runtime is required. ' + GetExceptionMessage();
+  end;
+end;
 """
 
 proc quoteRc(path: string): string =
@@ -180,15 +248,38 @@ proc buildWindowsResources*(cfg: Config): string =
     " -o " & quoteShell(resPath))
   result = " --passL:" & quoteShell(resPath)
 
+proc signWindowsFile*(path: string) =
+  let thumbprint = getEnv("NIMI_WINDOWS_SIGNING_THUMBPRINT")
+  if thumbprint.len == 0: return
+  if thumbprint.len != 40 or not thumbprint.allCharsInSet(HexDigits):
+    raise fail("NIMI_WINDOWS_SIGNING_THUMBPRINT must be a 40-character certificate thumbprint")
+  let tool = findExe("signtool")
+  if tool.len == 0:
+    raise fail("NIMI_WINDOWS_SIGNING_THUMBPRINT is set but signtool is unavailable")
+  let timestamp = getEnv("NIMI_WINDOWS_TIMESTAMP_URL")
+  let tsArgs = if timestamp.len > 0: " /tr " & quoteShell(timestamp) & " /td SHA256" else: ""
+  discard runChecked(quoteShell(tool) & " sign /fd SHA256 /sha1 " & thumbprint &
+    tsArgs & " " & quoteShell(path))
+
 proc assembleWindowsExtras*(cfg: Config, outRoot: string,
-                            portable: bool, installer: bool) =
+                            portable: bool, installer: bool, arch = "amd64") =
   if portable:
     writeFile(outRoot / (cfg.slug & ".portable"), "")
     echo "Enabled portable marker: " & (outRoot / (cfg.slug & ".portable"))
   if installer:
     let issPath = outRoot / (cfg.slug & ".iss")
-    writeFile(issPath, innoSetupScript(cfg.name, cfg.slug, cfg.identifier, cfg.version))
+    writeFile(issPath, innoSetupScript(cfg.name, cfg.slug, cfg.identifier,
+      cfg.version, cfg.fileTypes, cfg.requiresWebView2, arch))
     echo "Generated Inno Setup script: " & issPath
-    let iscc = findExe("ISCC")
+    var iscc = findExe("ISCC")
+    when defined(windows):
+      if iscc.len == 0:
+        for directory in [getEnv("ProgramFiles(x86)"), getEnv("ProgramFiles")]:
+          for version in ["7", "6"]:
+            let candidate = directory / ("Inno Setup " & version) / "ISCC.exe"
+            if iscc.len == 0 and fileExists(candidate): iscc = candidate
+      if iscc.len == 0:
+        raise fail("Inno Setup 6.3 or later is required to compile the Windows installer")
     if iscc.len > 0:
       discard runChecked(quoteShell(iscc) & " " & quoteShell(issPath), workingDir = outRoot)
+      signWindowsFile(outRoot / "installer" / (cfg.slug & "-setup-" & cfg.version & ".exe"))

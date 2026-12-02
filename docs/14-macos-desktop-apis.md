@@ -120,5 +120,5 @@ global shortcut: true
 - 新增 `app.setOpenAtLogin(enabled)`、`app.openAtLogin()`、`app.wasOpenedAtLogin()`。macOS 13+ 使用 `SMAppService`；macOS 12 回退到 `~/Library/LaunchAgents/<bundle-id>.plist`，启动参数带 `--nimi-opened-at-login`。两者都要求应用在 `.app` 包内运行；未打包进程调用 `setOpenAtLogin` 会抛出 `BackendError`。
 - `wasOpenedAtLogin` 在 `applicationDidFinishLaunching:` 中读取 launch Apple Event，这是 AppKit 唯一仍持有该事件的时机；同时识别 LaunchAgent 标记。应用可在 `whenReady` 中据此决定是否创建窗口。
 - 新增 `WindowOptions.consumeActivationClick`：默认首次点击会同时激活窗口并交给页面/原生 UI；设为 true 时只激活窗口。Darwin 后端用运行时子类 `NimiWebView`（WKWebView）和 `NimiSurfaceView` 覆盖 `acceptsFirstMouse:`。Linux/Windows 暂忽略该选项。
-- Linux/Windows 的 `setOpenAtLogin` 仍显式不支持，`openAtLogin`/后端 `wasOpenedAtLogin` 查询返回 false；core 的 `app.wasOpenedAtLogin` 仍能识别命令行标记。
+- v0.6.8 将共享登录项 API 扩展到 Windows 用户启动项和 Linux XDG Autostart。各平台实机验收见 [开发基线](28-remediation-status.md)。
 - 验证：`tests/test_window_options.nim`、`tests/test_darwin_login.nim`；`NIMI_SMOKE=quit examples/hello` 与 `NIMI_SMOKE=appkit examples/counter-native` 冒烟通过。

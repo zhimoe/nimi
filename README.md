@@ -2,7 +2,7 @@
 
 **用 Nim 重实现 [MyGo](https://github.com/egoist/mygo) 的桌面应用框架。**
 
-> 官网：<https://nimi.zhi.moe> · 仓库：<https://github.com/zhimoe/nimi> · 当前版本：**v0.6.0（Preview）**
+> [官网](https://nimi.zhi.moe) · **开发版 v0.6.8 Preview**（`main`） · [已发布 v0.6.0](https://github.com/zhimoe/nimi/releases/tag/v0.6.0)
 >
 > **Preview**：macOS、Windows、Linux 三平台均可运行。API 仍可能调整；
 > 查看 [平台能力与验证](docs/28-remediation-status.md)、[实施路线图](docs/05-roadmap.md#当前执行计划) 和 [项目 backlog](docs/backlog/README.md)。
@@ -16,10 +16,10 @@ Nimi 保留 MyGo 的架构与开发体验——系统 WebView + 类型化 IPC + 
   Windows（Win32 / WebView2 / GDI）、Linux（GTK3 / WebKitGTK / Cairo / Pango）。
 - **两条 UI 路径**：系统 WebView 承载页面，或完全自绘的原生 UI；两者共享窗口生命周期、
   菜单和事件。原生 UI 提供布局、滚动、文本输入和 Tester。
-- **类型化与流式 IPC**：`bindService`、`bindBackground`、流式分块（`sendChunk` / `stream`）、`AbortSignal` 单请求取消、跨线程事件推送（`emitWindow` / `broadcastPage`）、secret/token，以及覆盖结构体/枚举/可选/数组的编译期 TypeScript 类型生成。
+- **类型化与流式 IPC**提供 `bindService`、`bindBackground`、跨线程事件推送和 TypeScript 类型生成。流式请求归属发起它的顶层文档，导航时取消。每个请求保留一个待确认分块，上限 1 MiB，支持异步分块处理与 `AbortSignal`。
 - **桌面 API 与宿主基建**：菜单与原生右键弹出菜单（`popupMenu`）、托盘、通知、全局快捷键、文件对话框、剪贴板、屏幕、主题、Now Playing、登录项、单实例/深链、降噪文件监视、VFS 静态内嵌与多挂载点 `FileServer`、OS Shell 集成（`nimi/shell`）、规范化数据目录与便携模式（`nimi/paths`）、脱敏滚动日志（`nimi/log`）、窗口尺寸位置记忆（`autosaveName`）及平台能力探针（`app.supports`）。
 - **打包与跨平台构建**：macOS `.app`（自动捆绑第三方 `.dylib`） / DMG / 签名与公证钩子，Windows exe / manifest / `zig cc` 交叉编译绿色版与 Inno Setup 脚本，Linux `.desktop` / `.deb`，并提供 GitHub Actions 三平台 Release 自动构建与资产发布。
-- **验证**：三平台 ~2s 静态类型与未使用导入门禁（`./scripts/check.sh`）通过；本地 macOS 36 个测试文件（202 项断言）与 11 项窗口/WebView/Metal 冒烟通过，Linux 40 个测试文件、Windows 42 个测试文件自动发现执行。构建和人工验收记录见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
+- **验证**由 `./scripts/check.sh` 执行三平台静态检查。测试运行器自动发现 macOS 38、Linux 42、Windows 46 个测试文件，环境与实际运行结果见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
 
 ## WebView 与桌面集成
 
@@ -38,7 +38,7 @@ Nimi 不是 Go 源码兼容层，也不是 MyGo 的分支维护；它是一个�
 
 ## 快速开始
 
-需要 Nim 2.4+ 和 C 工具链。下列命令从仓库根目录运行。
+需要 Nim 2.4+ 和 C 工具链。下列命令检出开发分支 `main`，从仓库根目录运行。要复现已发布的版本，把克隆命令中的 `--branch main` 改为 `--branch v0.6.0`。
 
 | 平台 | 环境 |
 |---|---|
@@ -49,7 +49,7 @@ Nimi 不是 Go 源码兼容层，也不是 MyGo 的分支维护；它是一个�
 ### macOS / Linux
 
 ```sh
-git clone https://github.com/zhimoe/nimi.git
+git clone --branch main https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -75,7 +75,7 @@ sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
 ### Windows PowerShell
 
 ```powershell
-git clone https://github.com/zhimoe/nimi.git
+git clone --branch main https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -85,22 +85,28 @@ nim c -r --path:src examples/counter-native/main.nim
 .\nimi.exe build examples/hello
 ```
 
-默认构建目录为 `examples/hello/dist/<平台>-<架构>/`。macOS 输出 `.app` 和 DMG，Windows 输出 exe 和 WebView2 Loader 并嵌入 manifest，Linux 输出程序和 `.desktop`，装有 `dpkg-deb` 时也生成 `.deb`。
+默认构建目录为 `examples/hello/dist/<平台>-<架构>/`。macOS 输出 `.app` 和 DMG，Windows 输出嵌入 manifest 的 exe 与 WebView2 Loader，安装 Inno Setup 后可用 `--installer` 构建安装器。Linux 输出程序和 `.desktop`，装有 `dpkg-deb` 时也生成 `.deb`。
 
 macOS 使用 `./scripts/test.sh`。Linux headless 依赖和 Windows CI 测试入口见 [验证指南](examples/README.md#自动化验证)。
+
+### 使用发布的 CLI 压缩包
+
+从 [GitHub Releases](https://github.com/zhimoe/nimi/releases) 下载目标平台的 CLI 压缩包。v0.6.8 的发布工作流把匹配版本的框架源码放在压缩包的 `src/` 中。解压后保持二进制和 `src/` 在同一目录，在该目录运行 `./nimi init demo`、`./nimi generate demo` 和 `./nimi dev demo`。Windows PowerShell 下将 `./nimi` 换成 `.\nimi.exe`。应用由本机 Nim 和 C 工具链编译。
+
+对于 v0.6.0 的 CLI 压缩包，另行检出 `v0.6.0` 源码，将环境变量 `NIMI_LIB` 设为该检出中 `src/` 的绝对路径。macOS/Linux 使用 `export NIMI_LIB=/absolute/path/nimi/src`，Windows PowerShell 使用 `$env:NIMI_LIB = 'C:\path\to\nimi\src'`。
 
 ## 示例
 
 | 示例 | 内容 |
 |---|---|
-| [`hello`](examples/hello) | WKWebView/WebView2/WebKitGTK 页面、bridge、类型化 IPC |
+| [`hello`](examples/hello) | WKWebView/WebView2/WebKitGTK 页面、可信来源、preload、下载与类型化 IPC |
 | [`counter-native`](examples/counter-native) | 原生布局、鼠标、键盘、Tab/Enter、Tester |
 | [`widgets-native`](examples/widgets-native) | Checkbox、Switch、Slider、Progress、Image、ScrollView |
 | [`form-native`](examples/form-native) | TextInput/TextArea、菜单、文件/消息对话框、IME |
-| [`desktop-native`](examples/desktop-native) | 屏幕、主题、窗口、托盘、通知、快捷键、Now Playing |
+| [`desktop-native`](examples/desktop-native) | 原生拖放、文件和图片剪贴板、通知点击、屏幕与托盘 |
 | [`protocol-native`](examples/protocol-native) | 自定义 `nimi://` scheme 与 FileServer |
 | [`watch-native`](examples/watch-native) | 文件监视（FSEvents / inotify / ReadDirectoryChangesW） |
-| [`document-native`](examples/document-native) | Document 生命周期、保存、冲突与外部修改 |
+| [`document-native`](examples/document-native) | 系统文件关联、拖入打开、保存与外部修改 |
 | [`notes`](examples/notes) | WebView-first 完整应用：Markdown、搜索、自动保存、打包 |
 | [`music`](examples/music) | 原生 UI + 音频 + 队列/会话 + Subsonic |
 | [`environment`](examples/environment) | Windows 环境变量工具与桌面集成 |

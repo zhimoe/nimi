@@ -4,12 +4,25 @@ when not defined(windows):
 
 import std/[monotimes, tables, widestrs]
 
-import ../[contract, unsupported]
+import ../[contract, desktopdata, unsupported]
 import ./[desktop, host_ffi, ime, input, menuplan, nowplaying, shortcuts, state, watch, webview2]
 import ./menu as winMenu
 
 proc frameNow(): float64 =
   getMonoTime().ticks.float64 / 1_000_000_000.0
+
+proc receiveDrop(window, files: pointer, url, text: WideCString): cint {.cdecl.} =
+  let state = windowStates.getOrDefault(window)
+  if state != nil and state.handler.drop != nil:
+    var drop: DropData
+    fileItems(files, appendFile, addr drop.files)
+    if not url.isNil: drop.addDropUri($url)
+    if not text.isNil:
+      drop.text = $text
+      if drop.urls.len == 0 and drop.files.len == 0: drop.addDropUri(drop.text)
+    if drop.files.len > 0 or drop.urls.len > 0 or drop.text.len > 0:
+      try: result = cint(state.handler.drop(drop))
+      except CatchableError: discard
 
 proc syncIme*(state: WindowState) =
   if state.handle == nil or not state.imeEnabled or state.syncingIme:
@@ -285,7 +298,9 @@ proc createWindowsWindow*(opts: PlatformWindowOptions, handler: WindowHandler,
     if usesWebView:
       state.webview = newWebView2(handle, handler.windowId, handler,
         opts.scheme, opts.fileRoot, opts.secret, opts.token, opts.ephemeral,
-        opts.serveScheme, opts.userDataDir)
+        opts.serveScheme, opts.userDataDir, opts.page)
+    elif opts.acceptDrops and enableDrop(handle, receiveDrop) == 0:
+      raise newException(BackendError, "Cannot register Windows drag and drop")
     winMenu.installMenu(handle, currentMenuPlan)
     state.menuPlan = currentMenuPlan
     state.menuHandler = currentMenuHandler

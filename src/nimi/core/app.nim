@@ -5,7 +5,7 @@ import std/[os, strutils]
 
 import ./[content, ipc, ipcpool, log, loop, menu, pageevents, paths, window]
 import ../[env, version]
-import ../platform/[contract, loginargs, singleinstance]
+import ../platform/[contract, desktopdata, loginargs, singleinstance]
 
 when defined(macosx):
   import ../platform/darwin/app as darwinApp
@@ -38,12 +38,14 @@ type
     identifier*: string
     version*: string
     fixGuiPathOnStart*: bool
+    quitOnLastWindowClosed*: bool
     ready*: bool
     quitting*: bool
     smokeQuitOnReady*: bool
     readyQueue*: seq[proc() {.closure.}]
     beforeQuitListeners*: seq[proc(e: var QuitEvent) {.closure.}]
     openURLListeners*: seq[proc(url: string) {.closure.}]
+    openFilesListeners: seq[proc(paths: seq[string]) {.closure.}]
     secondInstanceListeners*: seq[SecondInstanceCallback]
     menu*: Menu
 
@@ -53,6 +55,7 @@ var app* = App(
   identifier: "com.nimi.app",
   version: NimiVersion,
   fixGuiPathOnStart: true,
+  quitOnLastWindowClosed: true,
 )
 
 proc effectiveSlug*(a: App): string =
@@ -136,6 +139,16 @@ proc onBeforeQuit*(a: App, fn: proc(e: var QuitEvent)) =
 proc onOpenURL*(a: App, fn: proc(url: string)) =
   a.openURLListeners.add fn
 
+proc onOpenFiles*(a: App, fn: proc(paths: seq[string])) =
+  ## Handles local documents from Finder, desktop launchers and new instances.
+  if fn != nil:
+    a.openFilesListeners.add fn
+
+proc deliverOpenFiles(a: App, paths: seq[string]) =
+  if paths.len > 0:
+    for fn in a.openFilesListeners:
+      fn(paths)
+
 proc onSecondInstance*(a: App, fn: SecondInstanceCallback) =
   if fn != nil:
     a.secondInstanceListeners.add fn
@@ -162,8 +175,11 @@ proc installSingleInstanceRouting(a: App) =
       for fn in secondCallbacks:
         if fn != nil:
           fn(payload.args, payload.workingDir)
+      if a.openFilesListeners.len > 0:
+        a.deliverOpenFiles(launchFiles(payload.args, payload.workingDir))
       for arg in payload.args:
-        if "://" in arg:
+        if "://" in arg and
+            (a.openFilesListeners.len == 0 or not arg.startsWith("file://")):
           for urlFn in a.openURLListeners:
             if urlFn != nil:
               urlFn(arg)
@@ -266,6 +282,13 @@ proc setMenuItemChecked*(a: App, label: string, checked: bool): bool =
 proc requestQuit*(a: App): bool =
   if a.quitting:
     return true
+  let open = openWindows()
+  for w in open:
+    if not w.closed and not w.fireShouldClose():
+      return false
+  for w in open:
+    if not w.closed:
+      w.captureAndSaveGeometry()
   var e = QuitEvent()
   for fn in a.beforeQuitListeners:
     fn(e)
@@ -334,9 +357,10 @@ proc run*(a: App) =
     else:
       setWakeHook(linuxApp.wakeLinuxMain)
     allClosedHook = proc() =
-      if not a.quitting:
+      if a.quitOnLastWindowClosed and not a.quitting:
         discard a.requestQuit()
 
+    var pendingFiles: seq[string]
     var handler = AppHandler()
     handler.ready = proc() =
       a.ready = true
@@ -344,14 +368,26 @@ proc run*(a: App) =
       a.readyQueue = @[]
       for fn in queued:
         fn()
+      when not defined(linux):
+        if a.openFilesListeners.len > 0:
+          pendingFiles.add launchFiles(commandLineParams(), getCurrentDir())
+      a.deliverOpenFiles(move(pendingFiles))
       deliverPendingInstanceMessages()
     handler.quitRequested = proc(): bool =
       a.requestQuit()
     handler.terminated = proc() =
       discard
     handler.openURL = proc(url: string) =
-      for fn in a.openURLListeners:
-        fn(url)
+      if a.openFilesListeners.len > 0 and url.startsWith("file://"):
+        a.deliverOpenFiles(launchFiles([url], ""))
+      else:
+        for fn in a.openURLListeners:
+          fn(url)
+    handler.openFiles = proc(paths: seq[string]) =
+      if a.ready:
+        a.deliverOpenFiles(paths)
+      else:
+        pendingFiles.add paths
     handler.dispatch = proc() =
       drainMain()
       drainIpcPool()

@@ -4,45 +4,62 @@
 import std/tables
 
 import ../contract
-import ./[objc, types]
+import ./[drop, objc, types]
 
 var imeHandled = false
 
+template surfaceGuard(body: untyped) =
+  try:
+    body
+  except CatchableError as e:
+    stderr.writeLine("nimi: uncaught error in darwin surface callback: " & e.msg)
+
+proc darwinScrollDeltas*(rawDx, rawDy: float64,
+                         precise: bool): tuple[dx, dy: float32] =
+  ## Convert AppKit NSEvent scrollingDeltaX/Y into Nimi's top-left DIP scroll
+  ## offsets (positive dy scrolls down, positive dx scrolls right).
+  ## Non-precise (notched mouse wheel) deltas are line-based: 40 DIPs per line.
+  let scale = if precise: 1.0 else: 40.0
+  result.dx = float32(-rawDx * scale)
+  result.dy = float32(-rawDy * scale)
+
 proc surfaceDraw(self: Id, cmd: SEL, dirty: NSRect) {.cdecl.} =
-  let id = if gState != nil: gState.surfaceToId.getOrDefault(self, 0'u64) else: 0'u64
-  if id == 0:
-    return
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.draw == nil:
-    return
-  let context = send0(loadClass("NSGraphicsContext"), sel("currentContext"))
-  if context == nil:
-    return
-  let port = send0(context, sel("graphicsPort"))
-  let bounds = sendRect(self, sel("bounds"))
-  h.draw(port, float32(bounds.w), float32(bounds.h))
+  surfaceGuard:
+    let id = if gState != nil: gState.surfaceToId.getOrDefault(self, 0'u64) else: 0'u64
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.draw == nil:
+      return
+    let context = send0(loadClass("NSGraphicsContext"), sel("currentContext"))
+    if context == nil:
+      return
+    let port = send0(context, sel("graphicsPort"))
+    let bounds = sendRect(self, sel("bounds"))
+    h.draw(port, float32(bounds.w), float32(bounds.h))
 
 proc surfaceAcceptsFirstResponder(self: Id, cmd: SEL): bool {.cdecl.} =
   result = true
 
 proc surfaceMouseEvent(self: Id, event: Id, kind: int) =
-  if gState == nil:
-    return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  if id == 0:
-    return
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  let p = sendPoint(event, sel("locationInWindow"))
-  let bounds = sendRect(self, sel("bounds"))
-  let x = float32(p.x)
-  let y = float32(bounds.h - p.y)
-  case kind
-  of 0:
-    if h.mouseDown != nil: h.mouseDown(x, y, 1)
-  of 1:
-    if h.mouseUp != nil: h.mouseUp(x, y)
-  else:
-    if h.mouseMoved != nil: h.mouseMoved(x, y)
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    let p = sendPoint(event, sel("locationInWindow"))
+    let bounds = sendRect(self, sel("bounds"))
+    let x = float32(p.x)
+    let y = float32(bounds.h - p.y)
+    case kind
+    of 0:
+      if h.mouseDown != nil: h.mouseDown(x, y, 1)
+    of 1:
+      if h.mouseUp != nil: h.mouseUp(x, y)
+    else:
+      if h.mouseMoved != nil: h.mouseMoved(x, y)
 
 proc surfaceAcceptsFirstMouse(self: Id, cmd: SEL, event: Id): bool {.cdecl.} =
   if gState == nil:
@@ -52,18 +69,19 @@ proc surfaceAcceptsFirstMouse(self: Id, cmd: SEL, event: Id): bool {.cdecl.} =
     not gState.consumeActivationClicks.getOrDefault(id, false)
 
 proc surfaceMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  if gState == nil:
-    return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  if id == 0:
-    return
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.mouseDown == nil:
-    return
-  let p = sendPoint(event, sel("locationInWindow"))
-  let bounds = sendRect(self, sel("bounds"))
-  h.mouseDown(float32(p.x), float32(bounds.h - p.y),
-              int(sendInt(event, sel("clickCount"))))
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.mouseDown == nil:
+      return
+    let p = sendPoint(event, sel("locationInWindow"))
+    let bounds = sendRect(self, sel("bounds"))
+    h.mouseDown(float32(p.x), float32(bounds.h - p.y),
+                int(sendInt(event, sel("clickCount"))))
 
 proc surfaceMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
   surfaceMouseEvent(self, event, 1)
@@ -75,18 +93,30 @@ proc surfaceMouseMoved(self: Id, cmd: SEL, event: Id) {.cdecl.} =
   surfaceMouseEvent(self, event, 2)
 
 proc surfaceScrollWheel(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  if gState == nil:
-    return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  if id == 0:
-    return
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.scroll == nil:
-    return
-  let p = sendPoint(event, sel("locationInWindow"))
-  let bounds = sendRect(self, sel("bounds"))
-  h.scroll(float32(p.x), float32(bounds.h - p.y),
-           float32(sendDouble(event, sel("scrollingDeltaY"))))
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    let p = sendPoint(event, sel("locationInWindow"))
+    let bounds = sendRect(self, sel("bounds"))
+    let x = float32(p.x)
+    let y = float32(bounds.h - p.y)
+    let rawDx = sendDouble(event, sel("scrollingDeltaX"))
+    let rawDy = sendDouble(event, sel("scrollingDeltaY"))
+    let precise = sendBool(event, sel("hasPreciseScrollingDeltas"))
+    let (dx, dy) = darwinScrollDeltas(rawDx, rawDy, precise)
+    let flags = sendUInt(event, sel("modifierFlags"))
+    let shift = (flags and NSEventModifierFlagShift) != 0
+    if dx != 0 and h.scrollHorizontal != nil:
+      discard h.scrollHorizontal(x, y, dx)
+    if dy != 0:
+      let handledHoriz = shift and h.scrollHorizontal != nil and
+        h.scrollHorizontal(x, y, dy)
+      if not handledHoriz and h.scroll != nil:
+        h.scroll(x, y, dy)
 
 proc keyName*(keyCode: int, chars: string): string =
   case keyCode
@@ -139,193 +169,212 @@ proc toNSRange(r: TextRange): NSRange =
 
 proc surfaceInsertText(self: Id, cmd: SEL, text: Id,
                        range: NSRange) {.cdecl.} =
-  imeHandled = true
-  when defined(nimiImeDebug): echo "insertText: ", imeString(text)
-  let h = self.surfaceHandlerFor()
-  if h.insertText != nil:
-    h.insertText(imeString(text), toTextRange(range))
+  surfaceGuard:
+    imeHandled = true
+    when defined(nimiImeDebug): echo "insertText: ", imeString(text)
+    let h = self.surfaceHandlerFor()
+    if h.insertText != nil:
+      h.insertText(imeString(text), toTextRange(range))
 
 proc surfaceSetMarkedText(self: Id, cmd: SEL, text: Id, selected: NSRange,
                           replacement: NSRange) {.cdecl.} =
-  imeHandled = true
-  when defined(nimiImeDebug):
-    let s = toTextRange(selected)
-    let r = toTextRange(replacement)
-    echo "setMarkedText: ", imeString(text), " selected=", s.location, "+",
-         s.length, " replacement=", r.location, "+", r.length
-  let h = self.surfaceHandlerFor()
-  if h.setMarkedText != nil:
-    h.setMarkedText(imeString(text), toTextRange(selected),
-                    toTextRange(replacement))
+  surfaceGuard:
+    imeHandled = true
+    when defined(nimiImeDebug):
+      let s = toTextRange(selected)
+      let r = toTextRange(replacement)
+      echo "setMarkedText: ", imeString(text), " selected=", s.location, "+",
+           s.length, " replacement=", r.location, "+", r.length
+    let h = self.surfaceHandlerFor()
+    if h.setMarkedText != nil:
+      h.setMarkedText(imeString(text), toTextRange(selected),
+                      toTextRange(replacement))
 
 proc surfaceUnmarkText(self: Id, cmd: SEL) {.cdecl.} =
-  imeHandled = true
-  let h = self.surfaceHandlerFor()
-  if h.unmarkText != nil:
-    h.unmarkText()
+  surfaceGuard:
+    imeHandled = true
+    let h = self.surfaceHandlerFor()
+    if h.unmarkText != nil:
+      h.unmarkText()
 
 proc surfaceHasMarkedText(self: Id, cmd: SEL): bool {.cdecl.} =
-  let h = self.surfaceHandlerFor()
-  result = h.hasMarkedText != nil and h.hasMarkedText()
+  surfaceGuard:
+    let h = self.surfaceHandlerFor()
+    result = h.hasMarkedText != nil and h.hasMarkedText()
 
 proc surfaceMarkedRange(self: Id, cmd: SEL): NSRange {.cdecl.} =
-  let h = self.surfaceHandlerFor()
-  if h.markedRange != nil:
-    result = toNSRange(h.markedRange())
-  else:
-    result = NSRange(location: high(NSUInteger), length: 0)
+  result = NSRange(location: high(NSUInteger), length: 0)
+  surfaceGuard:
+    let h = self.surfaceHandlerFor()
+    if h.markedRange != nil:
+      result = toNSRange(h.markedRange())
 
 proc surfaceSelectedRange(self: Id, cmd: SEL): NSRange {.cdecl.} =
-  let h = self.surfaceHandlerFor()
-  if h.selectedRange != nil:
-    result = toNSRange(h.selectedRange())
-  else:
-    result = NSRange(location: 0, length: 0)
+  result = NSRange(location: 0, length: 0)
+  surfaceGuard:
+    let h = self.surfaceHandlerFor()
+    if h.selectedRange != nil:
+      result = toNSRange(h.selectedRange())
 
 proc surfaceValidAttributes(self: Id, cmd: SEL): Id {.cdecl.} =
   result = send0(loadClass("NSArray"), sel("array"))
 
 proc surfaceAttributedSubstring(self: Id, cmd: SEL, range: NSRange,
                                 actual: ptr NSRange): Id {.cdecl.} =
-  let h = self.surfaceHandlerFor()
-  if range.location == high(NSUInteger) or h.attributedSubstring == nil:
-    return nil
-  let total = if h.textLength != nil: h.textLength() else: 0
-  let start = max(0, min(int(range.location), total))
-  let finish = max(start, min(start + int(range.length), total))
-  let text = h.attributedSubstring(
-    TextRange(location: start, length: finish - start))
-  if actual != nil:
-    actual[] = NSRange(location: NSUInteger(start),
-                       length: NSUInteger(finish - start))
-  let attributed = sendId1(
-    send0(loadClass("NSAttributedString"), sel("alloc")),
-    sel("initWithString:"), nsString(text))
-  if attributed != nil:
-    autorelease(attributed)
-  result = attributed
+  surfaceGuard:
+    let h = self.surfaceHandlerFor()
+    if range.location == high(NSUInteger) or h.attributedSubstring == nil:
+      return nil
+    let total = if h.textLength != nil: h.textLength() else: 0
+    let start = max(0, min(int(range.location), total))
+    let finish = max(start, min(start + int(range.length), total))
+    let text = h.attributedSubstring(
+      TextRange(location: start, length: finish - start))
+    if actual != nil:
+      actual[] = NSRange(location: NSUInteger(start),
+                         length: NSUInteger(finish - start))
+    let attributed = sendId1(
+      send0(loadClass("NSAttributedString"), sel("alloc")),
+      sel("initWithString:"), nsString(text))
+    if attributed != nil:
+      autorelease(attributed)
+    result = attributed
 
 proc surfaceFirstRect(self: Id, cmd: SEL, range: NSRange,
                       actual: ptr NSRange): NSRect {.cdecl.} =
-  let h = self.surfaceHandlerFor()
-  if h.caretRect == nil:
-    return NSRect(x: 0, y: 0, w: 1, h: 1)
-  let r = h.caretRect()
-  let bounds = sendRect(self, sel("bounds"))
-  let viewRect = NSRect(
-    x: CGFloat(r.x),
-    y: CGFloat(bounds.h - r.y - r.h),
-    w: CGFloat(r.w), h: CGFloat(r.h))
-  let win = send0(self, sel("window"))
-  var screenRect = viewRect
-  if win != nil:
-    let windowRect = sendRectId(self, sel("convertRect:toView:"), viewRect, nil)
-    screenRect = sendRectRect(win, sel("convertRectToScreen:"), windowRect)
-  if actual != nil:
-    actual[] = if range.location == high(NSUInteger):
-      NSRange(location: 0, length: 0)
-    else:
-      range
-  result = screenRect
+  result = NSRect(x: 0, y: 0, w: 1, h: 1)
+  surfaceGuard:
+    let h = self.surfaceHandlerFor()
+    if h.caretRect == nil:
+      return
+    let r = h.caretRect()
+    let bounds = sendRect(self, sel("bounds"))
+    let viewRect = NSRect(
+      x: CGFloat(r.x),
+      y: CGFloat(bounds.h - r.y - r.h),
+      w: CGFloat(r.w), h: CGFloat(r.h))
+    let win = send0(self, sel("window"))
+    var screenRect = viewRect
+    if win != nil:
+      let windowRect = sendRectId(self, sel("convertRect:toView:"), viewRect, nil)
+      screenRect = sendRectRect(win, sel("convertRectToScreen:"), windowRect)
+    if actual != nil:
+      actual[] = if range.location == high(NSUInteger):
+        NSRange(location: 0, length: 0)
+      else:
+        range
+    result = screenRect
 
 proc surfaceCharacterIndex(self: Id, cmd: SEL,
                            point: NSPoint): NSUInteger {.cdecl.} =
-  let h = self.surfaceHandlerFor()
-  if h.characterIndexAt == nil:
-    return 0
-  let bounds = sendRect(self, sel("bounds"))
-  let index = h.characterIndexAt(float32(point.x),
-                                 float32(bounds.h - point.y))
-  result = NSUInteger(max(0, index))
+  surfaceGuard:
+    let h = self.surfaceHandlerFor()
+    if h.characterIndexAt == nil:
+      return 0
+    let bounds = sendRect(self, sel("bounds"))
+    let index = h.characterIndexAt(float32(point.x),
+                                   float32(bounds.h - point.y))
+    result = NSUInteger(max(0, index))
 
 proc surfaceDoCommand(self: Id, cmd: SEL, selector: SEL) {.cdecl.} =
-  when defined(nimiImeDebug): echo "doCommand: ", selName(selector)
-  let h = self.surfaceHandlerFor()
-  imeHandled = h.command != nil and h.command(selName(selector))
+  surfaceGuard:
+    when defined(nimiImeDebug): echo "doCommand: ", selName(selector)
+    let h = self.surfaceHandlerFor()
+    imeHandled = h.command != nil and h.command(selName(selector))
 
 proc surfaceInputContext(self: Id, cmd: SEL): Id {.cdecl.} =
-  when defined(nimiImeDebug): echo "inputContext called"
-  if gState == nil:
-    return nil
-  if gState.inputContexts.hasKey(self):
-    return gState.inputContexts[self]
-  let cls = loadClass("NSTextInputContext")
-  let ctx = sendId1(send0(cls, sel("alloc")),
-                    sel("initWithClient:"), self)
-  if ctx != nil:
-    retain(ctx)
-    gState.inputContexts[self] = ctx
-  result = ctx
+  surfaceGuard:
+    when defined(nimiImeDebug): echo "inputContext called"
+    if gState == nil:
+      return nil
+    if gState.inputContexts.hasKey(self):
+      return gState.inputContexts[self]
+    let cls = loadClass("NSTextInputContext")
+    let ctx = sendId1(send0(cls, sel("alloc")),
+                      sel("initWithClient:"), self)
+    if ctx != nil:
+      retain(ctx)
+      gState.inputContexts[self] = ctx
+    result = ctx
 
 proc surfaceCopy(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  when defined(nimiClipDebug): echo "surfaceCopy"
-  if gState == nil: return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.copy != nil: h.copy()
+  surfaceGuard:
+    when defined(nimiClipDebug): echo "surfaceCopy"
+    if gState == nil: return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.copy != nil: h.copy()
 
 proc surfaceCut(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  if gState == nil: return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.cut != nil: h.cut()
+  surfaceGuard:
+    if gState == nil: return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.cut != nil: h.cut()
 
 proc surfacePaste(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  when defined(nimiClipDebug): echo "surfacePaste"
-  if gState == nil: return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.paste != nil: h.paste()
+  surfaceGuard:
+    when defined(nimiClipDebug): echo "surfacePaste"
+    if gState == nil: return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.paste != nil: h.paste()
 
 proc surfaceSelectAll(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  when defined(nimiClipDebug): echo "surfaceSelectAll"
-  if gState == nil: return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.selectAll != nil: h.selectAll()
+  surfaceGuard:
+    when defined(nimiClipDebug): echo "surfaceSelectAll"
+    if gState == nil: return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.selectAll != nil: h.selectAll()
 
 proc surfaceUndo(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  if gState == nil: return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.undo != nil: h.undo()
+  surfaceGuard:
+    if gState == nil: return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.undo != nil: h.undo()
 
 proc surfaceRedo(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  if gState == nil: return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if h.redo != nil: h.redo()
+  surfaceGuard:
+    if gState == nil: return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.redo != nil: h.redo()
 
 proc surfaceKeyDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  if gState == nil:
-    return
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  if id == 0:
-    return
-  let h = gState.surfaceHandlers.getOrDefault(id)
-  if gState.imeWindows.getOrDefault(id, false):
-    when defined(nimiImeDebug): echo "ime keydown: ", goString(send0(event, sel("characters")))
-    let events = sendId1(loadClass("NSArray"), sel("arrayWithObject:"), event)
-    if events != nil:
-      imeHandled = false
-      sendVoidId(self, sel("interpretKeyEvents:"), events)
-      if imeHandled:
-        return
-      when defined(nimiImeDebug): echo "ime fallback"
-  if h.keyDown == nil:
-    return
-  let chars = goString(send0(event, sel("characters")))
-  let code = int(sendUShort(event, sel("keyCode")))
-  let flags = sendUInt(event, sel("modifierFlags"))
-  var mods = 0'u32
-  if (flags and NSEventModifierFlagShift) != 0: mods = mods or KeyShift
-  if (flags and NSEventModifierFlagControl) != 0: mods = mods or KeyControl
-  if (flags and NSEventModifierFlagOption) != 0: mods = mods or KeyAlt
-  if (flags and NSEventModifierFlagCommand) != 0: mods = mods or KeyCommand
-  h.keyDown(keyName(code, chars), mods)
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if gState.imeWindows.getOrDefault(id, false):
+      when defined(nimiImeDebug): echo "ime keydown: ", goString(send0(event, sel("characters")))
+      let events = sendId1(loadClass("NSArray"), sel("arrayWithObject:"), event)
+      if events != nil:
+        imeHandled = false
+        sendVoidId(self, sel("interpretKeyEvents:"), events)
+        if imeHandled:
+          return
+        when defined(nimiImeDebug): echo "ime fallback"
+    if h.keyDown == nil:
+      return
+    let chars = goString(send0(event, sel("characters")))
+    let code = int(sendUShort(event, sel("keyCode")))
+    let flags = sendUInt(event, sel("modifierFlags"))
+    var mods = 0'u32
+    if (flags and NSEventModifierFlagShift) != 0: mods = mods or KeyShift
+    if (flags and NSEventModifierFlagControl) != 0: mods = mods or KeyControl
+    if (flags and NSEventModifierFlagOption) != 0: mods = mods or KeyAlt
+    if (flags and NSEventModifierFlagCommand) != 0: mods = mods or KeyCommand
+    h.keyDown(keyName(code, chars), mods)
 
 proc surfaceClass*(): Id =
   registerClass("NimiSurfaceView", loadClass("NSView"), [
+    ("draggingEntered:", cast[pointer](dropEntered), "Q@:@"),
+    ("performDragOperation:", cast[pointer](performDrop), "c@:@"),
     ("drawRect:", cast[pointer](surfaceDraw),
       "v@:{CGRect={CGPoint=dd}{CGSize=dd}}"),
     ("acceptsFirstResponder:", cast[pointer](surfaceAcceptsFirstResponder), "c@:"),

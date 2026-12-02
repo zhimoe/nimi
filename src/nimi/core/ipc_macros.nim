@@ -161,7 +161,7 @@ proc resolveProc(p: NimNode, serviceName: string): NimNode =
       let t = getTypeImpl(candidate)
       if t.kind == nnkProcTy:
         let formal = t[0]
-        if formal.len > 1 and typeName(formal[1][1]) == serviceName:
+        if formal.len > 1 and typeName(formal[1][^2]) == serviceName:
           matches.add candidate
     if matches.len == 1:
       return matches[0]
@@ -192,8 +192,9 @@ macro bindService*(instance: typed, procs: varargs[typed]): untyped =
 
     var argIndex = 0
     for i in 2 ..< formal.len:
-      let paramType = typeNode(formal[i][1])
-      let tsParam = resolveTsTypeAndEmitSchemas(formal[i][1], schemaRegs, visited)
+      let rawParamType = formal[i][^2]
+      let paramType = typeNode(rawParamType)
+      let tsParam = resolveTsTypeAndEmitSchemas(rawParamType, schemaRegs, visited)
       for j in 0 ..< formal[i].len - 2:
         let paramName = formal[i][j].strVal
         let decodeInst = newTree(nnkBracketExpr, bindSym"decodeArg", paramType)
@@ -201,7 +202,7 @@ macro bindService*(instance: typed, procs: varargs[typed]): untyped =
         callNode.add newCall(decodeInst, argNode)
         paramDefs.add newTree(nnkObjConstr, bindSym"ParamDef",
           newTree(nnkExprColonExpr, ident("name"), newLit(paramName)),
-          newTree(nnkExprColonExpr, ident("typ"), newLit(typeName(formal[i][1]))),
+          newTree(nnkExprColonExpr, ident("typ"), newLit(typeName(rawParamType))),
           newTree(nnkExprColonExpr, ident("tsType"), newLit(tsParam)))
         inc argIndex
 

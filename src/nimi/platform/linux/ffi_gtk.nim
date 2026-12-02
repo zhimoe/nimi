@@ -130,6 +130,8 @@ var
   gtk_clipboard_set_text*: proc(clipboard: pointer, text: cstring,
                                 length: cint) {.cdecl.}
   gtk_clipboard_wait_for_text*: proc(clipboard: pointer): cstring {.cdecl.}
+  gtk_clipboard_wait_for_image*: proc(clipboard: pointer): pointer {.cdecl.}
+  gtk_clipboard_set_image*: proc(clipboard, image: pointer) {.cdecl.}
   gtk_clipboard_clear*: proc(clipboard: pointer) {.cdecl.}
   gtk_clipboard_wait_for_contents*: proc(clipboard, target: pointer): pointer {.cdecl.}
   gtk_clipboard_set_with_data*: proc(clipboard: pointer,
@@ -141,6 +143,13 @@ var
   gtk_selection_data_get_data*: proc(data: pointer): ptr uint8 {.cdecl.}
   gtk_selection_data_get_length*: proc(data: pointer): cint {.cdecl.}
   gtk_selection_data_free*: proc(data: pointer) {.cdecl.}
+  gtk_selection_data_get_uris*: proc(data: pointer): cstringArray {.cdecl.}
+  gtk_selection_data_get_text*: proc(data: pointer): cstring {.cdecl.}
+  gtk_drag_dest_set*: proc(widget: pointer, flags: cint, targets: ptr GtkTargetEntry,
+                          count, actions: cint) {.cdecl.}
+  gtk_drag_dest_find_target*: proc(widget, context, targets: pointer): pointer {.cdecl.}
+  gtk_drag_get_data*: proc(widget, context, target: pointer, time: cuint) {.cdecl.}
+  gtk_drag_finish*: proc(context: pointer, success, delete: cint, time: cuint) {.cdecl.}
 
   gdk_screen_get_default*: proc(): pointer {.cdecl.}
   gdk_screen_get_n_monitors*: proc(screen: pointer): cint {.cdecl.}
@@ -447,6 +456,8 @@ proc ensureGtk*() =
   mustBind(gtk_clipboard_get, gtkLib.handle, "gtk_clipboard_get")
   mustBind(gtk_clipboard_set_text, gtkLib.handle, "gtk_clipboard_set_text")
   mustBind(gtk_clipboard_wait_for_text, gtkLib.handle, "gtk_clipboard_wait_for_text")
+  mustBind(gtk_clipboard_wait_for_image, gtkLib.handle, "gtk_clipboard_wait_for_image")
+  mustBind(gtk_clipboard_set_image, gtkLib.handle, "gtk_clipboard_set_image")
   mustBind(gtk_clipboard_clear, gtkLib.handle, "gtk_clipboard_clear")
   mustBind(gtk_clipboard_wait_for_contents, gtkLib.handle, "gtk_clipboard_wait_for_contents")
   mustBind(gtk_clipboard_set_with_data, gtkLib.handle, "gtk_clipboard_set_with_data")
@@ -454,6 +465,12 @@ proc ensureGtk*() =
   mustBind(gtk_selection_data_get_data, gtkLib.handle, "gtk_selection_data_get_data")
   mustBind(gtk_selection_data_get_length, gtkLib.handle, "gtk_selection_data_get_length")
   mustBind(gtk_selection_data_free, gtkLib.handle, "gtk_selection_data_free")
+  mustBind(gtk_selection_data_get_uris, gtkLib.handle, "gtk_selection_data_get_uris")
+  mustBind(gtk_selection_data_get_text, gtkLib.handle, "gtk_selection_data_get_text")
+  mustBind(gtk_drag_dest_set, gtkLib.handle, "gtk_drag_dest_set")
+  mustBind(gtk_drag_dest_find_target, gtkLib.handle, "gtk_drag_dest_find_target")
+  mustBind(gtk_drag_get_data, gtkLib.handle, "gtk_drag_get_data")
+  mustBind(gtk_drag_finish, gtkLib.handle, "gtk_drag_finish")
 
   gtkLoaded = true
 

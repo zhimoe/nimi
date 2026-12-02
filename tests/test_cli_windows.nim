@@ -13,6 +13,21 @@ proc le32(value: int): string =
   result.add char((value shr 24) and 0xff)
 
 suite "Windows packaging":
+  test "installer directives and document associations are separate lines":
+    let script = innoSetupScript("Nimi Test", "nimi-test", "test.nimi", "1.2.3",
+      @[FileType(extension: "nimidoc", mime: "application/vnd.nimi.document",
+                 name: "Nimi Document")], webView2 = true, arch = "arm64")
+    for line in ["AppName=Nimi Test", "AppVersion=1.2.3",
+                 "DefaultDirName={localappdata}\\Programs\\nimi-test",
+                 "OutputBaseFilename=nimi-test-setup-1.2.3",
+                 "Compression=lzma2/ultra64", "ArchitecturesAllowed=arm64",
+                 "ChangesAssociations=yes"]:
+      check line in script.splitLines()
+    check "OpenWithProgids\"; ValueType: string; ValueName: \"test.nimi.nimidoc\"" in script
+    check "\"\"\"{app}\\nimi-test.exe\"\" --nimi-open-file \"\"%1\"\"\"" in script
+    check "Get-AuthenticodeSignature" in script
+    check "PrepareToInstall" notin innoSetupScript("App", "app", "app", "1.0.0")
+
   test "PNG icon is wrapped in a single-entry ICO":
     let png = decode(onePixelPng)
     let ico = pngToIco(png)

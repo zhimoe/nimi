@@ -6,16 +6,18 @@
 
 #define TRAY_CALLBACK (WM_APP + 1)
 #define TRAY_ICON 1
-#define NOTIFICATION_ICON 2
 #define NOTIFICATION_TIMER 1
+#define NOTIFICATION_LINGER_MS 360000
 
 static HWND tray_window;
 static UINT taskbar_created;
 static HICON application_icon;
 static int owns_icon;
-static int has_tray, has_notification;
+static int has_tray;
+static UINT notification_icon, next_notification_icon = 1;
 static wchar_t tooltip[128];
 static NimiTrayActivate activate_tray;
+static NimiNotificationDone finish_notification;
 
 static NOTIFYICONDATAW icon_data(UINT id) {
     NOTIFYICONDATAW data = { .cbSize = sizeof(data), .hWnd = tray_window, .uID = id };
@@ -48,30 +50,33 @@ static int add_icon(UINT id) {
     return 0;
 }
 
-static void clear_notification(void) {
-    if (!has_notification) return;
-    has_notification = 0;
+static void clear_notification(int clicked) {
+    if (!notification_icon) return;
     KillTimer(tray_window, NOTIFICATION_TIMER);
-    NOTIFYICONDATAW data = icon_data(NOTIFICATION_ICON);
+    NOTIFYICONDATAW data = icon_data(notification_icon);
+    notification_icon = 0;
+    NimiNotificationDone done = finish_notification;
+    finish_notification = NULL;
     Shell_NotifyIconW(NIM_DELETE, &data);
+    if (done) done(clicked);
 }
 
 static LRESULT CALLBACK tray_proc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
     if (taskbar_created && message == taskbar_created) {
-        clear_notification();
+        clear_notification(0);
         if (has_tray) add_icon(TRAY_ICON);
         return 0;
     }
     if (message == WM_TIMER && wp == NOTIFICATION_TIMER) {
-        clear_notification();
+        clear_notification(0);
         return 0;
     }
     if (message == TRAY_CALLBACK) {
         UINT action = LOWORD(lp);
-        if (HIWORD(lp) == NOTIFICATION_ICON &&
+        if (notification_icon && HIWORD(lp) == notification_icon &&
             (action == NIN_BALLOONHIDE || action == NIN_BALLOONTIMEOUT ||
              action == NIN_BALLOONUSERCLICK)) {
-            clear_notification();
+            clear_notification(action == NIN_BALLOONUSERCLICK);
         } else if (HIWORD(lp) == TRAY_ICON && has_tray && activate_tray &&
                    (action == WM_CONTEXTMENU || action == NIN_SELECT || action == NIN_KEYSELECT)) {
             POINT point = { GET_X_LPARAM(wp), GET_Y_LPARAM(wp) };
@@ -152,28 +157,29 @@ unsigned nimi_tray_popup(void *menu, int x, int y) {
     return choice;
 }
 
-int nimi_tray_notify(const wchar_t *title, const wchar_t *text) {
+int nimi_tray_notify(const wchar_t *title, const wchar_t *text, NimiNotificationDone done) {
     if (!ensure_tray_window()) return 0;
-    UINT id = has_tray ? TRAY_ICON : NOTIFICATION_ICON;
-    if (id == NOTIFICATION_ICON && !has_notification) {
-        if (!add_icon(id)) return 0;
-        has_notification = 1;
-    }
+    clear_notification(0);
+    if (++next_notification_icon > 65535) next_notification_icon = 2;
+    UINT id = next_notification_icon;
+    if (!add_icon(id)) return 0;
+    notification_icon = id;
+    finish_notification = done;
     NOTIFYICONDATAW data = icon_data(id);
     data.uFlags = NIF_INFO;
     data.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
     copy_label(data.szInfoTitle, ARRAYSIZE(data.szInfoTitle), title);
     copy_label(data.szInfo, ARRAYSIZE(data.szInfo), text);
     int success = Shell_NotifyIconW(NIM_MODIFY, &data);
-    if (id == NOTIFICATION_ICON &&
-        (!success || (has_notification && !SetTimer(tray_window, NOTIFICATION_TIMER, 30000, NULL))))
-        clear_notification();
+    if (!success || (notification_icon && !SetTimer(tray_window, NOTIFICATION_TIMER,
+                                                    NOTIFICATION_LINGER_MS, NULL)))
+        clear_notification(0);
     return success;
 }
 
 void nimi_tray_shutdown(void) {
     if (!tray_window) return;
-    clear_notification();
+    clear_notification(0);
     nimi_tray_remove();
     DestroyWindow(tray_window);
     tray_window = NULL;

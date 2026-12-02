@@ -1,6 +1,6 @@
 # Nimi 设计文档
 
-> 更新于 2026-11-29 · 当前版本 **v0.6.0**（macOS、Windows、Linux 三平台 Preview）。
+> 更新于 2026-11-30 · 开发版 **v0.6.8**（macOS、Windows、Linux 三平台 Preview）。
 
 | 需求 | 入口 |
 |---|---|
@@ -59,6 +59,7 @@
 | [31 Windows 环境变量工具](31-windows-environment.md) | EnvMan 对等界面、HKCU/系统变量、导入导出 | 实现者、评审者 |
 | [32 Windows 框架状态](32-windows-framework.md) | Win32/WebView2/GDI/IME/菜单/打包与验证记录 | 实现者、评审者 |
 | [33 Linux 后端](33-linux-framework.md) | GTK3/Cairo/Pango、WebKitGTK、桌面 API、测试与未实现项 | 实现者、评审者 |
+| [34 架构审查与补齐路线](34-architecture-audit.md) | 全栈架构评估、P0–P2 源码缺陷清单与 v0.7–v1.0 能力补齐路线图 | 决策者、实现者 |
 | [Backlog](backlog/README.md) | Preview 版本范围、平台差距、里程碑状态与后续版本 | 所有人 |
 
 ## 阅读说明
@@ -85,4 +86,6 @@
 | 2026-11-22 | 官网与 README 改为三平台 Preview;未完成项集中到 `docs/backlog/`，新增 backlog 索引与平台清单 |
 | 2026-11-24 | 全量回检文档、官网和计划，补充跨平台快速开始、实现矩阵与 CI 证据。 |
 | 2026-11-28 | 发布 v0.2.0：补齐无 GC 跨线程 `SharedQueue`、类型化后台流式 IPC 与 `AbortSignal`、三端内存/动态多挂载点 VFS `FileServer`、桌面宿主标准库（`paths`/`shell`/`log`）及 `zig cc` 跨平台打包。 |
+| 2026-11-30 | v0.6.8 开发版补充文档级 IPC 隔离和流控、CLI 发布包源码、标签校验及三平台能力与验收记录。 |
 | 2026-11-29 | 发布 v0.6.0：全库架构降熵、规范化归一与单向依赖解耦（拆分 `cli/`、`core/window_*`、`core/ipc_*`、`ui/widgets` 与三端宿主子模块，消除全部逆向依赖）；新增 `scripts/check.sh` 三端 ~2s 静态门禁、`scripts/run_tests.nim` 测试自动发现、核心包局部 `README.md` 及 GitHub Actions 三平台 Release 自动发布工作流。 |
+| 2026-12-02 | 完成全栈架构深度审查，新增 [34 架构审查与补齐路线](34-architecture-audit.md)（P0–P2 缺陷清单与分阶段能力补齐计划）。 |

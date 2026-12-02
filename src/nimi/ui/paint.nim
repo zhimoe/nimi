@@ -421,9 +421,8 @@ proc paint*(n: Node, c: Context) =
 proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
   var currentClip = clip
   if n.key.len > 0:
-    if engine.hoverRects.len >= 4096:
-      engine.hoverRects.clear()
     engine.hoverRects[n.key] = Rect(x: n.x, y: n.y, w: n.w, h: n.h)
+    engine.hoverLayers[n.key] = layer
   if n.kind == nkScroll or n.clipChildren:
     currentClip = intersect(clip, Rect(x: n.x, y: n.y, w: n.w, h: n.h))
   if n.kind == nkScroll:

@@ -15,15 +15,15 @@
 
 ## WebView 与输入
 
-- 下载、权限请求、context menu、多窗口 `window.open`。
+- WebView 上下文菜单、由应用管理的多窗口体验、更多系统权限类型。
 - IME `delete-surrounding`、真实中文/日文/韩文候选窗验收。
-- 独立会话 Cookie 写入/删除；自定义协议多 root/Range/缓存。
+- 独立会话 Cookie 写入和删除、自定义协议缓存策略，以及 WebKitGTK 4.0 媒体兼容性。
 
 ## 桌面 API 与打包
 
-- 登录项：XDG autostart 与 `--nimi-opened-at-login` 标记；当前 `setOpenAtLogin` 抛不支持。
+- GNOME/KDE 的 XDG Autostart 实际登录、禁用和再次启用验收。
 - `WindowOptions.consumeActivationClick` 暂忽略。
-- 拖放、剪贴板图片/文件、Power/Network/Secrets、最近文档。
+- 作为拖放源、Power/Network/Secrets、最近文档。
 - 在 GNOME/KDE 分别安装 `.deb` 并验证启动、系统依赖和 URL scheme 注册。
 - PKGBUILD/AppImage、签名与自动更新。
 

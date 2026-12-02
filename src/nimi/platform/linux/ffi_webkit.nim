@@ -34,6 +34,26 @@ var
   webkit_web_view_call_async_javascript_function_finish*: proc(
     view, result: pointer, error: ptr pointer): pointer {.cdecl.}
   webkit_web_view_get_title*: proc(view: pointer): cstring {.cdecl.}
+  webkit_web_view_get_uri*: proc(view: pointer): cstring {.cdecl.}
+  webkit_navigation_policy_decision_get_navigation_action*: proc(decision: pointer): pointer {.cdecl.}
+  webkit_navigation_action_get_request*: proc(action: pointer): pointer {.cdecl.}
+  webkit_navigation_action_is_user_gesture*: proc(action: pointer): cint {.cdecl.}
+  webkit_uri_request_get_uri*: proc(request: pointer): cstring {.cdecl.}
+  webkit_policy_decision_ignore*: proc(decision: pointer) {.cdecl.}
+  webkit_policy_decision_download*: proc(decision: pointer) {.cdecl.}
+  webkit_response_policy_decision_is_mime_type_supported*: proc(decision: pointer): cint {.cdecl.}
+  webkit_response_policy_decision_is_main_frame_main_resource*: proc(decision: pointer): cint {.cdecl.}
+  webkit_permission_request_allow*, webkit_permission_request_deny*:
+    proc(request: pointer) {.cdecl.}
+  webkit_user_media_permission_request_get_type*: proc(): culong {.cdecl.}
+  webkit_geolocation_permission_request_get_type*: proc(): culong {.cdecl.}
+  webkit_notification_permission_request_get_type*: proc(): culong {.cdecl.}
+  webkit_user_media_permission_is_for_audio_device*: proc(request: pointer): cint {.cdecl.}
+  webkit_user_media_permission_is_for_video_device*: proc(request: pointer): cint {.cdecl.}
+  webkit_download_get_web_view*, webkit_download_get_request*:
+    proc(download: pointer): pointer {.cdecl.}
+  webkit_download_set_destination*: proc(download: pointer, destination: cstring) {.cdecl.}
+  webkit_download_cancel*: proc(download: pointer) {.cdecl.}
   webkit_web_context_get_default*: proc(): pointer {.cdecl.}
   webkit_web_context_register_uri_scheme*: proc(context: pointer, scheme: cstring,
                                                 callback: pointer, data: pointer,
@@ -137,6 +157,36 @@ proc ensureWebKit*(): bool =
                  webkitLib.handle,
                  "webkit_web_view_call_async_javascript_function_finish")
     mustBind(webkit_web_view_get_title, webkitLib.handle, "webkit_web_view_get_title")
+    mustBind(webkit_web_view_get_uri, webkitLib.handle, "webkit_web_view_get_uri")
+    mustBind(webkit_navigation_policy_decision_get_navigation_action, webkitLib.handle,
+             "webkit_navigation_policy_decision_get_navigation_action")
+    mustBind(webkit_navigation_action_get_request, webkitLib.handle,
+             "webkit_navigation_action_get_request")
+    mustBind(webkit_navigation_action_is_user_gesture, webkitLib.handle,
+             "webkit_navigation_action_is_user_gesture")
+    mustBind(webkit_uri_request_get_uri, webkitLib.handle, "webkit_uri_request_get_uri")
+    mustBind(webkit_policy_decision_ignore, webkitLib.handle, "webkit_policy_decision_ignore")
+    mustBind(webkit_policy_decision_download, webkitLib.handle, "webkit_policy_decision_download")
+    mustBind(webkit_response_policy_decision_is_mime_type_supported, webkitLib.handle,
+             "webkit_response_policy_decision_is_mime_type_supported")
+    bindOptional(webkit_response_policy_decision_is_main_frame_main_resource,
+                 webkitLib.handle, "webkit_response_policy_decision_is_main_frame_main_resource")
+    mustBind(webkit_permission_request_allow, webkitLib.handle, "webkit_permission_request_allow")
+    mustBind(webkit_permission_request_deny, webkitLib.handle, "webkit_permission_request_deny")
+    mustBind(webkit_user_media_permission_request_get_type, webkitLib.handle,
+             "webkit_user_media_permission_request_get_type")
+    mustBind(webkit_geolocation_permission_request_get_type, webkitLib.handle,
+             "webkit_geolocation_permission_request_get_type")
+    mustBind(webkit_notification_permission_request_get_type, webkitLib.handle,
+             "webkit_notification_permission_request_get_type")
+    mustBind(webkit_user_media_permission_is_for_audio_device, webkitLib.handle,
+             "webkit_user_media_permission_is_for_audio_device")
+    mustBind(webkit_user_media_permission_is_for_video_device, webkitLib.handle,
+             "webkit_user_media_permission_is_for_video_device")
+    mustBind(webkit_download_get_web_view, webkitLib.handle, "webkit_download_get_web_view")
+    mustBind(webkit_download_get_request, webkitLib.handle, "webkit_download_get_request")
+    mustBind(webkit_download_set_destination, webkitLib.handle, "webkit_download_set_destination")
+    mustBind(webkit_download_cancel, webkitLib.handle, "webkit_download_cancel")
     mustBind(webkit_web_context_get_default, webkitLib.handle,
              "webkit_web_context_get_default")
     mustBind(webkit_web_context_register_uri_scheme, webkitLib.handle,

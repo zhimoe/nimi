@@ -1,4 +1,4 @@
-import std/unittest
+import std/[os, tempfiles, unittest]
 
 import nimi/core/screen
 import nimi/core/theme
@@ -6,11 +6,42 @@ import nimi/core/menu
 import nimi/core/shortcut
 import nimi/core/cookie
 import nimi/core/watch
-import nimi/platform/contract
+import nimi/platform/[contract, desktopdata, pagepolicy]
 import nimi/scene/scene
 
 var displayChanged: proc() {.closure.}
 var themeChanged: proc() {.closure.}
+
+suite "desktop file and permission policy":
+  test "file launches accept existing local files and reject remote file URLs":
+    let directory = createTempDir("nimi-launch-files-", "")
+    defer: removeDir(directory)
+    let filename = "File With Spaces.nimidoc"
+    let path = directory / filename
+    writeFile(path, "document")
+    check launchFiles(["--nimi-open-file", filename, path, "missing.nimidoc",
+      "file://remote.example/Test.nimidoc"], directory) == @[path]
+    when not defined(windows):
+      check filePathFromUri(localFileUri(path)) == path
+
+  test "permission handlers run only for supported permissions on trusted origins":
+    var observed: seq[PagePermissionRequest]
+    let options = PageOptions(trustedOrigins: @["https://example.com:443"],
+      onPermission: proc(request: PagePermissionRequest): bool =
+        observed.add request
+        request.kinds == {ppCamera})
+    let policy = pageTrust(PlatformWindowOptions(page: options))
+    let camera = PagePermissionRequest(origin: "https://example.com/some-page", kinds: {ppCamera})
+    check options.allowsPermission(policy, "https://example.com", camera)
+    check observed[0].origin == "https://example.com"
+    check not options.allowsPermission(policy, "https://example.com.evil", camera)
+    check not options.allowsPermission(policy, "https://example.com", PagePermissionRequest(
+      origin: "https://example.com:444", kinds: {ppCamera}))
+    check not options.allowsPermission(policy, "https://example.com", PagePermissionRequest(
+      origin: "https://example.com", kinds: {ppOther}))
+    check observed.len == 1
+    expect BackendError:
+      discard pageTrust(PlatformWindowOptions(page: PageOptions(trustedOrigins: @["https://example.com/path"])))
 
 proc fakeBackend(): Backend =
   result = Backend(name: "fake")

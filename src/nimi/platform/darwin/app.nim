@@ -1,7 +1,8 @@
 ## NSApplication lifecycle and the macOS Backend implementation.
 
 import ../[contract, unsupported]
-import ./[clipboard, cookie, desktop, dialogs, login, menu, nowplaying, objc, shortcuts, tray, types, watch, window]
+import ./[clipboard, cookie, desktop, dialogs, login, menu, notification,
+          nowplaying, objc, shortcuts, tray, types, watch, window]
 
 const
   NimiAppDelegateClass = "NimiAppDelegate"
@@ -68,6 +69,21 @@ proc appOpenURLs(self: Id, cmd: SEL, application: Id, urls: Id) {.cdecl.} =
     if text.len > 0:
       gState.handler.openURL(text)
 
+proc appOpenFiles(self: Id, cmd: SEL, application, filenames: Id) {.cdecl.} =
+  if gState == nil or gState.handler.openFiles == nil:
+    sendVoidInt(application, sel("replyToOpenOrPrint:"), 2)
+    return
+  var paths: seq[string]
+  let count = int(sendInt(filenames, sel("count")))
+  for i in 0 ..< count:
+    let path = goString(sendIdUInt(filenames, sel("objectAtIndex:"), NSUInteger(i)))
+    if path.len > 0: paths.add path
+  try:
+    gState.handler.openFiles(paths)
+    sendVoidInt(application, sel("replyToOpenOrPrint:"), 0)
+  except CatchableError:
+    sendVoidInt(application, sel("replyToOpenOrPrint:"), 2)
+
 proc appShouldTerminateAfterLastWindowClosed(self: Id, cmd: SEL,
                                             sender: Id): bool {.cdecl.} =
   result = false
@@ -110,6 +126,8 @@ proc initApp(state: DarwinState, h: AppHandler, opts: AppOptions) =
       cast[pointer](appWillTerminate), "v@:@"),
     ("application:openURLs:",
       cast[pointer](appOpenURLs), "v@:@@"),
+    ("application:openFiles:",
+      cast[pointer](appOpenFiles), "v@:@@"),
     ("applicationShouldTerminateAfterLastWindowClosed:",
       cast[pointer](appShouldTerminateAfterLastWindowClosed), "c@:@"),
   ])
@@ -126,7 +144,7 @@ proc newDarwinBackend*(): Backend =
   let state = DarwinState(nextWindowId: 1)
   result = newUnsupportedBackend("darwin")
   result.name = "darwin/wkwebview"
-  result.shutdown = proc() = discard
+  result.shutdown = proc() = shutdownNotifications()
   result.capabilities = proc(): set[PlatformCapability] =
     {pcWebView, pcNativeUI, pcCustomScheme, pcTray, pcNotification,
      pcGlobalShortcut, pcLoginItem, pcNowPlaying, pcFileWatch,
@@ -146,26 +164,7 @@ proc newDarwinBackend*(): Backend =
   result.watchFiles = proc(path: string,
                            h: proc(e: PlatformFileEvent)): NativeFileWatcher =
     watchFiles(path, h)
-  result.notify = proc(n: PlatformNotification) =
-    let noteClass =
-      try: loadClass("NSUserNotification")
-      except ValueError: nil
-    if noteClass == nil:
-      return
-    let note = send0(noteClass, sel("new"))
-    if note == nil:
-      return
-    if n.title.len > 0:
-      sendVoidId(note, sel("setTitle:"), nsString(n.title))
-    if n.subtitle.len > 0:
-      sendVoidId(note, sel("setSubtitle:"), nsString(n.subtitle))
-    if n.body.len > 0:
-      sendVoidId(note, sel("setInformativeText:"), nsString(n.body))
-    let center = send0(loadClass("NSUserNotificationCenter"),
-                       sel("defaultUserNotificationCenter"))
-    if center != nil:
-      sendVoidId(center, sel("deliverNotification:"), note)
-    release(note)
+  result.notify = proc(n: PlatformNotification) = sendNotification(n)
   result.init = proc(h: AppHandler, opts: AppOptions) =
     initApp(state, h, opts)
   result.run = proc() =

@@ -1,6 +1,7 @@
-import std/[json, strutils, unittest]
+import std/[json, os, strutils, unittest]
 
-import nimi/core/ipc
+import nimi/core/[ipc, ipcpool, loop, window]
+import nimi/platform/[contract, unsupported]
 
 type
   Note = object
@@ -100,3 +101,83 @@ suite "background ipc merging":
     check ts.count("export const Mixed") == 1
     check "ping(): Promise<string>" in ts
     check "slow(): Promise<string>" in ts
+
+type
+  ErrorDemo = ref object
+
+proc failStructured(self: ErrorDemo, code: string): string =
+  raise newIpcError(code, "structured failure", "retry later")
+
+proc bgFailStructured(args: string, ctx: IpcCallContext): string {.gcsafe.} =
+  let parsed = parseArgsArray(args)
+  raise newIpcError(parsed[0].getStr, "bg failure", "check network")
+
+suite "structured IpcAppError and malformed message handling":
+  test "sync and background IpcAppError propagate kind and hint to bridge":
+    let prevBackend = currentBackend
+    defer: currentBackend = prevBackend
+    var evalScripts: seq[string]
+    let fake = newUnsupportedBackend("fake")
+    fake.newWindow = proc(opts: PlatformWindowOptions,
+                          h: WindowHandler): NativeWindow =
+      let nw = newUnsupportedNativeWindow("fake")
+      nw.id = h.windowId
+      nw.eval = proc(js: string) = evalScripts.add js
+      nw
+    currentBackend = fake
+
+    bindService(ErrorDemo(), failStructured)
+    bindBackgroundService("ErrorDemo", [
+      backgroundMethod("bgFail", bgFailStructured,
+        params = [ParamDef(name: "code", typ: "string")],
+        resultType = "string")
+    ])
+
+    let win = newWindow(WindowOptions(title: "ErrTest", html: "<p>ok</p>"))
+    defer: win.fireClosed()
+    let pageId = "0123456789abcdef0123456789abcdef"
+    win.handleMessage(win.secret & $(%*{"k": win.token, "p": pageId, "t": "hello"}))
+
+    # Sync structured error
+    evalScripts.setLen(0)
+    win.handleMessage(win.secret & $(%*{
+      "k": win.token, "p": pageId, "t": "call",
+      "id": 1, "method": "ErrorDemo.failStructured", "args": ["not_found"]
+    }))
+    check evalScripts.len == 1
+    check "\"kind\":\"not_found\"" in evalScripts[0]
+    check "\"hint\":\"retry later\"" in evalScripts[0]
+    check "\"message\":\"structured failure\"" in evalScripts[0]
+
+    # Malformed calls without id or with empty method do not crash
+    evalScripts.setLen(0)
+    win.handleMessage(win.secret & $(%{
+      "k": %win.token, "p": %pageId, "t": %"call"
+    }))
+    check evalScripts.len == 0
+    win.handleMessage(win.secret & $(%{
+      "k": %win.token, "p": %pageId, "t": %"call", "id": %2, "method": %""
+    }))
+    check evalScripts.len == 1
+    check "invalid IPC method name" in evalScripts[0]
+
+    # Background structured error
+    initLoop()
+    resetIpcPoolForTests()
+    evalScripts.setLen(0)
+    win.handleMessage(win.secret & $(%*{
+      "k": win.token, "p": pageId, "t": "call",
+      "id": 3, "method": "ErrorDemo.bgFail", "args": ["offline"]
+    }))
+    var tries = 0
+    while evalScripts.len == 0 and tries < 200:
+      drainIpcPool()
+      inc tries
+      if evalScripts.len == 0:
+        sleep(5)
+    shutdownIpcPool(500)
+    resetIpcPoolForTests()
+    check evalScripts.len == 1
+    check "\"kind\":\"offline\"" in evalScripts[0]
+    check "\"hint\":\"check network\"" in evalScripts[0]
+    check "\"message\":\"bg failure\"" in evalScripts[0]

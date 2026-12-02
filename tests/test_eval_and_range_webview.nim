@@ -113,13 +113,36 @@ suite "webViewAvailable and Window.eval results":
     nativeWin.fireClosed()
 
 when defined(macosx) or defined(linux) or defined(windows):
-  import std/[monotimes, times]
+  import std/[atomics, monotimes, nativesockets, net, times]
   when defined(macosx):
     import nimi/platform/darwin/[app as backendApp, objc]
   elif defined(linux):
     import nimi/platform/linux/app as backendApp
   else:
     import nimi/platform/windows/app as backendApp
+
+  var stoppedStreams: Atomic[int]
+  var allowOldStreamToFinish, oldStreamFinished: Atomic[bool]
+
+  proc streamForTest(args: string, ctx: IpcCallContext): string {.gcsafe.} =
+    let label = parseJson(args)[0].getStr()
+    if ctx.sendChunk(repeat(' ', 1024 * 1024 + 1) & "null"):
+      raise newException(ValueError, "Oversized chunk was accepted")
+    for i in 1 .. 2:
+      if not ctx.sendChunk($(%(label & $i))):
+        discard stoppedStreams.fetchAdd(1)
+        if label == "old":
+          while not allowOldStreamToFinish.load():
+            sleep(5)
+          oldStreamFinished.store(true)
+        return $(%"stopped")
+    $(%label)
+
+  bindBackgroundService("WebViewTest", [
+    backgroundMethod("stream", streamForTest,
+      params = [ParamDef(name: "label", typ: "string")], resultType = "string",
+      timeoutMs = 12000)
+  ])
 
   proc pumpRunLoop(backend: Backend, until: proc(): bool, timeoutMs = 5000): bool =
     let deadline = getMonoTime() + initDuration(milliseconds = timeoutMs)
@@ -134,7 +157,151 @@ when defined(macosx) or defined(linux) or defined(windows):
         backend.step()
         sleep(10)
       drainMain()
+      drainIpcPool()
+      drainPageEvents()
     until()
+
+  type PolicyFixture = tuple[port: ptr Channel[int], stop: ptr Atomic[bool],
+                             redirectPort: ptr Atomic[int]]
+
+  proc servePolicyFixture(context: PolicyFixture) {.thread.} =
+    let server = newSocket()
+    defer: server.close()
+    try:
+      server.bindAddr(Port(0), "127.0.0.1")
+      server.listen()
+    except OSError:
+      context.port[].send(0)
+      return
+    context.port[].send(int(server.getLocalAddr()[1]))
+    while not context.stop[].load():
+      var readable = @[server.getFd()]
+      if selectRead(readable, 50) <= 0: continue
+      var client: Socket
+      try:
+        server.accept(client)
+        let request = client.recvLine(timeout = 1500)
+        while client.recvLine(timeout = 1500) notin ["", "\r\n"]: discard
+        if request.startsWith("GET /redirect "):
+          client.send("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:" &
+            $context.redirectPort[].load() & "/outside\r\n" &
+            "Connection: close\r\nContent-Length: 0\r\n\r\n")
+          continue
+        let attachment = request.startsWith("GET /attachment ")
+        let body = if attachment: "Nimi download fixture"
+                   else: "<!doctype html><title>WebView policy fixture</title>"
+        let headers = if attachment: "Content-Type: application/octet-stream\r\n" &
+          "Content-Disposition: attachment; filename=nimi-test.bin\r\n"
+          else: "Content-Type: text/html; charset=utf-8\r\n"
+        client.send("HTTP/1.1 200 OK\r\n" & headers &
+          "Connection: close\r\nContent-Length: " & $body.len & "\r\n\r\n" & body)
+      except CatchableError:
+        discard
+      finally:
+        if client != nil: client.close()
+
+  suite "native WebView permission boundary":
+    test "trusts only the configured top-level origin and guards host events":
+      when defined(linux):
+        putEnv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")
+        putEnv("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+      require webViewAvailable()
+      let tempRoot = createTempDir("nimi-page-policy-", "")
+      defer:
+        try: removeDir(tempRoot)
+        except OSError: discard
+      var port: Channel[int]
+      port.open()
+      defer: port.close()
+      var stop: Atomic[bool]
+      var redirectPort: Atomic[int]
+      var first, second: Thread[PolicyFixture]
+      createThread(first, servePolicyFixture, (addr port, addr stop, addr redirectPort))
+      let firstPort = port.recv()
+      createThread(second, servePolicyFixture, (addr port, addr stop, addr redirectPort))
+      let secondPort = port.recv()
+      redirectPort.store(secondPort)
+      defer:
+        stop.store(true)
+        joinThread(first)
+        joinThread(second)
+      require firstPort > 0 and secondPort > 0
+      let trusted = "http://127.0.0.1:" & $firstPort
+
+      let previous = currentBackend
+      let backend =
+        when defined(macosx): backendApp.newDarwinBackend()
+        elif defined(linux): backendApp.newLinuxBackend()
+        else: backendApp.newWindowsBackend()
+      backend.init(AppHandler(), AppOptions(name: "Nimi Page Policy",
+                                            identifier: "com.nimi.test.policy"))
+      currentBackend = backend
+      defer:
+        backend.shutdown()
+        currentBackend = previous
+
+      let destination = tempRoot / "download.bin"
+      var navigationBlocked = false
+      let win = newWindow(WindowOptions(url: trusted & "/page", session: smEphemeral,
+        page: PageOptions(trustedOrigins: @[trusted],
+          preload: "window.preloadedByNimi = true;",
+          onNavigate: proc(request: PageNavigation): bool =
+            if request.url.endsWith("/blocked"):
+              navigationBlocked = true
+              return false
+            true,
+          onDownload: proc(request: PageDownloadRequest): string =
+            if request.url == trusted & "/attachment": destination else: "")))
+      defer:
+        if not win.isClosed(): win.destroy()
+
+      proc getValue[T](js: string): T =
+        let f = evalAsFuture[T](win, js)
+        require pumpRunLoop(backend, proc(): bool = f.finished, 6000)
+        f.read()
+
+      require pumpRunLoop(backend, proc(): bool = win.ipcPageId.len > 0, 12000)
+      check getValue[bool]("window.preloadedByNimi === true && typeof window.nimi.call === 'function'")
+      check getValue[bool]("""
+        new Promise(resolve => {
+          const frame = document.createElement('iframe');
+          frame.onload = () => resolve(typeof frame.contentWindow.nimi === 'undefined');
+          frame.src = '/frame';
+          document.body.append(frame);
+        })
+      """)
+      win.loadURL(trusted & "/blocked")
+      require pumpRunLoop(backend, proc(): bool = navigationBlocked)
+      check getValue[string]("location.pathname") == "/page"
+
+      win.loadURL(trusted & "/attachment")
+      require pumpRunLoop(backend, proc(): bool =
+        fileExists(destination) and readFile(destination) == "Nimi download fixture", 10000)
+
+      win.loadURL(trusted & "/redirect")
+      var onOutside = false
+      let deadline = getMonoTime() + initDuration(seconds = 12)
+      while not onOutside and getMonoTime() < deadline:
+        let f = evalAsFuture[bool](win, "location.pathname === '/outside' && document.readyState === 'complete'")
+        discard pumpRunLoop(backend, proc(): bool = f.finished, 3000)
+        onOutside = f.finished and not f.failed and f.read()
+      require onOutside
+      check getValue[bool]("typeof window.nimi === 'undefined' && typeof window.preloadedByNimi === 'undefined'")
+      discard getValue[bool]("(window.__nimi = {_event: () => window.receivedEvent = true}, true)")
+      win.emitPage("secret-event", %*"host data")
+      check getValue[bool]("typeof window.receivedEvent === 'undefined'")
+
+      let inline = newWindow(WindowOptions(
+        html: "<script>window.bridgeAtLoad = typeof window.nimi</script>",
+        page: PageOptions(preload: "window.inlinePreload = true;",
+          onNavigate: proc(request: PageNavigation): bool = request.url == "about:blank")))
+      defer:
+        if not inline.isClosed(): inline.destroy()
+      require pumpRunLoop(backend, proc(): bool = inline.ipcPageId.len > 0, 12000)
+      let inlineReady = evalAsFuture[bool](inline,
+        "window.inlinePreload === true && window.bridgeAtLoad === 'object'")
+      require pumpRunLoop(backend, proc(): bool = inlineReady.finished)
+      check inlineReady.read()
 
   suite "native WebView eval and HTTP Range":
     test "evaluates JavaScript and serves byte ranges over the app scheme":
@@ -199,6 +366,8 @@ when defined(macosx) or defined(linux) or defined(windows):
       defer:
         if not win.isClosed():
           win.destroy()
+        allowOldStreamToFinish.store(true)
+        shutdownIpcPool()
 
       # Wait for initial document load using heap-backed Future (never dangling).
       var titleVal = ""
@@ -302,10 +471,14 @@ when defined(macosx) or defined(linux) or defined(windows):
                 clearTimeout(timeout);
                 reject(new Error(tag + ' load error: ' + media.error?.message));
               };
-              media.onloadedmetadata = () => { media.currentTime = 4.5; };
+              const position = 4.5;
+              media.addEventListener('canplay', () => { media.currentTime = position; },
+                                     {once: true});
               media.onseeked = () => {
+                // WebKit can emit a seeked event for initial positioning at 0.
+                if (Math.abs(media.currentTime - position) >= 0.05) return;
                 clearTimeout(timeout);
-                resolve({duration: media.duration, position: media.currentTime});
+                resolve({tag, duration: media.duration, position: media.currentTime});
                 media.remove();
               };
               media.src = window.nimi.fileURL(path);
@@ -316,6 +489,7 @@ when defined(macosx) or defined(linux) or defined(windows):
       """)
       require pumpRunLoop(backend, proc(): bool = media.finished, 15000)
       for playback in media.read():
+        checkpoint playback["tag"].getStr()
         check abs(playback["duration"].getFloat() - 6) < 0.05
         check abs(playback["position"].getFloat() - 4.5) < 0.05
 
@@ -326,12 +500,92 @@ when defined(macosx) or defined(linux) or defined(windows):
 
       let navigating = win.evalFuture(
         "new Promise(() => { window.evalStarted = true; })")
-      let started = evalAsFuture[bool](win, "window.evalStarted === true")
+      let oldPageId = win.ipcPageId
+      require oldPageId.len > 0
+      let beforeNavigation = stoppedStreams.load()
+      let started = win.evalFuture("""
+        (async () => {
+          await new Promise(entered => {
+            window.nimi.stream("WebViewTest.stream", {
+              args: ["old"],
+              onChunk: () => { entered(); return new Promise(() => {}); }
+            }).catch(() => {});
+          });
+          return window.evalStarted === true;
+        })()
+      """)
       require pumpRunLoop(backend, proc(): bool = started.finished)
-      require started.read()
+      require started.read().getBool()
       win.loadURL("nimi://app/index.html?navigation")
       require pumpRunLoop(backend, proc(): bool = navigating.finished)
       check navigating.failed
+      require pumpRunLoop(backend, proc(): bool =
+        win.ipcPageId.len > 0 and win.ipcPageId != oldPageId and
+        stoppedStreams.load() == beforeNavigation + 1)
+
+      let stream = win.evalFuture("""
+        (async () => {
+          const chunks = [];
+          let release;
+          const hold = new Promise(resolve => { release = resolve; });
+          let entered;
+          const firstChunk = new Promise(resolve => { entered = resolve; });
+          const done = window.nimi.stream("WebViewTest.stream", {
+            args: ["new"],
+            onChunk: async chunk => {
+              chunks.push(chunk);
+              if (chunks.length === 1) {
+                entered();
+                await hold;
+              }
+            }
+          });
+          await firstChunk;
+          await new Promise(resolve => setTimeout(resolve, 100));
+          await new Promise(resolve => { window.releaseNewChunk = resolve; });
+          const whileWaiting = chunks.slice();
+          release();
+          return {whileWaiting, result: await done, chunks};
+        })()
+      """)
+      let waiting = evalAsFuture[bool](win, """
+        (async () => {
+          while (!window.releaseNewChunk) await new Promise(resolve => setTimeout(resolve, 10));
+          return true;
+        })()
+      """)
+      require pumpRunLoop(backend, proc(): bool = waiting.finished)
+      require waiting.read()
+      allowOldStreamToFinish.store(true)
+      require pumpRunLoop(backend, proc(): bool = oldStreamFinished.load())
+      win.eval("window.releaseNewChunk()")
+      require pumpRunLoop(backend, proc(): bool = stream.finished)
+      let delivered = stream.read()
+      check delivered["whileWaiting"] == %*["new1"]
+      check delivered["chunks"] == %*["new1", "new2"]
+      check delivered["result"].getStr() == "new"
+
+      let abort = win.evalFuture("""
+        (async () => {
+          const controller = new AbortController();
+          try {
+            await window.nimi.stream("WebViewTest.stream", {
+              args: ["abort"],
+              signal: controller.signal,
+              onChunk: () => {
+                controller.abort();
+                return new Promise(() => {});
+              }
+            });
+            return "unexpected completion";
+          } catch (e) {
+            return e.message;
+          }
+        })()
+      """)
+      require pumpRunLoop(backend, proc(): bool =
+        abort.finished and stoppedStreams.load() == beforeNavigation + 2)
+      check abort.read().getStr() == "IPC call cancelled"
 
       let pending = win.evalFuture("new Promise(() => {})")
       win.close()

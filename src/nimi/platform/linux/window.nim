@@ -6,7 +6,7 @@ when not defined(linux):
 import std/[monotimes, tables, unicode]
 
 import ../[contract, unsupported]
-import ./[ffi, ime, menu, state, webview]
+import ./[drop, ffi, ime, menu, page, state, webview]
 
 const
   GdkEventPropagate = 0
@@ -283,6 +283,7 @@ proc onDestroy(widget, data: pointer) {.cdecl.} =
   if w == nil or w.closed:
     return
   w.closed = true
+  disconnectPagePolicy(w.webview)
   cancelLinuxWindowEvals(w.id)
   if w.animationSource != 0:
     discard g_source_remove(w.animationSource)
@@ -440,6 +441,7 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
         raise newException(BackendError, "Cannot create the GTK drawing area")
       w.drawing = drawing
       w.content = drawing
+      if opts.acceptDrops: connectDrop(w, drawing)
       gtk_widget_set_can_focus(drawing, 1)
       gtk_widget_add_events(drawing, GdkPointerMotionMask or
         GdkButtonPressMask or GdkButtonReleaseMask or GdkScrollMask or

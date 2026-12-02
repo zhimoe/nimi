@@ -1,6 +1,6 @@
 # Nimi 架构设计
 
-> 2026-11-29 复核（v0.6.0）。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo；模块边界、单向依赖与独立验证命令详见各核心包目录下的 `README.md`（[core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md)）及 [开发基线](28-remediation-status.md)。
+> 2026-11-30 更新（v0.6.8 开发版）。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo。模块边界与验证见 [core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md) 与 [开发基线](28-remediation-status.md)。
 
 > 2026-11-06 重评：本文包含目标设计，不能作为当前 API/线程安全/兼容性承诺。实现边界与后续验收以 [整改基线](28-remediation-status.md) 为准；历史工期不作为剩余工期。
 
@@ -161,6 +161,10 @@ nimi/
 
 ## 3. 分层与数据流
 
+窗口、菜单等宿主操作由共享契约调用。[`core/app.nim`](../src/nimi/core/app.nim) 是平台装配入口，编译期选择后端工厂、原生唤醒函数和默认渲染器。它也直接调用平台模块，供 `app.run()` 前探测 WebView Runtime、查询或配置登录项。平台包依赖方向保持向下，原生 UI 通过 `nimi/ui` 额外导入。
+
+跨平台 `requestSingleInstanceLock()` 由应用在 `app.run()` 前显式调用。默认使用应用标识符，未配置时回退到可执行文件路径，也可传入自定义 key。Linux GTK 启动还保留按可执行文件路径注册的 D-Bus 服务，供同一安装路径的自动激活和深链转发。需要跨平台转发完整参数和工作目录的应用应显式调用锁接口。两条路径的 Linux 行为见 [单实例与深链](33-linux-framework.md#281-单实例与深链)。
+
 ### 3.1 WebView 路径
 
 ```text
@@ -173,8 +177,8 @@ nimi/
 
 - `core` 维护窗口/页面注册表、事件、退出流程、IPC 路由、协议、信任检查。
 - `platform` 契约同步、主线程专属;后端把 `WindowOptions` 翻译成 `NSWindow`/`HWND`/`GtkWindow`。
-- 页面端 `bridge.js` 提供 `window.nimi`(兼容别名 `window.mygo`),消息经原生 webview 的 message handler 进入 `WindowHandler.message`。
-- 绑定方法在工作线程执行;结果编码成 JSON 后回主线程批量 `eval`。
+- Bridge 在顶层文档注入 `window.nimi`，兼容别名为 `window.mygo`。文档激活和离开消息经 `WindowHandler.message` 同步给宿主，后台请求、分块和响应关联到发起文档。
+- `bindService` 在 UI 线程执行，`bindBackground` 在工作池执行。流式任务每次最多提交一个 1 MiB 分块，下一块等待页面处理完成并确认。导航、取消、超时和关窗会唤醒等待中的工作者。详见 [异步 IPC](29-async-ipc.md)。
 
 ### 3.2 原生 UI 路径
 

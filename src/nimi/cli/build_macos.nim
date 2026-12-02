@@ -1,6 +1,6 @@
 ## `nimi build` for macOS: `.app` bundle, dylib rebasing, codesign, DMG, notarization.
 
-import std/[os, osproc, strutils, tables]
+import std/[os, osproc, strutils, tables, tempfiles, xmltree]
 
 import ./config
 
@@ -140,8 +140,42 @@ proc makeDmg(cfg: Config, appPath, outRoot: string): string =
       " " & quoteShell(dmg))
   result = dmg
 
+proc documentTypes(cfg: Config): string =
+  if cfg.fileTypes.len == 0: return
+  var declarations: string
+  result = "  <key>CFBundleDocumentTypes</key><array>\n"
+  for kind in cfg.fileTypes:
+    let identifier = xmltree.escape(cfg.identifier & "." & kind.extension)
+    let name = xmltree.escape(kind.name)
+    result.add "    <dict><key>CFBundleTypeName</key><string>" & name &
+      "</string><key>CFBundleTypeRole</key><string>Editor</string>" &
+      "<key>LSHandlerRank</key><string>Alternate</string>" &
+      "<key>LSItemContentTypes</key><array><string>" & identifier &
+      "</string></array></dict>\n"
+    declarations.add "    <dict><key>UTTypeIdentifier</key><string>" & identifier &
+      "</string><key>UTTypeDescription</key><string>" & name &
+      "</string><key>UTTypeConformsTo</key><array><string>public.data</string></array>" &
+      "<key>UTTypeTagSpecification</key><dict>" &
+      "<key>public.filename-extension</key><array><string>" & xmltree.escape(kind.extension) &
+      "</string></array><key>public.mime-type</key><string>" & xmltree.escape(kind.mime) &
+      "</string></dict></dict>\n"
+  result.add "  </array>\n  <key>UTExportedTypeDeclarations</key><array>\n" &
+    declarations & "  </array>\n"
+
+proc notarize(cfg: Config, submitted, stapleTarget: string) =
+  discard runChecked("xcrun notarytool submit " & quoteShell(submitted) &
+    " --keychain-profile " & quoteShell(cfg.keychainProfile) & " --wait")
+  discard runChecked("xcrun stapler staple " & quoteShell(stapleTarget))
+  discard runChecked("xcrun stapler validate " & quoteShell(stapleTarget))
+
 proc runBuildMacos*(dir: string) =
-  let cfg = loadConfig(dir)
+  var cfg = loadConfig(dir)
+  cfg.signingIdentity = getEnv("NIMI_MACOS_SIGNING_IDENTITY", cfg.signingIdentity)
+  cfg.keychainProfile = getEnv("NIMI_MACOS_NOTARY_PROFILE", cfg.keychainProfile)
+  cfg.notarize = cfg.notarize or cfg.keychainProfile.len > 0
+  if cfg.notarize and (cfg.signingIdentity == "-" or cfg.signingIdentity.len == 0 or
+                       cfg.keychainProfile.len == 0):
+    raise fail("macOS notarization requires a Developer ID identity and a notarytool profile")
   runBeforeBuild(cfg)
   let mainPath = cfg.projectDir / cfg.main
   if not fileExists(mainPath):
@@ -195,22 +229,22 @@ proc runBuildMacos*(dir: string) =
       urlTypes.add "        <string>" & scheme & "</string>\n"
     urlTypes.add "      </array>\n    </dict>\n  </array>\n"
     plist = plist.replace("</dict>\n</plist>", urlTypes & "</dict>\n</plist>")
+  plist = plist.replace("</dict>\n</plist>", documentTypes(cfg) & "</dict>\n</plist>")
   writeFile(appPath / "Contents" / "Info.plist", plist)
   writeFile(appPath / "Contents" / "PkgInfo", "APPL????")
 
   signApp(cfg, appPath, bundledDylibs)
   echo "Built " & appPath
 
+  if cfg.notarize:
+    let temporary = createTempDir("nimi-notary-", "")
+    defer: removeDir(temporary)
+    let archive = temporary / "app.zip"
+    discard runChecked("ditto -c -k --keepParent " & quoteShell(appPath) & " " & quoteShell(archive))
+    notarize(cfg, archive, appPath)
+
   let dmg = makeDmg(cfg, appPath, outRoot)
   echo "Built " & dmg
 
   if cfg.notarize:
-    if cfg.signingIdentity == "-" or cfg.keychainProfile.len == 0:
-      echo "notarize: skipped (needs a real signingIdentity and macos.keychainProfile)"
-    else:
-      echo "Notarizing " & dmg & "…"
-      discard runChecked("xcrun notarytool submit " & quoteShell(dmg) &
-        " --keychain-profile " & quoteShell(cfg.keychainProfile) & " --wait")
-      discard runChecked("xcrun stapler staple " & quoteShell(dmg))
-      discard runChecked("xcrun stapler staple " & quoteShell(appPath))
-      echo "Notarized and stapled."
+    notarize(cfg, dmg, dmg)

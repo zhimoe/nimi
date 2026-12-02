@@ -9,7 +9,7 @@ when not defined(windows):
 import std/[json, os, strutils, tables, tempfiles, uri, widestrs]
 
 import ../../paths
-import ../[bridge, contract, loop, scheme]
+import ../[bridge, contract, loop, pagepolicy, scheme]
 
 const
   header = (currentSourcePath.parentDir / "webview2" / "webview2.h")
@@ -19,7 +19,7 @@ const
 
 {.compile: "webview2/webview2.c".}
 {.compile: "webview2/file_stream.c".}
-{.passL: "-lole32 -luuid".}
+{.passL: "-lole32 -luuid -lcrypt32".}
 
 type
   NativeWebResource {.importc: "NimiWebResource", header: header, bycopy.} = object
@@ -34,7 +34,11 @@ type
 
   Callbacks {.importc: "NimiWebView2Callbacks", header: header, bycopy.} = object
     ready: proc(context: pointer) {.cdecl.}
-    message: proc(context: pointer, text: cstring) {.cdecl.}
+    message: proc(context: pointer, source, text: cstring) {.cdecl.}
+    navigation: proc(context: pointer, url: cstring, userInitiated, popup: cint): cint {.cdecl.}
+    permission: proc(context: pointer, source, origin: cstring, kind: cint): cint {.cdecl.}
+    download: proc(context: pointer, source, url, filename: cstring): cstring {.cdecl.}
+    free_string: proc(text: pointer) {.cdecl.}
     error: proc(context: pointer, text: cstring) {.cdecl.}
     finalized: proc(context: pointer) {.cdecl.}
     serve_resource: proc(context: pointer, path, httpMethod, rangeHeader: cstring,
@@ -57,6 +61,8 @@ type
     userId: uint64
     handler: WindowHandler
     serveScheme: PlatformSchemeHandler
+    pageOptions: PageOptions
+    trust: PageTrust
     error: string
     userDataDir: string
     ephemeralDir: bool
@@ -117,9 +123,6 @@ const webView2Shim = """
 })();
 """
 
-proc bridgeScript*(secret, token: string): string =
-  renderBridgeJs(secret, token, webView2Shim)
-
 proc completeReadiness(view: WebView2, ok: bool) =
   let pending = move(view.readyCallbacks)
   if pending.len > 0:
@@ -131,9 +134,9 @@ proc onReady(context: pointer) {.cdecl.} =
   let view = webviews.getOrDefault(context)
   if view != nil: completeReadiness(view, true)
 
-proc onMessage(context: pointer, text: cstring) {.cdecl.} =
+proc onMessage(context: pointer, source, text: cstring) {.cdecl.} =
   let webview = cast[WebView2](context)
-  if webview == nil or text == nil:
+  if webview == nil or source == nil or text == nil or not webview.trust.trusts($source):
     return
   let message = $text
   if webview.handler.message != nil:
@@ -141,6 +144,27 @@ proc onMessage(context: pointer, text: cstring) {.cdecl.} =
       webview.handler.message(webview.userId, message)
     except CatchableError:
       discard
+
+proc onNavigation(context: pointer, url: cstring,
+                  userInitiated, popup: cint): cint {.cdecl.} =
+  let webview = cast[WebView2](context)
+  let request = PageNavigation(url: webview.trust.appUrl($url), userInitiated: userInitiated != 0)
+  if popup != 0:
+    webview.pageOptions.requestNewWindow(request)
+    return 0
+  cint(webview.pageOptions.allowsNavigation(request))
+
+proc onPermission(context: pointer, source, origin: cstring, kind: cint): cint {.cdecl.} =
+  let webview = cast[WebView2](context)
+  let permission = case kind
+    of 1: ppMicrophone
+    of 2: ppCamera
+    of 3: ppGeolocation
+    of 4: ppNotifications
+    of 6: ppClipboardRead
+    else: ppOther
+  cint(webview.pageOptions.allowsPermission(webview.trust, $source,
+    PagePermissionRequest(origin: $origin, kinds: {permission})))
 
 proc onError(context: pointer, text: cstring) {.cdecl.} =
   let webview = cast[WebView2](context)
@@ -157,6 +181,17 @@ proc allocCStringShared(s: string): pointer =
     copyMem(buf, unsafeAddr s[0], s.len)
   buf[s.len] = '\0'
   buf
+
+proc onDownload(context: pointer, source, url, filename: cstring): cstring {.cdecl.} =
+  let webview = cast[WebView2](context)
+  if not webview.trust.trusts($source): return nil
+  let path = webview.pageOptions.downloadDestination(
+    PageDownloadRequest(url: webview.trust.appUrl($url), suggestedFilename: $filename))
+  if path.len > 0:
+    result = cast[cstring](allocCStringShared(path))
+
+proc freeString(text: pointer) {.cdecl.} =
+  deallocShared(text)
 
 proc onServeResource(context: pointer, rawPath, rawMethod, rawRange: cstring,
                      outRes: ptr NativeWebResource): cint {.cdecl.} =
@@ -240,17 +275,20 @@ proc newWebView2*(parent: pointer, userId: uint64, handler: WindowHandler,
                   scheme, fileRoot, secret, token: string,
                   ephemeral: bool,
                   serveScheme: PlatformSchemeHandler = nil,
-                  userDataDir: string = ""): WebView2 =
+                  userDataDir: string = "", page = PageOptions()): WebView2 =
   if parent == nil:
     raise newException(BackendError, "WebView2 requires a parent window")
   var effectiveServe = serveScheme
   if effectiveServe == nil and scheme.len > 0 and fileRoot.len > 0:
     effectiveServe = diskSchemeHandler(fileRoot)
+  let opts = PlatformWindowOptions(scheme: scheme, fileRoot: fileRoot,
+    secret: secret, token: token, serveScheme: effectiveServe, page: page)
+  let trust = opts.pageTrust(webView2 = true)
 
   result = WebView2(
     userId: userId,
     handler: handler,
-    serveScheme: effectiveServe)
+    serveScheme: effectiveServe, pageOptions: page, trust: trust)
   if ephemeral:
     result.userDataDir = createTempDir("nimi-webview2-", "")
     result.ephemeralDir = true
@@ -264,6 +302,10 @@ proc newWebView2*(parent: pointer, userId: uint64, handler: WindowHandler,
   let callbacks = Callbacks(
     ready: onReady,
     message: onMessage,
+    navigation: onNavigation,
+    permission: onPermission,
+    download: onDownload,
+    free_string: freeString,
     error: onError,
     finalized: onFinalized,
     serve_resource: (if effectiveServe != nil: onServeResource else: nil),
@@ -273,7 +315,7 @@ proc newWebView2*(parent: pointer, userId: uint64, handler: WindowHandler,
   webviews[context] = result
   result.owner = cCreate(parent, newWideCString(result.userDataDir),
     newWideCString(loaderHint), newWideCString(scheme),
-    newWideCString(fileRoot), newWideCString(bridgeScript(secret, token)),
+    newWideCString(fileRoot), newWideCString(trustedBridgeJs(opts, trust, webView2Shim)),
     callbacks, cast[cstring](addr error[0]), cint(error.len))
   if result.owner == nil:
     onFinalized(context)

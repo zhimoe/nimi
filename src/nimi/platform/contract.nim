@@ -62,6 +62,34 @@ type
   PlatformSchemeHandler* = proc(req: PlatformSchemeRequest): PlatformResource {.closure, gcsafe.}
   PlatformEvalCallback* = proc(resultJson: string, error: string) {.closure.}
 
+  PageNavigation* = object
+    url*: string
+    userInitiated*: bool
+
+  PagePermissionKind* = enum
+    ppCamera, ppMicrophone, ppGeolocation, ppNotifications, ppClipboardRead,
+    ppOther
+
+  PagePermissionRequest* = object
+    origin*: string
+    kinds*: set[PagePermissionKind]
+
+  PageDownloadRequest* = object
+    url*, suggestedFilename*: string
+
+  PageOptions* = object
+    trustedOrigins*: seq[string]  ## Additional exact HTTP(S) origins.
+    preload*: string              ## Runs in trusted main frames after the bridge.
+    onNavigate*: proc(request: PageNavigation): bool {.closure.}
+    onNewWindow*: proc(request: PageNavigation) {.closure.}
+    onPermission*: proc(request: PagePermissionRequest): bool {.closure.}
+    onDownload*: proc(request: PageDownloadRequest): string {.closure.}
+
+  DropData* = object
+    files*: seq[string]
+    urls*: seq[string]
+    text*: string
+
   PlatformWindowOptions* = object
     title*: string
     width*, height*: int # Client dimensions in logical pixels (Windows: 96-DPI DIPs).
@@ -76,6 +104,8 @@ type
     serveScheme*: PlatformSchemeHandler
     userDataDir*: string
     ephemeral*: bool
+    page*: PageOptions
+    acceptDrops*: bool
     ime*: bool
     # Withhold the click that makes a non-key window key from its content
     # (macOS). Other platforms ignore it.
@@ -119,6 +149,7 @@ type
     focused*: proc(id: uint64) {.closure.}
     blurred*: proc(id: uint64) {.closure.}
     frame*: proc(id: uint64, time, dt: float64) {.closure.}
+    drop*: proc(data: DropData): bool {.closure.}
     surface*: SurfaceHandler
 
   AppHandler* = object
@@ -126,6 +157,7 @@ type
     quitRequested*: proc(): bool {.closure.}
     terminated*: proc() {.closure.}
     openURL*: proc(url: string) {.closure.}
+    openFiles*: proc(paths: seq[string]) {.closure.}
     dispatch*: proc() {.closure.}
 
   PlatformMenuItemKind* = enum
@@ -167,6 +199,7 @@ type
 
   PlatformNotification* = object
     title*, subtitle*, body*: string
+    onClick*: proc() {.closure.}
 
   PlatformMediaCommand* = enum
     pmcPlay, pmcPause, pmcTogglePlayPause, pmcStop, pmcNext, pmcPrevious, pmcSeek
@@ -204,6 +237,10 @@ type
     writeText*: proc(text: string) {.closure.}
     readHTML*: proc(): string {.closure.}
     writeHTML*: proc(html: string) {.closure.}
+    readFiles*: proc(): seq[string] {.closure.}
+    writeFiles*: proc(paths: seq[string]) {.closure.}
+    readImage*: proc(): string {.closure.}
+    writeImage*: proc(png: string) {.closure.}
     clear*: proc() {.closure.}
 
   NativeWindow* = ref object

@@ -1,4 +1,4 @@
-import std/[os, strutils, tempfiles, times, unittest]
+import std/[base64, os, strutils, tempfiles, times, unittest]
 
 import nimi/platform/contract
 import nimi/render/cairo
@@ -141,7 +141,7 @@ when defined(linux):
       finally:
         backend.shutdown()
 
-    test "clipboard text and HTML round-trip":
+    test "clipboard text, HTML, files, and images round-trip":
       let backend = newLinuxBackend()
       backend.init(AppHandler(), AppOptions(name: "Nimi Clipboard Test"))
       try:
@@ -149,6 +149,12 @@ when defined(linux):
         check backend.clipboard.readText() == "hello 世界 ✓"
         backend.clipboard.writeHTML("<b>bonjour</b>")
         check backend.clipboard.readHTML() == "<b>bonjour</b>"
+        let files = @["/tmp/alpha file.nimidoc", "/tmp/文档.nimidoc"]
+        backend.clipboard.writeFiles(files)
+        check backend.clipboard.readFiles() == files
+        let png = decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==")
+        backend.clipboard.writeImage(png)
+        check backend.clipboard.readImage().startsWith("\x89PNG\r\n\x1a\n")
         backend.clipboard.clear()
         check backend.clipboard.readText() == ""
       finally:

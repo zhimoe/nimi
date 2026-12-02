@@ -12,8 +12,8 @@ Platform-independent desktop application policy, window lifecycle, typed/backgro
   - `ipc.nim` / `ipc_registry.nim` / `ipc_macros.nim` / `ipc_tsgen.nim` / `ipcpool.nim`: UI-thread & worker-pool IPC, streaming chunks, and TypeScript generation
 
 ## Dependency Boundaries & Threading Rules
-- **Allowed imports**: `platform/contract`, `platform/[loop, scheme, loginargs]`, `scene/scene`, `env`, `version`.
-- **Forbidden imports**: NEVER import `ui/*` (native UI engine stays opt-in via `nimi/ui`), `effects/*`, or platform backend internals except in `app.nim`'s composition root.
+- Host operations use `platform/contract` and shared helpers such as `platform/[loop, scheme, singleinstance, loginargs]`. Native UI stays opt-in via `nimi/ui`.
+- `app.nim` selects the backend, wake hook and default renderer. It also calls the backend-specific WebView and login-item implementations before startup.
 - **Threading**: UI/window/menu APIs are main-thread only; cross-thread work must exchange `SharedBytes` via `sharedqueue.nim` (`ipcpool.nim`, `pageevents.nim`, `tasks.nim`) without sharing GC/ARC refs across threads.
 
 ## Independent Verification

@@ -4,15 +4,15 @@ when not defined(linux):
 
 import std/[sets, strutils, tables, uri]
 
-import ../[bridge, contract, scheme]
-import ./[ffi, media_server, state]
+import ../[bridge, contract, pagepolicy, scheme]
+import ./[ffi, media_server, page, state]
 
 {.compile: "file_stream.c".}
 proc openFileStream(path: cstring, offset, length: int64): cint
   {.importc: "nimi_linux_file_stream", cdecl.}
 
 const
-  WebKitUserContentInjectAllFrames = 0
+  WebKitUserContentInjectTopFrame = 1
   WebKitUserScriptInjectionAtDocumentStart = 0
   SoupMessageHeadersResponse = 1
   NimiMessageHandlerName = "nimi"
@@ -42,7 +42,7 @@ proc linuxWebViewAvailable*(): bool =
 
 proc onWebMessage(manager, result, data: pointer) {.cdecl.} =
   let w = cast[LinuxWindow](data)
-  if w == nil or w.closed or result == nil:
+  if w == nil or w.closed or result == nil or not w.pageTrust.trusts(viewUrl(w.webview)):
     return
   let value = webkit_javascript_result_get_js_value(result)
   if value == nil:
@@ -99,39 +99,42 @@ proc extractGError(errPtr: pointer): string =
     g_error_free(errPtr)
 
 proc onEvalWithResultDone(view, result, data: pointer) {.cdecl.} =
-  let reqId = cast[uint](data)
-  var item: PendingLinuxEval
-  if not pendingLinuxEvals.pop(reqId, item):
-    if view != nil and result != nil:
-      let val = webkit_web_view_call_async_javascript_function_finish(view, result, nil)
-      if val != nil:
-        g_object_unref(val)
-    return
+  try:
+    let reqId = cast[uint](data)
+    var item: PendingLinuxEval
+    if not pendingLinuxEvals.pop(reqId, item):
+      if view != nil and result != nil:
+        let val = webkit_web_view_call_async_javascript_function_finish(view, result, nil)
+        if val != nil:
+          g_object_unref(val)
+      return
 
-  if view == nil or result == nil:
-    if item.cb != nil:
-      item.cb("", "JavaScript evaluation failed")
-    return
+    if view == nil or result == nil:
+      if item.cb != nil:
+        item.cb("", "JavaScript evaluation failed")
+      return
 
-  var gerr: pointer = nil
-  let value = webkit_web_view_call_async_javascript_function_finish(view, result, addr gerr)
-  if gerr != nil:
-    let errText = extractGError(gerr)
+    var gerr: pointer = nil
+    let value = webkit_web_view_call_async_javascript_function_finish(view, result, addr gerr)
+    if gerr != nil:
+      let errText = extractGError(gerr)
+      if value != nil:
+        g_object_unref(value)
+      if item.cb != nil:
+        item.cb("", errText)
+      return
+
+    var outStr = ""
     if value != nil:
+      let ctext = jsc_value_to_string(value)
+      if ctext != nil:
+        outStr = $ctext
+        g_free(cast[pointer](ctext))
       g_object_unref(value)
     if item.cb != nil:
-      item.cb("", errText)
-    return
-
-  var outStr = ""
-  if value != nil:
-    let ctext = jsc_value_to_string(value)
-    if ctext != nil:
-      outStr = $ctext
-      g_free(cast[pointer](ctext))
-    g_object_unref(value)
-  if item.cb != nil:
-    item.cb(outStr, "")
+      item.cb(outStr, "")
+  except CatchableError as e:
+    stderr.writeLine("nimi: uncaught error in linux eval callback: " & e.msg)
 
 proc cancelLinuxWindowEvals*(windowId: uint64) =
   var ids: seq[uint]
@@ -221,7 +224,12 @@ proc onSchemeRequest(request, data: pointer) {.cdecl.} =
     httpMethod: httpMethod,
     rangeHeader: rangeHeader)
   let missing = PlatformResource(status: 404, mime: "text/plain", data: "not found")
-  var served = if callback != nil: callback(req) else: missing
+  var served =
+    try:
+      if callback != nil: callback(req) else: missing
+    except CatchableError as e:
+      stderr.writeLine("nimi: uncaught error in linux scheme handler: " & e.msg)
+      PlatformResource(status: 500, mime: "text/plain", data: "internal error")
   let isHead = httpMethod.toUpperAscii() == "HEAD"
   var stream: pointer
   if served.filePath.len > 0 and not isHead:
@@ -300,6 +308,8 @@ proc createWebView*(w: LinuxWindow, opts: PlatformWindowOptions) =
   if not ensureWebKit():
     raise newException(BackendError,
       "WebKitGTK 4.1/4.0 runtime is not installed")
+  w.pageOptions = opts.page
+  w.pageTrust = opts.pageTrust()
   var context, manager, view: pointer
   if opts.ephemeral:
     context = webkit_web_context_new_ephemeral()
@@ -341,15 +351,15 @@ proc createWebView*(w: LinuxWindow, opts: PlatformWindowOptions) =
     let endpoint = newMediaServer(schemeCallbacks[view])
     mediaEndpoints[view] = endpoint
     mediaBase = endpoint.baseURL
-  let source = renderBridgeJs(opts.secret, opts.token, resourceBase = mediaBase,
-                              resourceScheme = opts.scheme & ":")
+  let source = trustedBridgeJs(opts, w.pageTrust, resourceBase = mediaBase)
   let script = webkit_user_script_new(source.cstring,
-    WebKitUserContentInjectAllFrames, WebKitUserScriptInjectionAtDocumentStart,
+    WebKitUserContentInjectTopFrame, WebKitUserScriptInjectionAtDocumentStart,
     cast[ptr cstring](nil), cast[ptr cstring](nil))
   if script != nil:
     webkit_user_content_manager_add_script(manager, script)
     webkit_user_script_unref(script)
   w.webview = view
+  connectPagePolicy(w, context, view)
   discard g_signal_connect_data(view, "notify::title".cstring,
                                 cast[pointer](onWebTitle),
                                 cast[pointer](w), nil, 0)

@@ -1,6 +1,7 @@
 import std/[os, unittest, tempfiles]
 
 import nimi/core/document
+import nimi/platform/contract
 
 suite "document":
   test "open, edit, save, reload":
@@ -80,3 +81,31 @@ suite "document":
     check doc.save()
     check readFile(path) == "new"
     check getFilePermissions(path) == expected
+
+  test "dropping Document without close() releases watcher under atomicArc":
+    let prevBackend = currentBackend
+    defer: currentBackend = prevBackend
+    var closedCount = 0
+    var firedCallback: proc(e: PlatformFileEvent)
+    currentBackend = Backend(
+      watchFiles: proc(path: string,
+                       h: proc(e: PlatformFileEvent)): NativeFileWatcher =
+        firedCallback = h
+        NativeFileWatcher(
+          id: 1,
+          close: proc() = inc closedCount))
+    let directory = createTempDir("nimi-doc-arc-", "")
+    let path = directory / "ephemeral.txt"
+    defer: removeDir(directory)
+    writeFile(path, "initial")
+
+    proc openAndDrop() =
+      let doc = openDocument(path)
+      check doc.text == "initial"
+      # Intentionally omit doc.close() to verify =destroy breaks the cycle.
+
+    openAndDrop()
+    check closedCount == 1
+    # A late file event delivered after destruction must safely be ignored.
+    if firedCallback != nil:
+      firedCallback(PlatformFileEvent(path: path, kind: pfeModified))

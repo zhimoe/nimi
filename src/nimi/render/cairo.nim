@@ -107,6 +107,14 @@ proc pixbufToSurface(pixbuf: pointer): pointer =
   cairo_surface_mark_dirty(surface)
   result = surface
 
+proc freeGError(error: pointer) =
+  if error == nil:
+    return
+  if g_error_free != nil:
+    g_error_free(error)
+  else:
+    g_free(error)
+
 proc loadImage(path: string): pointer =
   if path.len == 0:
     return nil
@@ -115,8 +123,7 @@ proc loadImage(path: string): pointer =
   var error: pointer
   let pixbuf = gdk_pixbuf_new_from_file(path.cstring, addr error)
   if pixbuf == nil:
-    if error != nil:
-      g_free(error)
+    freeGError(error)
     return nil
   let surface = pixbufToSurface(pixbuf)
   if gdk_pixbuf_unref != nil:
@@ -131,21 +138,16 @@ proc loadImage(path: string): pointer =
 
 proc cropImage(path: string, source: Rect): pointer =
   ## Cache a source rectangle crop in image-pixel coordinates (top-left).
+  ## Reads dimensions and pixels directly from the cached full Cairo surface
+  ## so cache hits and sub-crops never re-read or re-decode from disk.
   if path.len == 0:
     return nil
   let full = loadImage(path)
   if full == nil:
     return nil
-  var error: pointer
-  let pixbuf = gdk_pixbuf_new_from_file(path.cstring, addr error)
-  if pixbuf == nil:
-    if error != nil:
-      g_free(error)
-    return nil
-  let iw = int(gdk_pixbuf_get_width(pixbuf))
-  let ih = int(gdk_pixbuf_get_height(pixbuf))
+  let iw = int(cairo_image_surface_get_width(full))
+  let ih = int(cairo_image_surface_get_height(full))
   if iw <= 0 or ih <= 0:
-    g_object_unref(pixbuf)
     return nil
   let x = max(0, min(iw - 1, int(source.x)))
   let y = max(0, min(ih - 1, int(source.y)))
@@ -153,21 +155,36 @@ proc cropImage(path: string, source: Rect): pointer =
   let h = max(1, min(ih - y, int(source.h)))
   let key = (path: path, x: x, y: y, w: w, h: h)
   if cropCache.hasKey(key):
-    g_object_unref(pixbuf)
     return cropCache[key]
-  let crop = gdk_pixbuf_new_subpixbuf(pixbuf, cint(x), cint(y),
-                                      cint(w), cint(h))
-  var surface: pointer
-  if crop != nil:
-    surface = pixbufToSurface(crop)
-    g_object_unref(crop)
-  g_object_unref(pixbuf)
-  if surface != nil:
-    if cropCache.len >= imageCacheLimit:
-      for cached in cropCache.values:
-        cairo_surface_destroy(cached)
-      cropCache.clear()
-    cropCache[key] = surface
+  cairo_surface_flush(full)
+  let srcData = cairo_image_surface_get_data(full)
+  let srcStride = int(cairo_image_surface_get_stride(full))
+  if srcData == nil or srcStride <= 0:
+    return nil
+  let surface = cairo_image_surface_create(CairoFormatArgb32, cint(w), cint(h))
+  if surface == nil or cairo_surface_status(surface) != 0:
+    if surface != nil:
+      cairo_surface_destroy(surface)
+    return nil
+  cairo_surface_flush(surface)
+  let dstData = cairo_image_surface_get_data(surface)
+  let dstStride = int(cairo_image_surface_get_stride(surface))
+  if dstData == nil or dstStride <= 0:
+    cairo_surface_destroy(surface)
+    return nil
+  let srcBase = cast[ptr UncheckedArray[uint8]](srcData)
+  let dstBase = cast[ptr UncheckedArray[uint8]](dstData)
+  let rowBytes = w * 4
+  for row in 0 ..< h:
+    copyMem(addr dstBase[row * dstStride],
+            addr srcBase[(y + row) * srcStride + x * 4],
+            rowBytes)
+  cairo_surface_mark_dirty(surface)
+  if cropCache.len >= imageCacheLimit:
+    for cached in cropCache.values:
+      cairo_surface_destroy(cached)
+    cropCache.clear()
+  cropCache[key] = surface
   result = surface
 
 proc affineForTriangles(s0, s1, s2, d0, d1, d2: Point): CairoMatrix =

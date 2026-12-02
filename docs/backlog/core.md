@@ -4,10 +4,10 @@
 
 ## IPC 与 WebView
 
-优先补双向流式 Channel 的背压控制与页面导航边界：
+v0.6.8 的单向流式 IPC 已覆盖文档导航隔离、分块确认和取消。剩余工作包括以下项目。
 
 - 带窗口流控 ack 的双向 `Channel[T]` 与消息批处理（单向流式 `sendChunk` / `stream` 与 `AbortSignal` 已落地）。
-- preload、trusted/untrusted、页面下载/权限、`WebViewAvailable`。
+- 扩展已接入的页面权限回调，按 WebKit 和 WebView2 运行时版本补齐可用权限与相应测试。
 - 变体对象（discriminated union）的自动 TypeScript 映射（结构体、枚举、数组、`Option`、`Table` 已落地）。
 - 自定义路由的异步流式响应、CORS 与缓存策略。
 
@@ -25,8 +25,8 @@
 
 - 完善 `nimi init` Web 独立前端工程模板与前端静态资源热刷新（`--native` 自绘模板已落地）。
 - 自动更新（Ed25519 manifest/delta/签名）与更新窗口（GitHub Actions 三端 Release 自动构建工作流已落地）。
-- macOS 实际 Developer ID 公证、Windows 安装器编译签名、Linux PKGBUILD/AppImage。
-- 干净机器首次启动与升级/回滚人工验收。
+- 使用生产证书复核 macOS 公证和 Windows 签名。Linux 后续打包面包括 PKGBUILD/AppImage。
+- 当前正式发布流程验证干净环境首次启动，后续补升级与回滚验收。
 - 真实 GUI E2E 自动化与性能/内存基线。
 
 ## 应用与示例

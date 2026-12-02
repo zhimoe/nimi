@@ -5,6 +5,9 @@ import std/[json, os, osproc, strutils]
 import ../[env, paths]
 
 type
+  FileType* = object
+    extension*, mime*, name*: string
+
   Config* = object
     name*: string
     slug*: string
@@ -29,6 +32,8 @@ type
     watchDirs*: seq[string]
     resources*: seq[string]
     urlSchemes*: seq[string]
+    fileTypes*: seq[FileType]
+    requiresWebView2*: bool
 
 proc fail*(msg: string): ref CatchableError =
   newException(CatchableError, msg)
@@ -93,6 +98,25 @@ proc loadConfig*(dir: string): Config =
   result.entitlements = strField(macos, "entitlements", "")
   result.resources = strSeqField(node, "resources")
   result.urlSchemes = strSeqField(node, "urlSchemes")
+  result.requiresWebView2 = not (windows != nil and windows.kind == JObject and
+    windows.hasKey("webView2") and not windows["webView2"].getBool(true))
+  let fileTypes = node{"fileTypes"}
+  if fileTypes != nil:
+    if fileTypes.kind != JArray:
+      raise fail("fileTypes must be an array")
+    var extensions: seq[string]
+    for item in fileTypes:
+      let extension = strField(item, "extension", "").toLowerAscii()
+      let mime = strField(item, "mime", "")
+      let description = strField(item, "name", result.name)
+      let mimeParts = mime.split('/')
+      if extension.len == 0 or not extension.allCharsInSet({'a'..'z', '0'..'9', '-', '_'}) or
+          extension in extensions or mimeParts.len != 2 or mimeParts[0].len == 0 or
+          mimeParts[1].len == 0 or not mime.allCharsInSet({'a'..'z', '0'..'9', '/', '.', '+', '-', '_'}) or
+          description.len == 0 or description.find({'\0', '\r', '\n'}) >= 0:
+        raise fail("Invalid or duplicate file type: " & extension)
+      extensions.add extension
+      result.fileTypes.add FileType(extension: extension, mime: mime, name: description)
 
 proc nimCompilerFlags*(cfg: Config, release: bool): string =
   var flags: seq[string]

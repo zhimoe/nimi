@@ -1,6 +1,6 @@
 # Windows 框架开发：契约、桌面 API、输入
 
-> 2026-11-29 复核（v0.6.0）。Win32 宿主已拆分为 `host_ffi` / `state` / `clipboard` / `desktop` / `shortcuts` / `window` / `app` 模块，自动发现 42 个 Windows 测试目标并通过 `amd64` / `arm64` 双架构 `zig cc` 交叉构建与 GitHub Actions Windows CI。实机验收按 [Windows backlog](backlog/windows.md) 继续。
+> 2026-11-30 更新（v0.6.8 开发版）。测试运行器发现 46 个 Windows 测试文件。v0.6.8 新增 WebView 异步求值、HTTP Range、登录项、单实例参数转发、音频与 SMTC。实机验收见 [Windows backlog](backlog/windows.md)。
 
 目标日期：2026-11-12。主线是框架；环境变量管理器用于回归验证。
 
@@ -35,7 +35,7 @@
 
 待验证：真实菜单与快捷键、WSL 目录导航和 Shell 库选择、自定义对话框交互、窗口状态 API 的完整统一。
 
-登录项：Windows 后端尚未实现；`app.setOpenAtLogin` 抛 `UnsupportedBackendError`，`openAtLogin`/后端 `wasOpenedAtLogin` 返回 false，core 的 `app.wasOpenedAtLogin` 仍能识别命令行标记。
+登录项由 `app.setOpenAtLogin` 配置当前用户的 Run 注册表项，`app.openAtLogin` 同时读取 StartupApproved 的启用状态。应用可用 `app.wasOpenedAtLogin` 区分登录启动。
 
 ## 3. 输入完整性
 

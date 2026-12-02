@@ -8,6 +8,7 @@ const header = (currentSourcePath.parentDir / "tray.h").replace('\\', '/')
 
 type
   Activate = proc(x, y: cint) {.cdecl.}
+  NotificationDone = proc(clicked: cint) {.cdecl.}
   TrayState = ref object
     title, tooltip: string
     menu: MenuPlan
@@ -23,12 +24,19 @@ proc setTooltip(tooltip: WideCString): cint
 proc removeIcon() {.cdecl, importc: "nimi_tray_remove", header: header.}
 proc popup(menu: pointer, x, y: cint): cuint
   {.cdecl, importc: "nimi_tray_popup", header: header.}
-proc balloon(title, text: WideCString): cint
+proc balloon(title, text: WideCString, done: NotificationDone): cint
   {.cdecl, importc: "nimi_tray_notify", header: header.}
 proc shutdownShell() {.cdecl, importc: "nimi_tray_shutdown", header: header.}
 
 var active: TrayState
 var nextId: uint64
+var notificationClick: proc() {.closure.}
+
+proc notificationDone(clicked: cint) {.cdecl.} =
+  let callback = move(notificationClick)
+  if clicked != 0 and callback != nil:
+    try: callback()
+    except CatchableError: discard
 
 proc tooltip(title, text: string): WideCStringObj =
   if '\0' in title or '\0' in text:
@@ -90,8 +98,10 @@ proc notify*(notification: PlatformNotification) =
   if '\0' in notification.title or '\0' in body:
     raise newException(BackendError, "Notification text cannot contain NUL")
   if body.len == 0: body = notification.title
-  if body.len > 0 and balloon(newWideCString(notification.title), newWideCString(body)) == 0:
-    raise newException(BackendError, "Cannot show the Windows notification")
+  if body.len > 0:
+    if balloon(newWideCString(notification.title), newWideCString(body), notificationDone) == 0:
+      raise newException(BackendError, "Cannot show the Windows notification")
+    notificationClick = notification.onClick
 
 proc closeTray*() =
   if active != nil:

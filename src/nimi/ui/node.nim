@@ -170,6 +170,7 @@ type
     lastMouseX*, lastMouseY*: float32
     hoveredKey*: string
     hoverRects*: Table[string, Rect]
+    hoverLayers*: Table[string, int]
     pressedKey*: string
     pressedDrag*: proc(rect: Rect, x, y: float32) {.closure.}
     scrollbarDrag*: InputScrollbarDrag
@@ -301,6 +302,8 @@ proc shortcutKey*(key: string, modifiers: uint32): string =
 
 proc pointerIn*(c: Context, key: string): bool =
   if c.engine == nil or key.len == 0:
+    return false
+  if c.engine.hoverLayers.getOrDefault(key, 0) < c.engine.topModalLayer:
     return false
   let r = c.engine.hoverRects.getOrDefault(key)
   if r.w <= 0 or r.h <= 0:

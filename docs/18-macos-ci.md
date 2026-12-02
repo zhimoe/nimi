@@ -1,6 +1,6 @@
 # macOS CI 与构建产物
 
-> 更新于 2026-11-29（v0.6.0）。覆盖 M7 中的自动化静态门禁、测试发现、示例打包与多平台 Release 工作流。
+> 更新于 2026-11-30（v0.6.8 开发版）。覆盖 M7 中的自动化静态门禁、测试发现、示例打包与多平台 Release 工作流。
 
 ## 工作流
 
@@ -14,13 +14,14 @@ CLI 按构建架构使用 `dist/darwin-arm64/` 或 `dist/darwin-amd64/`。当前
 
 ## 验证结果
 
+- 2026-11-30 本机 macOS 27.2 arm64 与 Nim 2.4.2 通过 38 个测试文件，CI 清单中的 6 个示例 DMG 构建并通过 `hdiutil verify`。解压 v0.6.8 候选 CLI 包后，`init`、`generate` 和生成结果的 TypeScript 检查均通过。
 - 2026-11-29（v0.6.0），本地 macOS arm64 / Nim 2.4.2 通过三端静态检查、36 个测试文件（202 项断言）与 11 项窗口/WebView/Metal 冒烟测试，8 个示例 DMG 均通过 `hdiutil verify` 校验。
 - 2026-11-24，本地 macOS arm64 / Nim 2.4.2 全量测试通过，共 192 项。CI 清单中的六个示例均重新构建并通过 DMG 校验。
 - 2026-11-22，GitHub Actions 的测试与 CLI 构建通过。示例构建阶段执行
   `hdiutil verify` 检查 `nimi-protocol-0.1.0.dmg` 时返回 `Resource temporarily unavailable`，随后跳过 DMG 上传。
   [失败运行](https://github.com/zhimoe/nimi/actions/runs/44978676441)
-- 最近一次完成 DMG 校验和上传的运行发生在此次回归之前。
-  [成功运行](https://github.com/zhimoe/nimi/actions/runs/44969596878)
+- v0.6.0 的 `fdffc03` 通过了测试、示例 DMG 校验及上传。[成功运行](https://github.com/zhimoe/nimi/actions/runs/46169960534)
+- 后续 `90a76b4` 的 WebView 媒体 seek 测试在目标 4.5 秒处提前收到位置 0，导致构建步骤跳过。v0.6.8 测试等待媒体可播放，并以到达目标位置判定 seek 成功。远端复核待新提交运行。[失败运行](https://github.com/zhimoe/nimi/actions/runs/46239757805)
 
 ## 本地复核
 

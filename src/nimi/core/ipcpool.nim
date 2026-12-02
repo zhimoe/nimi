@@ -6,7 +6,7 @@
 
 import std/[atomics, monotimes, os, tables, times]
 
-import ./[ipc_registry, loop, sharedqueue]
+import ./[ipc_registry, loop, pageevents, sharedqueue]
 
 type
   RawIpcRequest = object
@@ -15,21 +15,24 @@ type
     callId: int64
     args: SharedBytes
     work: IpcWork
-    control: ptr Atomic[bool]
+    flow: ptr IpcFlow
+    pageScoped: bool
 
   RawIpcResult = object
     requestId: uint64
-    windowId: uint64
-    callId: int64
     value: SharedBytes
     error: SharedBytes
+    errorKind: SharedBytes
+    errorHint: SharedBytes
     timedOut: bool
 
   IpcResult* = object
     requestId*: uint64
     windowId*: uint64
     callId*: int64
+    pageId*: string
     value*, error*: string
+    errorKind*, errorHint*: string
     timedOut*: bool
 
   WatchKind = enum
@@ -38,29 +41,21 @@ type
   WatchCommand = object
     kind: WatchKind
     requestId: uint64
-    windowId: uint64
-    callId: int64
     deadline: MonoTime
-    control: ptr Atomic[bool]
-
-  WatchItem = object
-    windowId: uint64
-    callId: int64
-    deadline: MonoTime
-    control: ptr Atomic[bool]
+    flow: ptr IpcFlow
 
   Shared = object
     requests: SharedQueue[RawIpcRequest]
     results: SharedQueue[RawIpcResult]
     watch: SharedQueue[WatchCommand]
-    inflight: Atomic[int]
     finished: Atomic[int]
     stopping: Atomic[bool]
 
   PendingCall = object
     windowId: uint64
     callId: int64
-    control: ptr Atomic[bool]
+    pageId: string
+    flow: ptr IpcFlow
     cancelled, timedOut: bool
 
   Pool = ref object
@@ -69,13 +64,13 @@ type
     watchdog: Thread[ptr Shared]
     pending: Table[uint64, PendingCall]
     byWindow: Table[uint64, seq[uint64]]
-    nextRequestId: uint64
     maxInflight: int
     closing: bool
 
 var
   pool: Pool
   poolStopped = false
+  lastRequestId: uint64
   completion: proc(result: IpcResult) {.closure.}
 
 proc freeRawRequest(req: var RawIpcRequest) {.nimcall, gcsafe.} =
@@ -84,6 +79,8 @@ proc freeRawRequest(req: var RawIpcRequest) {.nimcall, gcsafe.} =
 proc freeRawResult(res: var RawIpcResult) {.nimcall, gcsafe.} =
   freeSharedBytes(res.value)
   freeSharedBytes(res.error)
+  freeSharedBytes(res.errorKind)
+  freeSharedBytes(res.errorHint)
 
 proc setIpcCompletion*(fn: proc(result: IpcResult) {.closure.}) =
   ## Set from the UI thread. Pass nil on shutdown to drop late completions.
@@ -98,54 +95,57 @@ proc drainIpcPool*() =
     var raw: RawIpcResult
     if not pool.shared.results.tryRecv(raw):
       break
+    if not pool.pending.hasKey(raw.requestId):
+      freeRawResult(raw)
+      continue
+    var pending = pool.pending[raw.requestId]
     let result = IpcResult(
       requestId: raw.requestId,
-      windowId: raw.windowId,
-      callId: raw.callId,
+      windowId: pending.windowId,
+      callId: pending.callId,
+      pageId: pending.pageId,
       value: takeSharedString(raw.value),
       error: takeSharedString(raw.error),
+      errorKind: takeSharedString(raw.errorKind),
+      errorHint: takeSharedString(raw.errorHint),
       timedOut: raw.timedOut)
     if result.timedOut:
-      if pool.pending.hasKey(result.requestId):
-        var pending = pool.pending[result.requestId]
-        if not pending.cancelled and not pending.timedOut:
-          pending.timedOut = true
-          pool.pending[result.requestId] = pending
-          if completion != nil:
-            completion(result)
-      continue
-    if pool.pending.hasKey(result.requestId):
-      let pending = pool.pending[result.requestId]
-      pool.pending.del(result.requestId)
-      if pool.byWindow.hasKey(pending.windowId):
-        var ids = pool.byWindow[pending.windowId]
-        var index = -1
-        for i, id in ids:
-          if id == result.requestId:
-            index = i
-            break
-        if index >= 0: ids.delete(index)
-        if ids.len == 0: pool.byWindow.del(pending.windowId)
-        else: pool.byWindow[pending.windowId] = ids
-      if pending.control != nil:
-        deallocShared(pending.control)
       if not pending.cancelled and not pending.timedOut:
+        pending.timedOut = true
+        pending.flow.cancel()
+        pool.pending[result.requestId] = pending
         if completion != nil:
           completion(result)
+      continue
+    pool.pending.del(result.requestId)
+    pool.shared.watch.send(WatchCommand(kind: wkRemove, requestId: result.requestId))
+    if pool.byWindow.hasKey(pending.windowId):
+      var ids = pool.byWindow[pending.windowId]
+      for i, id in ids:
+        if id == result.requestId:
+          ids.delete(i)
+          break
+      if ids.len == 0: pool.byWindow.del(pending.windowId)
+      else: pool.byWindow[pending.windowId] = ids
+    releaseIpcFlow(pending.flow)
+    if not pending.cancelled and not pending.timedOut and completion != nil:
+      completion(result)
 
 proc watchdogMain(shared: ptr Shared) {.thread.} =
-  var items: Table[uint64, WatchItem]
+  var items: Table[uint64, WatchCommand]
   while true:
     var command: WatchCommand
     while shared.watch.tryRecv(command):
       case command.kind
       of wkAdd:
-        items[command.requestId] = WatchItem(
-          windowId: command.windowId, callId: command.callId,
-          deadline: command.deadline, control: command.control)
+        items[command.requestId] = command
       of wkRemove:
-        items.del(command.requestId)
+        var item: WatchCommand
+        if items.pop(command.requestId, item):
+          releaseIpcFlow(item.flow)
       of wkStop:
+        for item in items.values:
+          releaseIpcFlow(item.flow)
         return
     let now = getMonoTime()
     var expired: seq[uint64]
@@ -153,16 +153,14 @@ proc watchdogMain(shared: ptr Shared) {.thread.} =
       if now >= item.deadline:
         expired.add id
     for id in expired:
-      let item = items[id]
+      let flow = items[id].flow
       items.del(id)
-      if item.control != nil:
-        item.control[].store(true)
       shared.results.send(RawIpcResult(
         requestId: id,
-        windowId: item.windowId,
-        callId: item.callId,
         error: toSharedBytes("IPC call timed out"),
         timedOut: true))
+      flow.cancel()
+      releaseIpcFlow(flow)
       wakeMainThread()
     sleep(20)
 
@@ -177,24 +175,28 @@ proc workerMain(shared: ptr Shared) {.thread.} =
       discard shared.finished.fetchAdd(1)
       break
     let argsStr = takeSharedString(request.args)
-    var value, error: string
+    var value, error, errorKind, errorHint: string
     if shared.stopping.load():
       error = "IPC worker pool is shutting down"
-    elif request.control != nil and request.control[].load():
+    elif request.flow.cancelled.load():
       error = "IPC call cancelled"
     else:
       try:
-        value = request.work(argsStr,
-          newIpcCallContext(request.control, request.windowId, request.callId))
+        let flow = if request.pageScoped: request.flow else: nil
+        value = request.work(argsStr, newIpcCallContext(addr request.flow.cancelled,
+          request.windowId, request.callId, flow, request.requestId))
+      except IpcAppError as e:
+        error = e.msg
+        errorKind = e.kind
+        errorHint = e.hint
       except CatchableError as e:
         error = e.msg
-    discard shared.inflight.fetchSub(1)
     shared.results.send(RawIpcResult(
       requestId: request.requestId,
-      windowId: request.windowId,
-      callId: request.callId,
       value: toSharedBytes(value),
-      error: toSharedBytes(error)))
+      error: toSharedBytes(error),
+      errorKind: toSharedBytes(errorKind),
+      errorHint: toSharedBytes(errorHint)))
     wakeMainThread()
     if shared.stopping.load():
       discard shared.finished.fetchAdd(1)
@@ -210,7 +212,6 @@ proc startIpcPool*(workers = 4, maxInflight = 256) =
   initSharedQueue(instance.shared.requests, max(16, maxInflight))
   initSharedQueue(instance.shared.results, max(16, maxInflight))
   initSharedQueue(instance.shared.watch, 64)
-  instance.shared.inflight.store(0)
   instance.shared.finished.store(0)
   instance.shared.stopping.store(false)
   instance.threads.setLen(count)
@@ -221,7 +222,7 @@ proc startIpcPool*(workers = 4, maxInflight = 256) =
   poolStopped = false
 
 proc submitIpc*(windowId: uint64, callId: int64, methodName, args: string,
-                work: IpcWork, timeoutMs: int = 0): bool =
+                work: IpcWork, timeoutMs: int = 0, pageId = ""): bool =
   ## Returns false when the pool is closed/not on the UI thread or the
   ## in-flight limit is reached. Callers should reject the page promise.
   if work == nil or not isMainThread() or poolStopped:
@@ -229,36 +230,43 @@ proc submitIpc*(windowId: uint64, callId: int64, methodName, args: string,
   if pool == nil:
     startIpcPool()
   let instance = pool
-  if instance == nil or instance.closing:
+  if instance == nil or instance.closing or instance.pending.len >= instance.maxInflight:
     return false
-  let previous = instance.shared.inflight.fetchAdd(1)
-  if previous >= instance.maxInflight:
-    discard instance.shared.inflight.fetchSub(1)
-    return false
-  inc instance.nextRequestId
-  let requestId = instance.nextRequestId
-  let control = createShared(Atomic[bool])
-  control[].store(false)
+  inc lastRequestId
+  let requestId = lastRequestId
+  let flow = newIpcFlow()
   instance.pending[requestId] = PendingCall(windowId: windowId,
-    callId: callId, control: control)
+    callId: callId, pageId: pageId, flow: flow)
   var ids = instance.byWindow.getOrDefault(windowId)
   ids.add requestId
   instance.byWindow[windowId] = ids
   if timeoutMs > 0:
+    retainIpcFlow(flow)
     instance.shared.watch.send(WatchCommand(kind: wkAdd, requestId: requestId,
-      windowId: windowId, callId: callId,
-      deadline: getMonoTime() + initDuration(milliseconds = timeoutMs),
-      control: control))
+      deadline: getMonoTime() + initDuration(milliseconds = timeoutMs), flow: flow))
   instance.shared.requests.send(RawIpcRequest(
     requestId: requestId,
     windowId: windowId,
     callId: callId,
     args: toSharedBytes(args),
     work: work,
-    control: control))
+    flow: flow,
+    pageScoped: pageId.len > 0))
   true
 
-proc cancelIpcCall*(windowId: uint64, callId: int64): bool =
+proc activeIpcPage*(windowId, requestId: uint64): string =
+  ## UI thread only. An empty result also drops chunks queued before cancellation.
+  if pool != nil:
+    let pending = pool.pending.getOrDefault(requestId)
+    if pending.windowId == windowId and not pending.cancelled and not pending.timedOut:
+      return pending.pageId
+
+proc acknowledgeIpcChunk*(windowId, requestId, chunkId: uint64, pageId: string) =
+  if pool == nil or pageId.len == 0 or activeIpcPage(windowId, requestId) != pageId:
+    return
+  pool.pending[requestId].flow.acknowledge(chunkId)
+
+proc cancelIpcCall*(windowId: uint64, callId: int64, pageId = ""): bool =
   ## UI thread only. Marks one in-flight call cancelled and rejects its promise.
   if pool == nil or not pool.byWindow.hasKey(windowId):
     return false
@@ -267,15 +275,15 @@ proc cancelIpcCall*(windowId: uint64, callId: int64): bool =
     if not instance.pending.hasKey(id):
       continue
     var pending = instance.pending[id]
-    if pending.callId == callId and not pending.cancelled and not pending.timedOut:
+    if pending.callId == callId and pending.pageId == pageId and
+        not pending.cancelled and not pending.timedOut:
       pending.cancelled = true
-      if pending.control != nil:
-        pending.control[].store(true)
+      pending.flow.cancel()
       instance.pending[id] = pending
       instance.shared.watch.send(WatchCommand(kind: wkRemove, requestId: id))
       if completion != nil:
         completion(IpcResult(requestId: id, windowId: windowId, callId: callId,
-          error: "IPC call cancelled"))
+          pageId: pageId, error: "IPC call cancelled"))
       return true
   false
 
@@ -294,8 +302,7 @@ proc cancelIpcWindow*(windowId: uint64) =
     if pending.cancelled:
       continue
     pending.cancelled = true
-    if pending.control != nil:
-      pending.control[].store(true)
+    pending.flow.cancel()
     instance.pending[id] = pending
     instance.shared.watch.send(WatchCommand(kind: wkRemove, requestId: id))
 
@@ -314,8 +321,7 @@ proc shutdownIpcPool*(timeoutMs: int = 1000) =
   for id in ids:
     var pending = instance.pending[id]
     pending.cancelled = true
-    if pending.control != nil:
-      pending.control[].store(true)
+    pending.flow.cancel()
     instance.pending[id] = pending
     instance.shared.watch.send(WatchCommand(kind: wkRemove, requestId: id))
   instance.shared.watch.send(WatchCommand(kind: wkStop))
@@ -334,8 +340,7 @@ proc shutdownIpcPool*(timeoutMs: int = 1000) =
       joinThread(thread)
     drainIpcPool()
     for _, pending in instance.pending:
-      if pending.control != nil:
-        deallocShared(pending.control)
+      releaseIpcFlow(pending.flow)
     instance.pending.clear()
     instance.byWindow.clear()
     deinitSharedQueue(instance.shared.requests, freeRawRequest)

@@ -3,7 +3,7 @@
 
 import std/tables
 
-import ../contract
+import ../[contract, pagepolicy]
 
 type
   MenuAction* = ref object
@@ -34,6 +34,9 @@ type
     scheme*: string
     fileRoot*: string
     usesWebView*: bool
+    pageOptions*: PageOptions
+    pageTrust*: PageTrust
+    committedPageUrl*: string
     menuActions*: seq[MenuAction]
     animating*: bool
     animationSource*: cuint

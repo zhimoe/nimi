@@ -7,6 +7,8 @@ import ../keys
 
 proc hitIndex*(engine: Engine, x, y: float32): int =
   for i in countdown(engine.hits.len - 1, 0):
+    if engine.hits[i].layer < engine.topModalLayer:
+      continue
     let r = engine.hits[i].rect
     let c = engine.hits[i].clip
     if c.w <= 0 or c.h <= 0 or
@@ -101,7 +103,8 @@ proc handleMouseMove*(engine: Engine, x, y: float32) =
     return
   if engine.selectingInput.len > 0:
     for hit in engine.hits:
-      if hit.key == engine.selectingInput and hit.input:
+      if hit.layer >= engine.topModalLayer and
+          hit.key == engine.selectingInput and hit.input:
         let displayCaret = caretIndexAt(
           hit, x, y, engine.scrollOffsets.getOrDefault(hit.key, 0))
         engine.caretPos = displayByteToDoc(engine, hit.key, hit.text, displayCaret)
@@ -188,7 +191,8 @@ proc handleKeyDown*(engine: Engine, key: string, modifiers: uint32 = 0) =
   var focused = -1
   var focusedInput = false
   for i in 0 ..< engine.hits.len:
-    if engine.hits[i].key == engine.focusedKey:
+    if engine.hits[i].layer >= engine.topModalLayer and
+        engine.hits[i].key == engine.focusedKey:
       focused = i
       focusedInput = engine.hits[i].input
   let shortcutMods = modifiers and (KeyShortcut or KeyAlt)
@@ -205,7 +209,7 @@ proc handleKeyDown*(engine: Engine, key: string, modifiers: uint32 = 0) =
     return
   if key in ["enter", "space"]:
     for hit in engine.hits:
-      if hit.key == engine.focusedKey:
+      if hit.layer >= engine.topModalLayer and hit.key == engine.focusedKey:
         let fn =
           if key == "enter" and hit.onActivate != nil: hit.onActivate
           elif key == "space" and hit.onSpace != nil: hit.onSpace
@@ -246,7 +250,10 @@ proc handleHorizontalScroll*(engine: Engine, x, y, dx: float32): bool {.discarda
       return true
 
 proc clickKey*(engine: Engine, key: string): bool =
-  for hit in engine.hits:
+  for i in countdown(engine.hits.len - 1, 0):
+    let hit = engine.hits[i]
+    if hit.layer < engine.topModalLayer:
+      continue
     if hit.key == key:
       let x = hit.rect.x + hit.rect.w / 2
       let y = hit.rect.y + hit.rect.h / 2

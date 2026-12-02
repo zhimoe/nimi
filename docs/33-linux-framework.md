@@ -1,6 +1,6 @@
 # Linux Preview：GTK3、Cairo 与 WebKitGTK
 
-> 2026-11-29 复核（v0.6.0）。当前为 Linux Preview；动态绑定与窗口层已拆分为 `ffi_{core,gtk,webkit}`、`ime`、`webview`、`window` 模块，自动发现 40 个 Linux 测试文件，CI 与容器验证覆盖 Xvfb 和 D-Bus，GNOME/KDE、原生 Wayland 与实际安装另见 [Linux backlog](backlog/linux.md)。
+> 2026-11-30 更新（v0.6.8 开发版）。当前为 Linux Preview，测试运行器发现 42 个 Linux 测试文件。CI 与容器验证覆盖 Xvfb 和 D-Bus，GNOME/KDE、原生 Wayland 与实际安装见 [Linux backlog](backlog/linux.md)。
 
 > 日期：2026-11-22 · 状态：第一切片已实现，待实机桌面复核
 > 关联：[Windows/Linux 规划](06-windows-linux.md)、[平台契约](../src/nimi/platform/contract.nim)、[Linux CI](../.github/workflows/linux.yml)
@@ -169,6 +169,10 @@ src/nimi/render/cairo.nim  # scene → Cairo：矩形/圆角/裁剪/文本/图�
 - 没有 session bus 时退化为普通单进程行为；深链参数仍会在 ready 后交给应用。
 - `.desktop` 只有在 `urlSchemes` 非空时追加 `%u`，避免普通应用被传入文件 URL。
 
+v0.6.8 的跨平台 `app.requestSingleInstanceLock()` 在 `app.run()` 前由应用显式启用。它在 Linux 使用本地锁和 Unix socket，默认用配置的应用标识符或可执行文件路径，也可传入 key。次实例通过该路径转发完整参数与工作目录，深链同时交给 `onOpenURL`。上面的 D-Bus 路径仍在 GTK 启动时处理同一可执行文件路径的自动激活。
+
+登录项由 `app.setOpenAtLogin` 写入 XDG Autostart，`app.wasOpenedAtLogin()` 识别启动标记。文件服务支持单段 HTTP Range 和磁盘分块读取。Linux 的媒体元素通过 `window.nimi.fileURL` 使用 WebView 专属的 loopback 服务。详见 [FileServer](15-m5-file-server.md)。
+
 ## 3. 测试与 CI
 
 ### 3.1 本地
@@ -234,7 +238,7 @@ xvfb-run -a dbus-run-session -- ./scripts/test-linux.sh
 - WebKitGTK 真实页面的下载、权限请求、context menu 与多窗口 `window.open`。
 - `.deb`/PKGBUILD 与桌面菜单安装。
 
-## 5. 明确未实现
+## 5. 能力与后续
 
 | 能力 | 当前行为 | 后续 |
 |---|---|---|
@@ -248,7 +252,7 @@ xvfb-run -a dbus-run-session -- ./scripts/test-linux.sh
 | 拖放 | 未接 | GtkSelection |
 | 打包 | 目录 + `.desktop` + `.deb` | PKGBUILD/AppImage/签名/更新 |
 | WebView 高级 | 无下载/权限/context menu/新窗口；ephemeral session 已隔离 | WebKitGTK policy/download 回调 |
-| 登录项 | 未实现；`setOpenAtLogin` 抛 `UnsupportedBackendError` | XDG autostart + `--nimi-opened-at-login` 标记 |
+| 登录项 | XDG Autostart 与 `--nimi-opened-at-login` 已接入 | GNOME/KDE 实际登录及启停验收 |
 | 首次激活点击 | 暂忽略 `consumeActivationClick` | 按 GTK 焦点/激活策略补 |
 
 ## 6. 设计决策

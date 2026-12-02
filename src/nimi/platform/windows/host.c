@@ -3,10 +3,13 @@
 #include <windowsx.h>
 #include <imm.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <stdlib.h>
 #include <string.h>
 #include "host.h"
 #include "menu.h"
+#include "drop.h"
+#include "clipboard_image.h"
 
 static NimiEvent nimi_event;
 static HWND dispatch_window;
@@ -168,6 +171,7 @@ static LRESULT CALLBACK nimi_proc(HWND window, UINT message, WPARAM wp, LPARAM l
             if (nimi_event(window, message, wp, lp)) return TRUE;
             break;
         case WM_DESTROY:
+            nimi_disable_drop(window);
             nimi_menu_detach(window);
             nimi_event(window,message,wp,lp); break;
         case WM_SETFOCUS: case WM_KILLFOCUS:
@@ -315,18 +319,26 @@ int nimi_host_clipboard_read(wchar_t **copy) {
     CloseClipboard(); return status;
 }
 void nimi_host_free(void *memory) { free(memory); }
-static int clipboard_write(UINT format, const void *text, SIZE_T bytes) {
-    if (!format || !dispatch_window || !nimi_host_main_thread()) return 0;
-    HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,bytes);
-    if(!memory) return 0;
+static int clipboard_write_with_image(UINT format, const void *text, SIZE_T bytes, HBITMAP bitmap) {
+    HGLOBAL memory = NULL;
+    int success = 0;
+    if (!format || !dispatch_window || !nimi_host_main_thread()) goto done;
+    memory=GlobalAlloc(GMEM_MOVEABLE,bytes);
+    if(!memory) goto done;
     void *data=GlobalLock(memory);
-    if(!data) { GlobalFree(memory); return 0; }
+    if(!data) goto done;
     memcpy(data,text,bytes); GlobalUnlock(memory);
-    if(!OpenClipboard(dispatch_window)) { GlobalFree(memory); return 0; }
-    int success=EmptyClipboard() && SetClipboardData(format,memory)!=NULL;
+    if(!OpenClipboard(dispatch_window)) goto done;
+    success=EmptyClipboard() && SetClipboardData(format,memory)!=NULL;
+    if (success && bitmap && SetClipboardData(CF_BITMAP, bitmap) != NULL) bitmap = NULL;
     CloseClipboard();
-    if(!success) GlobalFree(memory);
+done:
+    if (bitmap) DeleteObject(bitmap);
+    if (memory && !success) GlobalFree(memory);
     return success;
+}
+static int clipboard_write(UINT format, const void *text, SIZE_T bytes) {
+    return clipboard_write_with_image(format, text, bytes, NULL);
 }
 int nimi_host_clipboard_write(const wchar_t *text) {
     return clipboard_write(CF_UNICODETEXT, text, (wcslen(text)+1)*sizeof(wchar_t));
@@ -362,6 +374,62 @@ int nimi_host_clipboard_read_html(char **copy, size_t *length) {
 }
 int nimi_host_clipboard_write_html(const char *text, size_t length) {
     return clipboard_write(RegisterClipboardFormatW(L"HTML Format"), text, length + 1);
+}
+int nimi_host_clipboard_read_files(NimiFileItem item, void *context) {
+    if (!dispatch_window || !nimi_host_main_thread() || !OpenClipboard(dispatch_window)) return -1;
+    HANDLE handle = GetClipboardData(CF_HDROP);
+    if (handle) nimi_file_items(handle, item, context);
+    CloseClipboard();
+    return handle ? 1 : 0;
+}
+int nimi_host_clipboard_write_files(const wchar_t **files, size_t count) {
+    SIZE_T size = sizeof(DROPFILES) + sizeof(wchar_t);
+    for (size_t i = 0; i < count; ++i)
+        size += (wcslen(files[i]) + 1) * sizeof(wchar_t);
+    DROPFILES *data = calloc(1, size);
+    if (!data) return 0;
+    data->pFiles = sizeof(DROPFILES);
+    data->fWide = TRUE;
+    wchar_t *cursor = (wchar_t *)(data + 1);
+    for (size_t i = 0; i < count; ++i) {
+        size_t length = wcslen(files[i]) + 1;
+        memcpy(cursor, files[i], length * sizeof(wchar_t));
+        cursor += length;
+    }
+    int status = clipboard_write(CF_HDROP, data, size);
+    free(data);
+    return status;
+}
+int nimi_host_clipboard_read_png(char **copy, size_t *length) {
+    *copy = NULL;
+    *length = 0;
+    UINT format = RegisterClipboardFormatW(L"PNG");
+    if (!format || !dispatch_window || !nimi_host_main_thread() ||
+        !OpenClipboard(dispatch_window)) return -1;
+    int status = 0;
+    HANDLE handle = GetClipboardData(format);
+    if (handle) {
+        status = -1;
+        const char *data = GlobalLock(handle);
+        if (data) {
+            SIZE_T size = GlobalSize(handle);
+            if (size && size <= PTRDIFF_MAX && (*copy = malloc(size))) {
+                memcpy(*copy, data, size);
+                *length = size;
+                status = 1;
+            }
+            GlobalUnlock(handle);
+        }
+    } else {
+        HBITMAP bitmap = GetClipboardData(CF_BITMAP);
+        if (bitmap) status = nimi_bitmap_to_png(bitmap, copy, length) ? 1 : -1;
+    }
+    CloseClipboard();
+    return status;
+}
+int nimi_host_clipboard_write_png(const char *png, size_t length) {
+    HBITMAP bitmap = nimi_bitmap_from_png(png, length);
+    return clipboard_write_with_image(RegisterClipboardFormatW(L"PNG"), png, length, bitmap);
 }
 int nimi_host_clipboard_clear(void) {
     if (!dispatch_window || !nimi_host_main_thread() || !OpenClipboard(dispatch_window)) return 0;
