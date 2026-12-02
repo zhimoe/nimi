@@ -1,6 +1,7 @@
-import std/[unicode, unittest]
+import std/[strutils, unicode, unittest]
 
 import nimi/text/grapheme
+import nimi/text/measure
 import nimi/text/range
 
 suite "grapheme boundaries":
@@ -76,3 +77,51 @@ suite "text ranges":
     check TextRange(location: 2, length: 3).valid
     check TextRange(location: 2, length: 3).finish == 5
     check TextRange(location: -1, length: 3).valid == false
+
+suite "local grapheme stepping and cluster-safe wrapping":
+  test "local line stepping matches full graphemeBoundaries across multiline CRLF + emoji":
+    let sample = "line1\r\ne" & Rune(0x0301).toUTF8 & "👨‍👩‍👧‍👦\n🇨🇳🇺🇸\r\nend"
+    let all = graphemeBoundaries(sample)
+    for pos in 0 .. sample.len:
+      var expectAt = 0
+      var expectBefore = 0
+      var expectAfter = sample.len
+      var expectCeil = sample.len
+      for b in all:
+        if b <= pos: expectAt = b
+        if b < pos: expectBefore = b
+      for b in all:
+        if b > pos:
+          expectAfter = b
+          break
+      for b in all:
+        if b >= pos:
+          expectCeil = b
+          break
+      check graphemeStartAt(sample, pos) == expectAt
+      check graphemeStartBefore(sample, pos) == expectBefore
+      check graphemeEndAfter(sample, pos) == expectAfter
+      check graphemeCeil(sample, pos) == expectCeil
+
+  test "layoutText and ellipsizeText never split multi-codepoint grapheme clusters":
+    let family = "👨‍👩‍👧‍👦"
+    let combining = "e" & Rune(0x0301).toUTF8
+    let text = family & combining & family
+    let layout = layoutText(text, 14, false, maxWidth = 10)
+    # Every wrapped line must keep intact grapheme clusters (concatenation equals input).
+    var joined = ""
+    for line in layout.lines:
+      check line.len > 0
+      let b = graphemeBoundaries(line)
+      check b[^1] == line.len
+      joined.add line
+    check joined == text
+    check layout.lines[0] == family
+
+    let singleW = measureText(family, 14, false).width
+    let ellW = measureText("…", 14, false).width
+    let truncated = ellipsizeText(text, 14, false, "", singleW + ellW + 1)
+    check truncated.endsWith("…")
+    let prefix = truncated[0 ..< truncated.len - "…".len]
+    # Prefix must end on a valid grapheme cluster boundary of `text`.
+    check prefix.len in graphemeBoundaries(text)

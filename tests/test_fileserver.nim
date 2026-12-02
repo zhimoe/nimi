@@ -133,3 +133,14 @@ suite "fileserver":
     check customRange.status == 206
     check customRange.contentRange == "bytes 1-3/26"
     check customRange.data == "bcd"
+
+  test "copy-on-write mounts isolate updates and embedAssets rejects missing dirs":
+    let fs = newMemoryFileServer(@[("index.html", "root")])
+    fs.mountMemory("/v1", @[("a.txt", "alpha")])
+    check fs.serve("/v1/a.txt").data == "alpha"
+    fs.mountMemory("/v2", @[("b.txt", "beta")])
+    check fs.serve("/v1/a.txt").data == "alpha"
+    check fs.serve("/v2/b.txt").data == "beta"
+    fs.mountMemory("/v1", @[("a.txt", "alpha2")])
+    check fs.serve("/v1/a.txt").data == "alpha2"
+    check not compiles(embedAssets("does_not_exist_nimi_dir_xyz"))

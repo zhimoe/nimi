@@ -27,11 +27,14 @@ type
     contentRange*: string
     acceptRanges*: bool
 
-  MountEntry = object
+  MountEntry = ref object
     prefix: string
     diskRoot: string
     memoryFiles: Table[string, string]
     isMemory: bool
+
+  MountSnapshot = ref object
+    entries: seq[MountEntry]
 
   CustomRouteHandler* = proc(requestPath: string): Option[FileResult] {.closure, gcsafe.}
 
@@ -42,7 +45,7 @@ type
     lock: Lock
     memoryRoot: Table[string, string]
     hasMemoryRoot: bool
-    mounts: seq[MountEntry]
+    mounts: MountSnapshot
     customHandler: CustomRouteHandler
 
 const reservedSchemes = ["http", "https", "file", "about", "data", "blob",
@@ -94,6 +97,23 @@ proc newMemoryFileServer*(files: openArray[VirtualFile],
     if ok and norm.len > 0:
       result.memoryRoot[norm] = content
 
+proc replaceOrAppendMount(fs: FileServer, entry: MountEntry) =
+  ## Copy-on-write snapshot update so request handlers only copy one ref pointer
+  ## under `fs.lock` instead of deep-copying in-memory VFS tables on every read.
+  var nextEntries: seq[MountEntry]
+  var replaced = false
+  if fs.mounts != nil:
+    nextEntries = newSeqOfCap[MountEntry](fs.mounts.entries.len + 1)
+    for existing in fs.mounts.entries:
+      if existing.prefix == entry.prefix:
+        nextEntries.add entry
+        replaced = true
+      else:
+        nextEntries.add existing
+  if not replaced:
+    nextEntries.add entry
+  fs.mounts = MountSnapshot(entries: nextEntries)
+
 proc mount*(fs: FileServer, prefix: string, diskRoot: string) =
   ## Dynamically mount an additional disk directory at `prefix` (e.g. `"/blobs"`).
   ## Safe to call at runtime before or after window creation.
@@ -101,13 +121,10 @@ proc mount*(fs: FileServer, prefix: string, diskRoot: string) =
     return
   let cleanPrefix = normalizePrefix(prefix)
   let absRoot = absolutePath(diskRoot)
+  let entry = MountEntry(prefix: cleanPrefix, diskRoot: absRoot)
   acquire(fs.lock)
   try:
-    for i in 0 ..< fs.mounts.len:
-      if fs.mounts[i].prefix == cleanPrefix:
-        fs.mounts[i] = MountEntry(prefix: cleanPrefix, diskRoot: absRoot)
-        return
-    fs.mounts.add MountEntry(prefix: cleanPrefix, diskRoot: absRoot)
+    fs.replaceOrAppendMount(entry)
   finally:
     release(fs.lock)
 
@@ -122,13 +139,10 @@ proc mountMemory*(fs: FileServer, prefix: string,
     let (ok, norm) = normalizeSchemeRelPath(rawPath)
     if ok and norm.len > 0:
       table[norm] = content
+  let entry = MountEntry(prefix: cleanPrefix, memoryFiles: move(table), isMemory: true)
   acquire(fs.lock)
   try:
-    for i in 0 ..< fs.mounts.len:
-      if fs.mounts[i].prefix == cleanPrefix:
-        fs.mounts[i] = MountEntry(prefix: cleanPrefix, memoryFiles: table, isMemory: true)
-        return
-    fs.mounts.add MountEntry(prefix: cleanPrefix, memoryFiles: table, isMemory: true)
+    fs.replaceOrAppendMount(entry)
   finally:
     release(fs.lock)
 
@@ -161,12 +175,10 @@ proc serveResource*(fs: FileServer, requestPath: string, rangeHeader: string = "
     return missing
 
   var handler: CustomRouteHandler
-  var mountsSnapshot: seq[MountEntry]
-  var hasMem = false
+  var mountsSnapshot: MountSnapshot
   acquire(fs.lock)
   handler = fs.customHandler
   mountsSnapshot = fs.mounts
-  hasMem = fs.hasMemoryRoot
   release(fs.lock)
 
   if handler != nil:
@@ -181,37 +193,36 @@ proc serveResource*(fs: FileServer, requestPath: string, rangeHeader: string = "
         acceptRanges: res.acceptRanges)
 
   # 1. Check mounted sub-prefixes (longest prefix match wins).
-  var bestIdx = -1
-  var bestLen = -1
-  for i, m in mountsSnapshot:
-    if m.prefix.len == 0:
-      if bestLen < 0:
-        bestIdx = i
-        bestLen = 0
-    elif rel == m.prefix or rel.startsWith(m.prefix & "/"):
-      if m.prefix.len > bestLen:
-        bestIdx = i
-        bestLen = m.prefix.len
-  if bestIdx >= 0:
-    let m = mountsSnapshot[bestIdx]
-    let subRel =
-      if m.prefix.len == 0: rel
-      elif rel.len == m.prefix.len: "index.html"
-      else: rel[m.prefix.len + 1 .. ^1]
-    if m.isMemory:
-      let hit = serveFromMemory(m.memoryFiles, subRel, rangeHeader, httpMethod)
-      if hit.isSome:
-        return hit.get
-    else:
-      let hit = serveDiskResource(m.diskRoot, subRel, rangeHeader, httpMethod)
-      if hit.isSome:
-        return hit.get
+  if mountsSnapshot != nil and mountsSnapshot.entries.len > 0:
+    var bestIdx = -1
+    var bestLen = -1
+    for i, m in mountsSnapshot.entries:
+      if m.prefix.len == 0:
+        if bestLen < 0:
+          bestIdx = i
+          bestLen = 0
+      elif rel == m.prefix or rel.startsWith(m.prefix & "/"):
+        if m.prefix.len > bestLen:
+          bestIdx = i
+          bestLen = m.prefix.len
+    if bestIdx >= 0:
+      let m = mountsSnapshot.entries[bestIdx]
+      let subRel =
+        if m.prefix.len == 0: rel
+        elif rel.len == m.prefix.len: "index.html"
+        else: rel[m.prefix.len + 1 .. ^1]
+      if m.isMemory:
+        let hit = serveFromMemory(m.memoryFiles, subRel, rangeHeader, httpMethod)
+        if hit.isSome:
+          return hit.get
+      else:
+        let hit = serveDiskResource(m.diskRoot, subRel, rangeHeader, httpMethod)
+        if hit.isSome:
+          return hit.get
 
-  # 2. Check primary in-memory VFS root.
-  if hasMem:
-    acquire(fs.lock)
+  # 2. Check primary in-memory VFS root (immutable after construction).
+  if fs.hasMemoryRoot:
     let hit = serveFromMemory(fs.memoryRoot, rel, rangeHeader, httpMethod)
-    release(fs.lock)
     if hit.isSome:
       return hit.get
 
@@ -223,10 +234,8 @@ proc serveResource*(fs: FileServer, requestPath: string, rangeHeader: string = "
 
   # 4. Optional SPA history fallback for extensionless client routes.
   if fs.spaFallback and splitFile(rel).ext.len == 0:
-    if hasMem:
-      acquire(fs.lock)
+    if fs.hasMemoryRoot:
       let hit = serveFromMemory(fs.memoryRoot, "index.html", rangeHeader, httpMethod)
-      release(fs.lock)
       if hit.isSome:
         return hit.get
     if fs.root.len > 0:
@@ -265,20 +274,21 @@ macro embedAssets*(dirPath: untyped): seq[VirtualFile] =
   let resolvedRoot = if absolute: rawDir else: callerDir & "/" & rawDir
   let root = resolvedRoot.strip(leading = false, chars = {'/'}) & "/"
   var entries = newNimNode(nnkBracket)
-  if dirExists(root):
-    var pending = @[""]
-    while pending.len > 0:
-      let subdir = pending.pop()
-      for kind, name in walkDir(root & subdir, relative = true):
-        if name.startsWith("."):
-          continue
-        let rel = subdir & name
-        case kind
-        of pcDir:
-          pending.add rel & "/"
-        of pcFile:
-          entries.add newTree(nnkTupleConstr, newLit(rel),
-            newCall(bindSym"staticRead", newLit(root & rel)))
-        else:
-          discard
+  if not dirExists(root):
+    error("embedAssets: directory does not exist: " & root, dirPath)
+  var pending = @[""]
+  while pending.len > 0:
+    let subdir = pending.pop()
+    for kind, name in walkDir(root & subdir, relative = true):
+      if name.startsWith("."):
+        continue
+      let rel = subdir & name
+      case kind
+      of pcDir:
+        pending.add rel & "/"
+      of pcFile:
+        entries.add newTree(nnkTupleConstr, newLit(rel),
+          newCall(bindSym"staticRead", newLit(root & rel)))
+      else:
+        discard
   result = newTree(nnkPrefix, ident("@"), entries)

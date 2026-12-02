@@ -407,6 +407,7 @@ proc run*(a: App) =
         releaseSingleInstance()
         setIpcCompletion(nil)
         shutdownIpcPool(200)
+        shutdownPageEvents()
         shutdownLoop()
         currentBackend = nil
         allClosedHook = nil

@@ -4,7 +4,7 @@
 ## `allocShared` UTF-8 buffers) inside `SharedQueue`, completely avoiding
 ## GC/ARC heap sharing across threads.
 
-import std/[atomics, monotimes, os, tables, times]
+import std/[atomics, json, monotimes, os, tables, times]
 
 import ./[ipc_registry, loop, pageevents, sharedqueue]
 
@@ -25,6 +25,7 @@ type
     errorKind: SharedBytes
     errorHint: SharedBytes
     timedOut: bool
+    validatedJson: bool
 
   IpcResult* = object
     requestId*: uint64
@@ -34,6 +35,7 @@ type
     value*, error*: string
     errorKind*, errorHint*: string
     timedOut*: bool
+    validatedJson*: bool
 
   WatchKind = enum
     wkAdd, wkRemove, wkStop
@@ -46,10 +48,15 @@ type
 
   Shared = object
     requests: SharedQueue[RawIpcRequest]
+    streamRequests: SharedQueue[RawIpcRequest]
     results: SharedQueue[RawIpcResult]
     watch: SharedQueue[WatchCommand]
     finished: Atomic[int]
     stopping: Atomic[bool]
+
+  WorkerArg = object
+    shared: ptr Shared
+    streaming: bool
 
   PendingCall = object
     windowId: uint64
@@ -60,7 +67,8 @@ type
 
   Pool = ref object
     shared: ptr Shared
-    threads: seq[Thread[ptr Shared]]
+    threads: seq[Thread[WorkerArg]]
+    streamThreads: seq[Thread[WorkerArg]]
     watchdog: Thread[ptr Shared]
     pending: Table[uint64, PendingCall]
     byWindow: Table[uint64, seq[uint64]]
@@ -108,7 +116,8 @@ proc drainIpcPool*() =
       error: takeSharedString(raw.error),
       errorKind: takeSharedString(raw.errorKind),
       errorHint: takeSharedString(raw.errorHint),
-      timedOut: raw.timedOut)
+      timedOut: raw.timedOut,
+      validatedJson: raw.validatedJson)
     if result.timedOut:
       if not pending.cancelled and not pending.timedOut:
         pending.timedOut = true
@@ -135,6 +144,19 @@ proc watchdogMain(shared: ptr Shared) {.thread.} =
   var items: Table[uint64, WatchCommand]
   while true:
     var command: WatchCommand
+    if items.len == 0:
+      # Block on condition variable with zero wakeups while no timed calls exist.
+      if not shared.watch.recv(command):
+        return
+      case command.kind
+      of wkAdd:
+        items[command.requestId] = command
+      of wkRemove:
+        var item: WatchCommand
+        if items.pop(command.requestId, item):
+          releaseIpcFlow(item.flow)
+      of wkStop:
+        return
     while shared.watch.tryRecv(command):
       case command.kind
       of wkAdd:
@@ -147,11 +169,18 @@ proc watchdogMain(shared: ptr Shared) {.thread.} =
         for item in items.values:
           releaseIpcFlow(item.flow)
         return
+    if items.len == 0:
+      continue
     let now = getMonoTime()
     var expired: seq[uint64]
+    var hasEarliest = false
+    var earliest: MonoTime
     for id, item in items:
       if now >= item.deadline:
         expired.add id
+      elif not hasEarliest or item.deadline < earliest:
+        earliest = item.deadline
+        hasEarliest = true
     for id in expired:
       let flow = items[id].flow
       items.del(id)
@@ -162,12 +191,18 @@ proc watchdogMain(shared: ptr Shared) {.thread.} =
       flow.cancel()
       releaseIpcFlow(flow)
       wakeMainThread()
-    sleep(20)
+    if items.len > 0 and hasEarliest:
+      let remainingMs = (earliest - now).inMilliseconds
+      sleep(int(clamp(remainingMs, 1'i64, 20'i64)))
 
-proc workerMain(shared: ptr Shared) {.thread.} =
+proc workerMain(arg: WorkerArg) {.thread.} =
+  let shared = arg.shared
   while true:
     var request: RawIpcRequest
-    if not shared.requests.recv(request):
+    let ok =
+      if arg.streaming: shared.streamRequests.recv(request)
+      else: shared.requests.recv(request)
+    if not ok:
       discard shared.finished.fetchAdd(1)
       break
     if request.work == nil:
@@ -176,6 +211,7 @@ proc workerMain(shared: ptr Shared) {.thread.} =
       break
     let argsStr = takeSharedString(request.args)
     var value, error, errorKind, errorHint: string
+    var validatedJson = false
     if shared.stopping.load():
       error = "IPC worker pool is shutting down"
     elif request.flow.cancelled.load():
@@ -185,6 +221,16 @@ proc workerMain(shared: ptr Shared) {.thread.} =
         let flow = if request.pageScoped: request.flow else: nil
         value = request.work(argsStr, newIpcCallContext(addr request.flow.cancelled,
           request.windowId, request.callId, flow, request.requestId))
+        if value.len == 0:
+          value = "null"
+          validatedJson = true
+        else:
+          try:
+            discard parseJson(value)
+            validatedJson = true
+          except CatchableError:
+            value = ""
+            error = "invalid background IPC response"
       except IpcAppError as e:
         error = e.msg
         errorKind = e.kind
@@ -196,33 +242,42 @@ proc workerMain(shared: ptr Shared) {.thread.} =
       value: toSharedBytes(value),
       error: toSharedBytes(error),
       errorKind: toSharedBytes(errorKind),
-      errorHint: toSharedBytes(errorHint)))
+      errorHint: toSharedBytes(errorHint),
+      validatedJson: validatedJson))
     wakeMainThread()
     if shared.stopping.load():
       discard shared.finished.fetchAdd(1)
       break
 
-proc startIpcPool*(workers = 4, maxInflight = 256) =
+proc startIpcPool*(workers = 4, maxInflight = 256, streamWorkers = 4) =
   ## UI thread only. Safe to call repeatedly; later calls do not resize.
   if pool != nil:
     return
   let count = max(1, workers)
+  let streamCount = max(1, streamWorkers)
   let instance = Pool(maxInflight: max(1, maxInflight))
   instance.shared = cast[ptr Shared](allocShared0(sizeof(Shared)))
   initSharedQueue(instance.shared.requests, max(16, maxInflight))
+  initSharedQueue(instance.shared.streamRequests, max(16, maxInflight))
   initSharedQueue(instance.shared.results, max(16, maxInflight))
   initSharedQueue(instance.shared.watch, 64)
   instance.shared.finished.store(0)
   instance.shared.stopping.store(false)
   instance.threads.setLen(count)
   for i in 0 ..< count:
-    createThread(instance.threads[i], workerMain, instance.shared)
+    createThread(instance.threads[i], workerMain,
+                 WorkerArg(shared: instance.shared, streaming: false))
+  instance.streamThreads.setLen(streamCount)
+  for i in 0 ..< streamCount:
+    createThread(instance.streamThreads[i], workerMain,
+                 WorkerArg(shared: instance.shared, streaming: true))
   createThread(instance.watchdog, watchdogMain, instance.shared)
   pool = instance
   poolStopped = false
 
 proc submitIpc*(windowId: uint64, callId: int64, methodName, args: string,
-                work: IpcWork, timeoutMs: int = 0, pageId = ""): bool =
+                work: IpcWork, timeoutMs: int = 0, pageId = "",
+                streaming = false): bool =
   ## Returns false when the pool is closed/not on the UI thread or the
   ## in-flight limit is reached. Callers should reject the page promise.
   if work == nil or not isMainThread() or poolStopped:
@@ -244,14 +299,18 @@ proc submitIpc*(windowId: uint64, callId: int64, methodName, args: string,
     retainIpcFlow(flow)
     instance.shared.watch.send(WatchCommand(kind: wkAdd, requestId: requestId,
       deadline: getMonoTime() + initDuration(milliseconds = timeoutMs), flow: flow))
-  instance.shared.requests.send(RawIpcRequest(
+  let req = RawIpcRequest(
     requestId: requestId,
     windowId: windowId,
     callId: callId,
     args: toSharedBytes(args),
     work: work,
     flow: flow,
-    pageScoped: pageId.len > 0))
+    pageScoped: pageId.len > 0)
+  if streaming:
+    instance.shared.streamRequests.send(req)
+  else:
+    instance.shared.requests.send(req)
   true
 
 proc activeIpcPage*(windowId, requestId: uint64): string =
@@ -325,18 +384,25 @@ proc shutdownIpcPool*(timeoutMs: int = 1000) =
     instance.pending[id] = pending
     instance.shared.watch.send(WatchCommand(kind: wkRemove, requestId: id))
   instance.shared.watch.send(WatchCommand(kind: wkStop))
+  closeSharedQueue(instance.shared.watch)
   joinThread(instance.watchdog)
   for _ in 0 ..< instance.threads.len:
     instance.shared.requests.send(RawIpcRequest())
   closeSharedQueue(instance.shared.requests)
+  for _ in 0 ..< instance.streamThreads.len:
+    instance.shared.streamRequests.send(RawIpcRequest())
+  closeSharedQueue(instance.shared.streamRequests)
+  let totalWorkers = instance.threads.len + instance.streamThreads.len
   let deadline = getMonoTime() +
     initDuration(milliseconds = max(0, timeoutMs))
-  while instance.shared.finished.load() < instance.threads.len and
+  while instance.shared.finished.load() < totalWorkers and
       getMonoTime() < deadline:
     drainIpcPool()
     sleep(1)
-  if instance.shared.finished.load() >= instance.threads.len:
+  if instance.shared.finished.load() >= totalWorkers:
     for thread in instance.threads:
+      joinThread(thread)
+    for thread in instance.streamThreads:
       joinThread(thread)
     drainIpcPool()
     for _, pending in instance.pending:
@@ -344,6 +410,7 @@ proc shutdownIpcPool*(timeoutMs: int = 1000) =
     instance.pending.clear()
     instance.byWindow.clear()
     deinitSharedQueue(instance.shared.requests, freeRawRequest)
+    deinitSharedQueue(instance.shared.streamRequests, freeRawRequest)
     deinitSharedQueue(instance.shared.results, freeRawResult)
     deinitSharedQueue(instance.shared.watch)
     deallocShared(instance.shared)

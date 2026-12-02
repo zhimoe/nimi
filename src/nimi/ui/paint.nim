@@ -23,10 +23,18 @@ proc paintSelection*(n: Node, c: Context,
   if result.start >= result.finish:
     return
   if n.multiline:
+    let viewport = n.inputViewport()
+    let viewTop = n.y + topPad(n)
+    let viewBottom = n.y + viewport.height - bottomPad(n)
     let off = if c.engine != nil: c.engine.scrollOffsets.getOrDefault(n.key, 0)
               else: 0.0'f32
-    var ly = n.y + topPad(n) - off
+    var ly = viewTop - off
     for i, line in n.lines:
+      if ly + n.lineHeight < viewTop:
+        ly += n.lineHeight
+        continue
+      if ly >= viewBottom:
+        break
       let lineStart = lineOffset(n.lineStarts, i)
       let lineFinish = lineStart + line.len
       let a = max(result.start, lineStart)
@@ -395,7 +403,11 @@ proc paint*(n: Node, c: Context) =
   of nkScroll:
     n.paintContainerBox(c)
     c.scene.clip(Rect(x: n.x, y: n.y, w: n.w, h: n.h), n.radius)
+    let viewTop = n.y
+    let viewBottom = n.y + n.h
     for ch in n.children:
+      if ch.y + ch.h <= viewTop or ch.y >= viewBottom:
+        continue
       paint(ch, c)
     c.scene.restoreClip()
     if n.contentH > n.h and n.w > 12:
@@ -423,6 +435,7 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
   if n.key.len > 0:
     engine.hoverRects[n.key] = Rect(x: n.x, y: n.y, w: n.w, h: n.h)
     engine.hoverLayers[n.key] = layer
+    engine.keyLastSeen[n.key] = engine.frameCounter
   if n.kind == nkScroll or n.clipChildren:
     currentClip = intersect(clip, Rect(x: n.x, y: n.y, w: n.w, h: n.h))
   if n.kind == nkScroll:

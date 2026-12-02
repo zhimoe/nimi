@@ -9,8 +9,14 @@ proc clearImageCache*() =
 proc setImageCacheLimit*(entries: int) =
   graphics.setImageCacheLimit(entries)
 
+proc setImageCacheBudget*(bytes: int64) =
+  graphics.setImageCacheBudget(bytes)
+
 proc imageCacheStats*(): tuple[images, crops: int] =
   graphics.imageCacheStats()
+
+proc imageCacheBytes*(): tuple[images, crops: int64] =
+  graphics.imageCacheBytes()
 
 proc component(v: float32): cuint = cuint(max(0'f32, min(1'f32, v)) * 255)
 proc color(c: Color): cuint = component(c.r) or (component(c.g) shl 8) or (component(c.b) shl 16)

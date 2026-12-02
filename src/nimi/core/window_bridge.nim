@@ -70,6 +70,9 @@ proc completeIpcCall*(result: IpcResult) =
     w.replyReject(result.callId, result.error, result.pageId,
                   result.errorKind, result.errorHint)
     return
+  if result.validatedJson and result.value.len > 0:
+    w.reply("resolve", result.callId, result.value, result.pageId)
+    return
   try:
     let value = parseJson(result.value)
     w.reply("resolve", result.callId, $value, result.pageId)
@@ -144,7 +147,8 @@ proc handleMessage*(w: Window, msg: string) =
     if hasBackgroundMethod(target):
       let work = backgroundWork(target)
       if not submitIpc(w.id, callId, target, $args, work,
-                       backgroundTimeout(target), pageId):
+                       backgroundTimeout(target), pageId,
+                       streaming = backgroundStreaming(target)):
         w.replyReject(callId, "IPC queue is full or worker pool is closed", pageId)
       return
     try:

@@ -23,22 +23,37 @@ proc hitIndexInEditor(engine: Engine, x, y: float32): int =
 proc caretIndexLine*(text: string, x, left, fontSize: float32,
                      family: string): int =
   let local = x - left
-  if local <= 0:
+  if local <= 0 or text.len == 0:
     return 0
-  var best = 0
-  var bestDist = abs(local)
-  for boundary in graphemeBoundaries(text):
-    if boundary == 0:
-      continue
-    let width = measureText(text[0 ..< boundary], fontSize, false,
-                            family).width
-    let distance = abs(width - local)
-    if distance < bestDist:
-      bestDist = distance
-      best = boundary
-  if local > measureText(text, fontSize, false, family).width:
-    best = text.len
-  result = best
+  let fullWidth = measureText(text, fontSize, false, family).width
+  if local >= fullWidth:
+    return text.len
+  let bounds = graphemeBoundaries(text)
+  if bounds.len <= 2:
+    return if abs(fullWidth - local) < abs(local): text.len else: 0
+  # Binary search for the smallest grapheme boundary whose width >= local.
+  var lo = 0
+  var hi = bounds.high
+  while lo < hi:
+    let mid = (lo + hi) shr 1
+    let w =
+      if bounds[mid] == 0: 0.0'f32
+      else: measureText(text[0 ..< bounds[mid]], fontSize, false, family).width
+    if w < local:
+      lo = mid + 1
+    else:
+      hi = mid
+  let rightB = bounds[lo]
+  let rightW =
+    if rightB == text.len: fullWidth
+    else: measureText(text[0 ..< rightB], fontSize, false, family).width
+  if lo == 0:
+    return rightB
+  let leftB = bounds[lo - 1]
+  let leftW =
+    if leftB == 0: 0.0'f32
+    else: measureText(text[0 ..< leftB], fontSize, false, family).width
+  if abs(rightW - local) < abs(local - leftW): rightB else: leftB
 
 proc hitText*(hit: Hit): string =
   if hit.displayText.len > 0: hit.displayText else: hit.text

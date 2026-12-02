@@ -1,4 +1,5 @@
-import std/[os, strutils, tables, widestrs]
+import std/[os, strutils, widestrs]
+import ../../cache
 export widestrs
 const header = (currentSourcePath.parentDir / "graphics.h").replace('\\', '/')
 {.compile: "graphics.c".}
@@ -31,33 +32,41 @@ proc gdiImageDraw*(dc, image: pointer, x, y, w, h, sourceX, sourceY,
 proc gdiImageQuad*(dc, image: pointer, x, y, w, h: cfloat, quad: ptr NimiFloatPoint)
   {.cdecl, importc: "nimi_gdi_image_quad", header: header.}
 
-var
-  imageCache: Table[string, pointer]
-  imageCacheLimit = 128
+const defaultImageCacheBytes* = 64'i64 * 1024 * 1024
+
+var imageCache = initLruCache[string, pointer](128, defaultImageCacheBytes)
+
+proc releaseGdiImage(image: var pointer) =
+  if image != nil:
+    gdiImageFree(image)
+    image = nil
 
 proc clearImageCache*() =
   ## Render-thread only. Releases every decoded image in the cache.
-  for image in imageCache.values:
-    gdiImageFree(image)
-  imageCache.clear()
+  imageCache.clear(releaseGdiImage)
 
 proc setImageCacheLimit*(entries: int) =
-  ## Limit the entry count, not decoded bytes. Minimum one entry.
-  imageCacheLimit = max(1, entries)
-  clearImageCache()
+  ## Limit the LRU cache entry count. Minimum one entry.
+  imageCache.setLimits(max(1, entries), imageCache.maxBytes, releaseGdiImage)
+
+proc setImageCacheBudget*(bytes: int64) =
+  ## Limit the LRU cache decoded BGRA byte budget (<= 0 disables byte cap).
+  imageCache.setLimits(imageCache.maxEntries, max(0'i64, bytes), releaseGdiImage)
 
 proc imageCacheStats*(): tuple[images, crops: int] =
   (imageCache.len, 0)
+
+proc imageCacheBytes*(): tuple[images, crops: int64] =
+  (imageCache.bytes, 0'i64)
 
 proc loadImage*(path: string): pointer =
   ## Decode through WIC and keep the premultiplied BGRA bitmap for painting.
   if path.len == 0:
     return nil
-  if imageCache.hasKey(path):
-    return imageCache[path]
+  if imageCache.get(path, result):
+    return
   let image = gdiImageLoad(newWideCString(path))
   if image != nil:
-    if imageCache.len >= imageCacheLimit:
-      clearImageCache()
-    imageCache[path] = image
+    let decodedBytes = int64(gdiImageWidth(image)) * int64(gdiImageHeight(image)) * 4
+    imageCache.put(path, image, decodedBytes, releaseGdiImage)
   result = image

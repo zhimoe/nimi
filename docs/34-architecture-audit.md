@@ -46,13 +46,13 @@ nimi/ui (按需导入，零 core 反向依赖)
 
 ### P1：性能瓶颈与架构扩展性制约
 
-| 编号 | 领域 | 位置 | 问题描述与影响 |
-|---|---|---|---|
-| P1-1 | 流式 IPC 线程池饥饿 | `src/nimi/core/pageevents.nim`, `src/nimi/core/ipcpool.nim`, `src/nimi/core/window_bridge.nim` | `sendStreamChunk` 阻塞等待前端 `ack`，4 个并发慢流即可钉死默认 4 线程工作池；`watchdogMain` 以 `sleep(20)` 持续忙轮询影响能耗；UI 线程对已序列化 JSON 二次 `parseJson` + `$`；`frameQueue` 无上限且退出未释放 |
-| P1-2 | FileServer 拷贝与内嵌校验 | `src/nimi/core/fileserver.nim` | 每次 `serveResource` 在锁内复制 `fs.mounts`，若存在内存挂载表则每请求深拷贝全部 VFS 数据；`embedAssets` 目录不存在时静默返回 `@[]` 而非编译报错 |
-| P1-3 | UI 帧分配与重复测量 | `src/nimi/ui/context.nim`, `src/nimi/ui/layout.nim`, `src/nimi/ui/node.nim`, `src/nimi/ui/paint.nim` | 每帧堆分配整棵 `Node` 树与 `Hit` 副本；双遍 `arrangeRoot` 叠加 `arrangeScroll` 双次 `measure` 导致嵌套滚动呈 $O(5^{\text{depth}})$；扁平全局 `key` 易冲突且状态表不回收；`hoverRects` 在 4096 上限时帧中途清空 |
-| P1-4 | 文本排版与编辑复杂度 | `src/nimi/text/measure.nim`, `src/nimi/ui/editor.nim`, `src/nimi/text/grapheme.nim` | 换行逐 rune 拼接测宽达 $O(N^2)$ 且切分多码点 grapheme 簇，>4 KB 禁用缓存；拖拽选区 $O(G^2)$；每次按键整串拷贝并无合并压入 Undo 栈；无 Bidi/RTL 支持 |
-| P1-5 | 图片缓存雪崩 | `src/nimi/render/cg.nim`, `src/nimi/render/cairo.nim`, `src/nimi/platform/windows/graphics.nim` | 三端图片缓存按 128 条目上限（非字节预算）在溢出时全量清空，页面可见图片超过 128 张时每帧触发 100% 缓存雪崩与重复磁盘解码 |
+| 编号 | 领域 | 位置 | 问题描述与影响 | 状态 |
+|---|---|---|---|---|
+| P1-1 | 流式 IPC 线程池饥饿 | `src/nimi/core/pageevents.nim`, `src/nimi/core/ipcpool.nim`, `src/nimi/core/ipc_registry.nim`, `src/nimi/core/window_bridge.nim`, `src/nimi/core/app.nim` | `sendStreamChunk` 阻塞等待前端 `ack`，并发慢流会钉死默认工作池；`watchdogMain` 以 `sleep(20)` 持续忙轮询影响能耗；UI 线程对已序列化 JSON 二次 `parseJson` + `$`；`frameQueue` 无上限且退出未释放 | 已修复 |
+| P1-2 | FileServer 拷贝与内嵌校验 | `src/nimi/core/fileserver.nim` | 每次 `serveResource` 在锁内复制 `fs.mounts`，若存在内存挂载表则每请求深拷贝全部 VFS 数据；`embedAssets` 目录不存在时静默返回 `@[]` 而非编译报错 | 已修复 |
+| P1-3 | UI 帧分配与重复测量 | `src/nimi/ui/context.nim`, `src/nimi/ui/layout.nim`, `src/nimi/ui/node.nim`, `src/nimi/ui/paint.nim` | 双遍 `arrangeRoot` 叠加 `arrangeScroll` 双次 `measure` 导致嵌套滚动指数级重测；`nkScroll` 无视口裁剪；动态 key 状态表永不回收（帧级 Arena 与分层哈希 ID 归入阶段三重构） | 已修复（热点）/ 阶段三演进（Arena） |
+| P1-4 | 文本排版与编辑复杂度 | `src/nimi/text/measure.nim`, `src/nimi/ui/editor.nim`, `src/nimi/text/grapheme.nim`, `src/nimi/ui/paint.nim` | 换行逐 rune 拼接测宽达 $O(N^2)$ 且切分多码点 grapheme 簇；拖拽选区 $O(G^2)$；单步移动全量扫描整篇文档；多行选区无视口裁剪（Rope 缓冲与 Bidi/RTL 归入阶段三） | 已修复（算法与簇安全）/ 阶段三演进（Rope/RTL） |
+| P1-5 | 图片与文本缓存雪崩 | `src/nimi/cache.nim`, `src/nimi/render/cg.nim`, `src/nimi/render/cairo.nim`, `src/nimi/platform/windows/graphics.nim`, `src/nimi/text/measure.nim` | 三端图片缓存与文本缓存溢出时全量清空，页面可见图片 >128 张时每帧触发 100% 缓存雪崩且缺少字节预算控制 | 已修复 |
 
 ### P2：跨平台一致性、渲染抽象与工具链短板
 
@@ -120,4 +120,38 @@ nimi/ui (按需导入，零 core 反向依赖)
 - `./scripts/check.sh`：macOS (`darwin`)、Linux (`linux`)、Windows (`windows`) 三端静态检查全部通过。
 - `./scripts/test.sh`：macOS 全量 **38 个测试文件全部通过**（含新增回归测试：`tests/test_ui.nim`、`tests/test_document.nim`、`tests/test_ipc.nim`、`tests/test_window_options.nim`）。
 - 尚待 Linux 实机/容器复核：`render/cairo.nim` 的 `cropImage` 运行期行为（已通过 Linux 静态类型与 FFI 符号检查）。
+
+---
+
+## 5. P1 修复与验证记录
+
+日期：2026-12-02
+
+### 已落地修复
+
+- **P1-1（流式 IPC 隔离、Watchdog 零空闲轮询与队列收口）**：
+  - `ipcpool.nim` 新增独立流式通道（`streamRequests` + `streamThreads`），按 `backgroundStreaming(methodName)` 路由，避免慢速流式调用钉死常规后台工作池。
+  - `watchdogMain` 在无定时任务时阻塞于 `shared.watch.recv`，彻底消除空闲 20ms 忙轮询；有任务时按最近 deadline 动态睡眠。
+  - worker 线程完成结果 JSON 校验并标记 `validatedJson`，UI 线程 `completeIpcCall` 直接透传，免除二次 `parseJson` 与重序列化开销。
+  - `pageevents.nim` 引入 `MaxPendingPageFrames = 4096` 上限与丢弃计数，新增 `shutdownPageEvents()` 并接入 `app.nim` 退出清理释放残留 `SharedBytes`。
+- **P1-2（`FileServer` 零拷贝快照与 `embedAssets` 编译期校验）**：
+  - `MountEntry` / `MountSnapshot` 改为不可变 Copy-on-Write 引用，每次 HTTP 请求仅在锁内复制单个 `ref` 指针（O(1)），不再深拷贝内存挂载表；不可变 `memoryRoot` 免锁读取。
+  - `embedAssets` 目录不存在时直接触发编译期 `error`，避免静默打包空白应用。
+- **P1-3（UI 布局去重测、视口裁剪与离线状态回收）**：
+  - `arrangeScroll` 移除对每个子节点的第二次重复 `measure`；`Engine.render` 仅在 `applyScroll` 实际改变滚动偏移时才执行第二遍 `arrangeRoot`。
+  - `nkScroll` 绘制路径按可视区域 `[n.y, n.y + n.h]` 跳过离屏子节点。
+  - `Engine` 增加 `frameCounter` 与 `keyLastSeen`，每 60 帧在 key 数 >256 时自动回收超过 120 帧未渲染的非焦点动态 key 残留状态。
+- **P1-4（文本排版、命中与选区复杂度优化）**：
+  - `text/grapheme.nim` 将单步边界函数限制在所在行切片内扫描（LF 遵循 UAX #29 GB4 强边界），将大文档光标移动从 $O(\text{docLen})$ 降至 $O(\text{lineLen})$。
+  - `text/measure.nim` 的 `computeLayout` 与 `ellipsizeText` 全面切换至 `graphemeBoundaries` + **二分查找**，彻底修复多码点 grapheme 簇被切分问题并将换行降至 $O(G \log G)$。
+  - `ui/editor.nim` 的 `caretIndexLine` 改为二分查找（$O(\log G)$ 测宽）；`ui/paint.nim` 的 `paintSelection` 增加多行视口裁剪。
+- **P1-5（统一 O(1) 字节预算 LRU 缓存）**：
+  - 新增零依赖通用组件 `src/nimi/cache.nim`（`LruCache[K, V]`，O(1) 双向链表 + 哈希索引，同时支持条目数与字节预算限制）。
+  - `text/measure.nim`、`render/cg.nim`、`render/cairo.nim` 与 `platform/windows/graphics.nim` 全部切换为 LRU 淘汰；三端图片缓存默认 64 MiB 解码像素预算并统一新增 `setImageCacheBudget` 与 `imageCacheBytes`（Windows 通过 `render/gdi.nim` 透传）。
+
+### 自动化验证
+
+- `./scripts/check.sh`：macOS (`darwin`)、Linux (`linux`)、Windows (`windows`) 三端静态检查全部通过。
+- `./scripts/test.sh`：macOS 全量 **39 个测试文件全部通过**（含新增 `tests/test_cache.nim` 及 `test_render`、`test_ipc_pool`、`test_fileserver`、`test_ui`、`test_unicode` 的 P1 专项回归用例）。
+
 

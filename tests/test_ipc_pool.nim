@@ -1,6 +1,6 @@
 import std/[atomics, json, monotimes, os, strutils, tables, times, unittest]
 
-import nimi/core/[ipc, ipcpool, window]
+import nimi/core/[ipc, ipcpool, pageevents, window]
 import nimi/platform/contract
 
 proc poolEcho(args: string, context: IpcCallContext): string {.gcsafe.} =
@@ -165,3 +165,38 @@ suite "background IPC pool":
     drainIpcPool()
     check evals.len == 0
     shutdownIpcPool()
+
+  test "streaming lane saturation does not starve regular background IPC":
+    startIpcPool(workers = 1, maxInflight = 8, streamWorkers = 1)
+    var results: seq[IpcResult]
+    setIpcCompletion(proc(result: IpcResult) = results.add result)
+    # Occupy the sole streaming worker with a blocking stream call.
+    check submitIpc(505, 1, "PoolTest.wait", "[\"stream\"]",
+                    backgroundWork("PoolTest.wait"), streaming = true)
+    sleep(15)
+    # Regular non-streaming background call still completes promptly.
+    check submitIpc(505, 2, "PoolTest.echo", "[\"fast\"]",
+                    backgroundWork("PoolTest.echo"), streaming = false)
+    check waitFor(results, 1, timeoutMs = 1500)
+    check results[0].callId == 2
+    check results[0].value == "\"bg:fast\""
+    check results[0].validatedJson
+    cancelIpcWindow(505)
+    shutdownIpcPool()
+
+  test "page event queue enforces MaxPendingPageFrames and cleans up on shutdown":
+    shutdownPageEvents()
+    resetDroppedPageEventCount()
+    for i in 0 ..< MaxPendingPageFrames + 5:
+      queuePageEvent(1, "tick", "{}")
+    check droppedPageEventCount() == 5
+    shutdownPageEvents()
+    # Re-usable after shutdown.
+    var delivered = 0
+    setPageDeliveryHooks(
+      (proc(windowId: uint64, name, payloadJson: string) = inc delivered),
+      nil)
+    queuePageEvent(1, "tick", "{}")
+    drainPageEvents()
+    check delivered == 1
+    shutdownPageEvents()

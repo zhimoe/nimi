@@ -3,8 +3,9 @@
 ## bottom-left context). No GPU yet: this is the reference path and the M2
 ## vertical slice.
 
-import std/[dynlib, tables]
+import std/dynlib
 
+import ../cache
 import ../scene/scene
 
 type
@@ -166,31 +167,44 @@ proc drawText(ctx: CFRef, op: Op, sceneHeight: float32) =
   CGContextSetTextPosition(ctx, CGFloat(op.x), baseline)
   CTLineDraw(line, ctx)
 
-var imageCache: Table[string, CFRef]
-var cropCache: Table[tuple[path: string, x, y, w, h: int], CFRef]
+const defaultImageCacheBytes* = 64'i64 * 1024 * 1024
 
-var imageCacheLimit = 128
+var
+  imageCache = initLruCache[string, CFRef](128, defaultImageCacheBytes)
+  cropCache = initLruCache[tuple[path: string, x, y, w, h: int], CFRef](128, defaultImageCacheBytes)
+
+proc releaseCFImage(img: var CFRef) =
+  if img != nil:
+    CFRelease(img)
+    img = nil
 
 proc clearImageCache*() =
   ## Render-thread only. Release cached images, including derived crops.
-  for image in cropCache.values: CFRelease(image)
-  cropCache.clear()
-  for image in imageCache.values: CFRelease(image)
-  imageCache.clear()
+  cropCache.clear(releaseCFImage)
+  imageCache.clear(releaseCFImage)
 
 proc setImageCacheLimit*(entries: int) =
-  ## Limit each cache's entry count, not decoded bytes. Minimum one entry.
-  imageCacheLimit = max(1, entries)
-  clearImageCache()
+  ## Limit each LRU cache's entry count. Minimum one entry.
+  imageCache.setLimits(max(1, entries), imageCache.maxBytes, releaseCFImage)
+  cropCache.setLimits(max(1, entries), cropCache.maxBytes, releaseCFImage)
+
+proc setImageCacheBudget*(bytes: int64) =
+  ## Limit each LRU cache's decoded RGBA byte budget (<= 0 disables byte cap).
+  let budget = max(0'i64, bytes)
+  imageCache.setLimits(imageCache.maxEntries, budget, releaseCFImage)
+  cropCache.setLimits(cropCache.maxEntries, budget, releaseCFImage)
 
 proc imageCacheStats*(): tuple[images, crops: int] =
   (imageCache.len, cropCache.len)
 
+proc imageCacheBytes*(): tuple[images, crops: int64] =
+  (imageCache.bytes, cropCache.bytes)
+
 proc loadImage(path: string): CFRef =
   if path.len == 0:
     return nil
-  if imageCache.hasKey(path):
-    return imageCache[path]
+  if imageCache.get(path, result):
+    return
   let url = CFURLCreateFromFileSystemRepresentation(
     nil, path.cstring, path.len, false)
   if url == nil:
@@ -202,9 +216,8 @@ proc loadImage(path: string): CFRef =
   let img = CGImageSourceCreateImageAtIndex(src, 0, nil)
   CFRelease(src)
   if img != nil:
-    if imageCache.len >= imageCacheLimit:
-      clearImageCache()
-    imageCache[path] = img
+    let decodedBytes = int64(CGImageGetWidth(img)) * int64(CGImageGetHeight(img)) * 4
+    imageCache.put(path, img, decodedBytes, releaseCFImage)
   result = img
 
 proc cropImage(path: string, source: Rect): CFRef =
@@ -221,16 +234,13 @@ proc cropImage(path: string, source: Rect): CFRef =
   let w = max(1, min(iw - x, int(source.w)))
   let h = max(1, min(ih - y, int(source.h)))
   let key = (path: path, x: x, y: y, w: w, h: h)
-  if cropCache.hasKey(key):
-    return cropCache[key]
+  if cropCache.get(key, result):
+    return
   let rect = CGRect(x: CGFloat(x), y: CGFloat(ih - y - h),
                     w: CGFloat(w), h: CGFloat(h))
   let crop = CGImageCreateWithImageInRect(full, rect)
   if crop != nil:
-    if cropCache.len >= imageCacheLimit:
-      for cached in cropCache.values: CFRelease(cached)
-      cropCache.clear()
-    cropCache[key] = crop
+    cropCache.put(key, crop, int64(w) * int64(h) * 4, releaseCFImage)
   result = crop
 
 proc affineForTriangles(s0, s1, s2, d0, d1, d2: Point): CGAffineTransform =

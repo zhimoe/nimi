@@ -680,6 +680,48 @@ suite "line-numbered no-wrap textarea":
     check content.handleCommand("insertBacktab:")
     check content.engine.focusedKey == "b3"
 
+  test "nkScroll viewport culling skips painting offscreen rows":
+    let t = newTester(proc(c: Context) =
+      scrollView(c, "big-scroll", height = 100).children(c, proc() =
+        for i in 0 ..< 400:
+          discard button(c, "Row " & $i, (proc() = discard), key = "r:" & $i).height(20)
+      ),
+      200, 100)
+    let firstScene = t.render()
+    var textOps = 0
+    for op in firstScene.ops:
+      if op.kind == opText:
+        inc textOps
+    # Only ~5 visible rows should be painted instead of all 400.
+    check textOps > 0 and textOps <= 12
+
+    t.engine.handleScroll(50, 50, 1000)
+    let scrolledScene = t.render()
+    var sawRow50 = false
+    for op in scrolledScene.ops:
+      if op.kind == opText and op.text == "Row 50":
+        sawRow50 = true
+    check sawRow50
+
+  test "stale dynamic key state is reaped after leaving the tree":
+    var showTemp = true
+    let t = newTester(proc(c: Context) =
+      if showTemp:
+        column(c).children(c, proc() =
+          for i in 0 ..< 270:
+            discard scrollView(c, "temp:" & $i, height = 10)
+        )
+      else:
+        discard text(c, "idle"),
+      200, 200)
+    discard t.render()
+    t.engine.scrollOffsets["temp:0"] = 42
+    check t.engine.scrollOffsets.hasKey("temp:0")
+    showTemp = false
+    for _ in 0 ..< 185:
+      discard t.render()
+    check not t.engine.scrollOffsets.hasKey("temp:0")
+
 when defined(macosx):
   import nimi/platform/darwin/surface as darwinSurface
 

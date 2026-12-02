@@ -2,8 +2,9 @@
 ## contracts: top-left scene coordinates, rounded rectangles, clipped groups,
 ## Pango text, images and triangle-mapped image quads.
 
-import std/[math, tables]
+import std/math
 
+import ../cache
 import ../platform/linux/[ffi, pangohelper]
 import ../scene/scene
 
@@ -34,30 +35,41 @@ proc roundedRect(cr: pointer, r: Rect, radius: float32) =
 
 # --- images ----------------------------------------------------------------
 
+const defaultImageCacheBytes* = 64'i64 * 1024 * 1024
+
 var
-  imageCache: Table[string, pointer]
-  cropCache: Table[tuple[path: string, x, y, w, h: int], pointer]
-  imageCacheLimit = 128
+  imageCache = initLruCache[string, pointer](128, defaultImageCacheBytes)
+  cropCache = initLruCache[tuple[path: string, x, y, w, h: int], pointer](128, defaultImageCacheBytes)
+
+proc releaseCairoSurface(surface: var pointer) =
+  if surface != nil:
+    cairo_surface_destroy(surface)
+    surface = nil
 
 proc releaseImageCache() =
-  for surface in cropCache.values:
-    cairo_surface_destroy(surface)
-  cropCache.clear()
-  for surface in imageCache.values:
-    cairo_surface_destroy(surface)
-  imageCache.clear()
+  cropCache.clear(releaseCairoSurface)
+  imageCache.clear(releaseCairoSurface)
 
 proc clearImageCache*() =
   ## Render-thread only. Mirrors the CoreGraphics cache controls.
   releaseImageCache()
 
 proc setImageCacheLimit*(entries: int) =
-  ## Limit each cache's entry count, not decoded bytes. Minimum one entry.
-  imageCacheLimit = max(1, entries)
-  releaseImageCache()
+  ## Limit each LRU cache's entry count. Minimum one entry.
+  imageCache.setLimits(max(1, entries), imageCache.maxBytes, releaseCairoSurface)
+  cropCache.setLimits(max(1, entries), cropCache.maxBytes, releaseCairoSurface)
+
+proc setImageCacheBudget*(bytes: int64) =
+  ## Limit each LRU cache's decoded ARGB32 byte budget (<= 0 disables byte cap).
+  let budget = max(0'i64, bytes)
+  imageCache.setLimits(imageCache.maxEntries, budget, releaseCairoSurface)
+  cropCache.setLimits(cropCache.maxEntries, budget, releaseCairoSurface)
 
 proc imageCacheStats*(): tuple[images, crops: int] =
   (imageCache.len, cropCache.len)
+
+proc imageCacheBytes*(): tuple[images, crops: int64] =
+  (imageCache.bytes, cropCache.bytes)
 
 proc pixbufToSurface(pixbuf: pointer): pointer =
   let width = int(gdk_pixbuf_get_width(pixbuf))
@@ -118,8 +130,8 @@ proc freeGError(error: pointer) =
 proc loadImage(path: string): pointer =
   if path.len == 0:
     return nil
-  if imageCache.hasKey(path):
-    return imageCache[path]
+  if imageCache.get(path, result):
+    return
   var error: pointer
   let pixbuf = gdk_pixbuf_new_from_file(path.cstring, addr error)
   if pixbuf == nil:
@@ -131,9 +143,9 @@ proc loadImage(path: string): pointer =
   else:
     g_object_unref(pixbuf)
   if surface != nil:
-    if imageCache.len >= imageCacheLimit:
-      releaseImageCache()
-    imageCache[path] = surface
+    let decodedBytes = int64(cairo_image_surface_get_width(surface)) *
+      int64(cairo_image_surface_get_height(surface)) * 4
+    imageCache.put(path, surface, decodedBytes, releaseCairoSurface)
   result = surface
 
 proc cropImage(path: string, source: Rect): pointer =
@@ -154,8 +166,8 @@ proc cropImage(path: string, source: Rect): pointer =
   let w = max(1, min(iw - x, int(source.w)))
   let h = max(1, min(ih - y, int(source.h)))
   let key = (path: path, x: x, y: y, w: w, h: h)
-  if cropCache.hasKey(key):
-    return cropCache[key]
+  if cropCache.get(key, result):
+    return
   cairo_surface_flush(full)
   let srcData = cairo_image_surface_get_data(full)
   let srcStride = int(cairo_image_surface_get_stride(full))
@@ -180,11 +192,7 @@ proc cropImage(path: string, source: Rect): pointer =
             addr srcBase[(y + row) * srcStride + x * 4],
             rowBytes)
   cairo_surface_mark_dirty(surface)
-  if cropCache.len >= imageCacheLimit:
-    for cached in cropCache.values:
-      cairo_surface_destroy(cached)
-    cropCache.clear()
-  cropCache[key] = surface
+  cropCache.put(key, surface, int64(w) * int64(h) * 4, releaseCairoSurface)
   result = surface
 
 proc affineForTriangles(s0, s1, s2, d0, d1, d2: Point): CairoMatrix =

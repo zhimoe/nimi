@@ -234,37 +234,74 @@ proc graphemeBoundaries*(text: string): seq[int] =
   if result[^1] != text.len:
     result.add text.len
 
+proc localLineSlice(text: string, offset: int): tuple[start, finish: int] =
+  ## Restrict single-step grapheme boundary scans to the enclosing line(s)
+  ## around `offset`. LF (`\n`) always breaks a grapheme cluster after itself
+  ## (UAX #29 GB4), so boundaries inside the slice match full-text boundaries
+  ## identically while avoiding O(docLen) scans on large documents.
+  let limit = max(0, min(offset, text.len))
+  var lineStart = 0
+  if limit > 0:
+    var i = limit - 1
+    if text[i] == '\n' and i > 0:
+      dec i
+    while i >= 0:
+      if text[i] == '\n':
+        lineStart = i + 1
+        break
+      dec i
+  var lineEnd = text.len
+  var j = limit
+  while j < text.len:
+    if text[j] == '\n':
+      lineEnd = j + 1
+      break
+    inc j
+  (lineStart, lineEnd)
+
 proc graphemeStartAt*(text: string, offset: int): int =
   ## Largest cluster boundary at or before `offset`.
   let limit = max(0, min(offset, text.len))
-  result = 0
-  for boundary in graphemeBoundaries(text):
-    if boundary <= limit: result = boundary
+  let (lineStart, lineEnd) = localLineSlice(text, limit)
+  let localLimit = limit - lineStart
+  result = lineStart
+  for boundary in graphemeBoundaries(text[lineStart ..< lineEnd]):
+    if boundary <= localLimit: result = lineStart + boundary
     else: break
 
 proc graphemeStartBefore*(text: string, offset: int): int =
   ## Largest cluster boundary strictly before `offset`.
   let limit = max(0, min(offset, text.len))
-  result = 0
-  for boundary in graphemeBoundaries(text):
-    if boundary < limit: result = boundary
+  if limit == 0:
+    return 0
+  let (lineStart, lineEnd) = localLineSlice(text, limit)
+  let localLimit = limit - lineStart
+  result = lineStart
+  for boundary in graphemeBoundaries(text[lineStart ..< lineEnd]):
+    if boundary < localLimit: result = lineStart + boundary
     else: break
 
 proc graphemeEndAfter*(text: string, offset: int): int =
   ## Smallest cluster boundary strictly after `offset`.
   let limit = max(0, min(offset, text.len))
-  result = text.len
-  for boundary in graphemeBoundaries(text):
-    if boundary > limit:
-      return boundary
+  if limit >= text.len:
+    return text.len
+  let (lineStart, lineEnd) = localLineSlice(text, limit)
+  let localLimit = limit - lineStart
+  for boundary in graphemeBoundaries(text[lineStart ..< lineEnd]):
+    if boundary > localLimit:
+      return lineStart + boundary
+  lineEnd
 
 proc graphemeCeil*(text: string, offset: int): int =
   ## Smallest cluster boundary at or after `offset`.
   let limit = max(0, min(offset, text.len))
-  for boundary in graphemeBoundaries(text):
-    if boundary >= limit:
-      return boundary
-  text.len
+  let (lineStart, lineEnd) = localLineSlice(text, limit)
+  let localLimit = limit - lineStart
+  for boundary in graphemeBoundaries(text[lineStart ..< lineEnd]):
+    if boundary >= localLimit:
+      return lineStart + boundary
+  lineEnd
 
 proc utf16Length*(text: string): int =
   ## UTF-16 code units, matching AppKit's NSRange coordinates.

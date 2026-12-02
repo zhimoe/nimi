@@ -204,6 +204,12 @@ proc backgroundTimeout*(methodName: string): int =
   else:
     0
 
+proc backgroundStreaming*(methodName: string): bool =
+  if backgroundMethods.hasKey(methodName):
+    backgroundMethods[methodName].streaming
+  else:
+    false
+
 proc parseArgsArray*(rawArgs: string): JsonNode =
   if rawArgs.len == 0:
     return newJArray()

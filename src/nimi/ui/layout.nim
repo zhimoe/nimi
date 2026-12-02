@@ -275,8 +275,8 @@ proc arrangeScroll*(n: Node, x, y, w, h: float32) =
   let contentW = max(1.0'f32, w - leftPad(n) - rightPad(n))
   var sumH, maxW: float32
   for ch in n.children:
-    measure(ch, max(0.0'f32, contentW - ch.marginL - ch.marginR),
-            1_000_000'f32)
+    let cw = max(1.0'f32, contentW - ch.marginL - ch.marginR)
+    measure(ch, cw, 1_000_000'f32)
     sumH += ch.h + ch.marginT + ch.marginB
     maxW = max(maxW, ch.w + ch.marginL + ch.marginR)
   if n.children.len > 1:
@@ -287,7 +287,6 @@ proc arrangeScroll*(n: Node, x, y, w, h: float32) =
   if n.virtualList: cy += float32(n.firstItem) * n.itemHeight
   for ch in n.children:
     let cw = max(1.0'f32, contentW - ch.marginL - ch.marginR)
-    measure(ch, cw, 1_000_000'f32)
     arrange(ch, x + leftPad(n) + ch.marginL, cy + ch.marginT, cw, ch.h)
     cy += ch.h + ch.marginT + ch.marginB + n.gap
 

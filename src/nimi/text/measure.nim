@@ -6,7 +6,10 @@
 ## Bounded caches keep per-frame table rendering from repeating expensive
 ## platform measurement calls.
 
-import std/[strutils, tables, unicode]
+import std/strutils
+
+import ../cache
+import ./grapheme
 
 when defined(macosx):
   import std/dynlib
@@ -37,7 +40,7 @@ proc monoFamily*(): string =
 when defined(windows):
   import ../platform/windows/graphics
 
-  var measureCache: Table[string, TextMetrics]
+  var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
 
   proc measureKey(text: string, size: float32, bold: bool,
                   family: string): string =
@@ -46,8 +49,8 @@ when defined(windows):
   proc measureText*(text: string, size: float32, bold: bool,
                     family: string = ""): TextMetrics =
     let key = measureKey(text, size, bold, family)
-    if measureCache.hasKey(key):
-      return measureCache[key]
+    if measureCache.get(key, result):
+      return
     let wide = newWideCString(text)
     let face = newWideCString(family)
     var m: array[5, cfloat]
@@ -55,9 +58,7 @@ when defined(windows):
                addr m[0])
     result = TextMetrics(width: m[0], height: m[1], ascent: m[2],
                          descent: m[3], leading: m[4])
-    if measureCache.len >= measureCacheLimit:
-      measureCache.clear()
-    measureCache[key] = result
+    measureCache.put(key, result)
 elif defined(macosx):
   type CFRef = pointer
 
@@ -94,7 +95,7 @@ elif defined(macosx):
     kCFTypeDictionaryValueCallBacks = cast[pointer](
       symAddr(cf, "kCFTypeDictionaryValueCallBacks"))
 
-  var cache: Table[string, TextMetrics]
+  var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
 
   proc cfstr(s: string): CFRef =
     CFStringCreateWithCString(nil, s.cstring, 0x08000100'u32)
@@ -113,8 +114,8 @@ elif defined(macosx):
                     family: string = ""): TextMetrics =
     ## Advance width and line metrics for one line.
     let key = measureKey(text, size, bold, family)
-    if cache.hasKey(key):
-      return cache[key]
+    if measureCache.get(key, result):
+      return
 
     let fontName = cfstr(faceName(family, bold))
     defer: CFRelease(fontName)
@@ -142,14 +143,12 @@ elif defined(macosx):
       ascent: float32(ascent),
       descent: float32(descent),
       leading: float32(leading))
-    if cache.len >= measureCacheLimit:
-      cache.clear()
-    cache[key] = result
+    measureCache.put(key, result)
 
 else:
   import ../platform/linux/pangohelper
 
-  var cache: Table[string, TextMetrics]
+  var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
 
   proc measureKey(text: string, size: float32, bold: bool,
                   family: string): string =
@@ -159,8 +158,8 @@ else:
                     family: string = ""): TextMetrics =
     ## Advance width and line metrics for one line.
     let key = measureKey(text, size, bold, family)
-    if cache.hasKey(key):
-      return cache[key]
+    if measureCache.get(key, result):
+      return
     let metrics = measurePango(text, size, bold, family)
     result = TextMetrics(
       width: metrics.width,
@@ -168,20 +167,64 @@ else:
       ascent: metrics.ascent,
       descent: metrics.descent,
       leading: 0)
-    if cache.len >= measureCacheLimit:
-      cache.clear()
-    cache[key] = result
+    measureCache.put(key, result)
 
-var layoutCache: Table[string, TextLayout]
+var layoutCache = initLruCache[string, TextLayout](layoutCacheLimit)
 
 proc layoutKey(text: string, size: float32, bold: bool,
                maxWidth: float32, family: string): string =
   text & "\x00" & $size & "\x00" & $bold & "\x00" & $maxWidth & "\x00" & family
 
+proc wrapParagraph(para: string, paraStart: int, size: float32, bold: bool,
+                   maxWidth: float32, family: string,
+                   lines: var seq[string], lineStarts: var seq[int]) =
+  ## Grapheme-aware O(G log G) line wrapping for a single newline-free paragraph.
+  if para.len == 0 or measureText(para, size, bold, family).width <= maxWidth:
+    lines.add para
+    lineStarts.add paraStart
+    return
+  let bounds = graphemeBoundaries(para)
+  var curIdx = 0
+  while curIdx < bounds.high:
+    let curByte = bounds[curIdx]
+    # Fast path: remainder of paragraph already fits on one line.
+    if curIdx > 0 and
+        measureText(para[curByte .. ^1], size, bold, family).width <= maxWidth:
+      lines.add para[curByte .. ^1]
+      lineStarts.add paraStart + curByte
+      break
+    # Binary search for the largest grapheme boundary that fits in maxWidth.
+    var lo = curIdx + 1
+    var hi = bounds.high
+    var fitIdx = curIdx + 1
+    while lo <= hi:
+      let mid = (lo + hi) shr 1
+      let w = measureText(para[curByte ..< bounds[mid]], size, bold, family).width
+      if w <= maxWidth:
+        fitIdx = mid
+        lo = mid + 1
+      else:
+        hi = mid - 1
+    let endByte = bounds[fitIdx]
+    if fitIdx < bounds.high:
+      let chunk = para[curByte ..< endByte]
+      let cut = chunk.rfind(' ')
+      if cut > 0:
+        lines.add chunk[0 ..< cut]
+        lineStarts.add paraStart + curByte
+        let nextByte = curByte + cut + 1
+        # Advance curIdx to the boundary matching nextByte (ASCII space is 1 byte).
+        while curIdx < bounds.high and bounds[curIdx] < nextByte:
+          inc curIdx
+        continue
+    lines.add para[curByte ..< endByte]
+    lineStarts.add paraStart + curByte
+    curIdx = fitIdx
+
 proc computeLayout(text: string, size: float32, bold: bool,
                    maxWidth: float32, family: string): TextLayout =
-  ## M2 line breaking: split on newlines, then greedily wrap at spaces (or
-  ## between runes for CJK/long words). Replace with CTTypesetter/Pango later.
+  ## Split on newlines, then wrap each paragraph on grapheme boundaries with
+  ## binary-searched line breaks (preserving word boundaries at ASCII spaces).
   let sample = measureText("Ag", size, bold, family)
   result.lineHeight = sample.height
   result.ascent = sample.ascent
@@ -196,35 +239,14 @@ proc computeLayout(text: string, size: float32, bold: bool,
       result.lines.add ""
       result.lineStarts.add 0
   else:
-    var line = ""
     var start = 0
-    for r in text.runes:
-      let ch = $r
-      if ch == "\n":
-        result.lines.add line
-        result.lineStarts.add start
-        start += line.len + 1
-        line = ""
-        continue
-      let candidate = line & ch
-      if line.len == 0 or measureText(candidate, size, bold, family).width <= maxWidth:
-        line = candidate
-      else:
-        let cut = line.rfind(' ')
-        if cut > 0:
-          result.lines.add line[0 ..< cut]
-          result.lineStarts.add start
-          line = line[cut + 1 .. ^1] & ch
-          start += cut + 1
-        else:
-          result.lines.add line
-          result.lineStarts.add start
-          start += line.len
-          line = ch
-    if line.len > 0 or result.lines.len == 0 or
-        (text.len > 0 and text[^1] == '\n'):
-      result.lines.add line
-      result.lineStarts.add start
+    for para in text.split('\n'):
+      wrapParagraph(para, start, size, bold, maxWidth, family,
+                    result.lines, result.lineStarts)
+      start += para.len + 1
+    if result.lines.len == 0:
+      result.lines.add ""
+      result.lineStarts.add 0
 
   result.width = 0
   for line in result.lines:
@@ -235,29 +257,38 @@ proc layoutText*(text: string, size: float32, bold: bool,
                  maxWidth: float32 = 0, family: string = ""): TextLayout =
   if text.len <= layoutCacheTextLimit:
     let key = layoutKey(text, size, bold, maxWidth, family)
-    if layoutCache.hasKey(key):
-      return layoutCache[key]
+    if layoutCache.get(key, result):
+      return
     result = computeLayout(text, size, bold, maxWidth, family)
-    if layoutCache.len >= layoutCacheLimit:
-      layoutCache.clear()
-    layoutCache[key] = result
+    layoutCache.put(key, result)
   else:
     result = computeLayout(text, size, bold, maxWidth, family)
 
 proc ellipsizeText*(text: string, size: float32, bold: bool,
                     family: string, maxWidth: float32): string =
-  ## Grapheme-aware single-line truncation. Returns `text` unchanged when it
-  ## fits; otherwise the longest prefix plus U+2026.
+  ## Grapheme-aware single-line truncation using binary search. Returns `text`
+  ## unchanged when it fits; otherwise the longest grapheme prefix plus U+2026.
   if maxWidth <= 0:
     return text
   if measureText(text, size, bold, family).width <= maxWidth:
     return text
-  let ellipsis = "…"
-  var prefix = ""
-  for r in text.runes:
-    let next = prefix & $r
-    if measureText(next, size, bold, family).width +
-        measureText(ellipsis, size, bold, family).width > maxWidth:
-      return prefix & ellipsis
-    prefix = next
-  ellipsis
+  const ellipsis = "…"
+  let ellWidth = measureText(ellipsis, size, bold, family).width
+  if ellWidth >= maxWidth:
+    return ellipsis
+  let budget = maxWidth - ellWidth
+  let bounds = graphemeBoundaries(text)
+  var lo = 0
+  var hi = bounds.high
+  var best = 0
+  while lo <= hi:
+    let mid = (lo + hi) shr 1
+    let w =
+      if bounds[mid] == 0: 0.0'f32
+      else: measureText(text[0 ..< bounds[mid]], size, bold, family).width
+    if w <= budget:
+      best = bounds[mid]
+      lo = mid + 1
+    else:
+      hi = mid - 1
+  text[0 ..< best] & ellipsis

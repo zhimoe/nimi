@@ -93,3 +93,28 @@ suite "render":
       check imageCacheStats().images == 1
     clearImageCache()
     check imageCacheStats() == (0, 0)
+
+  test "image cache uses LRU eviction and tracks decoded bytes":
+    let source = "examples/notes/resources/icon.png"
+    let copy1 = "/tmp/nimi_cache_lru_1.png"
+    let copy2 = "/tmp/nimi_cache_lru_2.png"
+    copyFile(source, copy1)
+    copyFile(source, copy2)
+    defer:
+      if fileExists(copy1): removeFile(copy1)
+      if fileExists(copy2): removeFile(copy2)
+      setImageCacheLimit(128)
+      setImageCacheBudget(defaultImageCacheBytes)
+      clearImageCache()
+    clearImageCache()
+    setImageCacheLimit(2)
+    setImageCacheBudget(defaultImageCacheBytes)
+    for path in [source, copy1, copy2]:
+      var s = Scene(width: 32, height: 32, clear: rgb(1, 1, 1))
+      s.image(path, Rect(x: 0, y: 0, w: 32, h: 32))
+      check renderSceneToPng(s, "/tmp/nimi_cache_lru_out.png")
+    # LRU keeps the 2 most recent entries rather than flushing all entries to 1.
+    check imageCacheStats().images == 2
+    check imageCacheBytes().images > 0
+    clearImageCache()
+    check imageCacheBytes().images == 0

@@ -167,6 +167,8 @@ type
     inputOffsets*: Table[string, float32]
     scrollOffsets*: Table[string, float32]
     scrollRegions*: seq[ScrollRegion]
+    frameCounter*: uint64
+    keyLastSeen*: Table[string, uint64]
     lastMouseX*, lastMouseY*: float32
     hoveredKey*: string
     hoverRects*: Table[string, Rect]
