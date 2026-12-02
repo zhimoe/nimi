@@ -385,6 +385,7 @@ fragment float4 fs_solid(constant float4 &color [[buffer(0)]]) {
     if library == nil:
       m.error = err
       return false
+    defer: release(library)
     m.maskPipeline = pipeline(m.device, library, "vs_mask", "fs_mask",
                               MTLPixelFormatRGBA8Unorm, err)
     if m.maskPipeline == nil:

@@ -259,6 +259,10 @@ proc setAlwaysOnTop*(w: Window, always: bool) =
   if w != nil and not w.closed and w.native != nil and w.native.setAlwaysOnTop != nil:
     w.native.setAlwaysOnTop(always)
 
+proc setCursor*(w: Window, cursor: CursorShape) =
+  if w != nil and not w.closed and w.native != nil and w.native.setCursor != nil:
+    w.native.setCursor(cursor)
+
 proc popupMenu*(w: Window, m: Menu, x: int = -1, y: int = -1) =
   ## Open a native context menu anchored at `(x, y)` in logical client coordinates
   ## (or at the current pointer position when `x < 0` or `y < 0`).
@@ -368,7 +372,9 @@ proc evalAsFuture*[T](w: Window, js: string): Future[T] =
   fut
 
 proc loadHTML*(w: Window, html: string, baseURL: string = "") =
-  if not w.closed and w.native != nil:
+  if w != nil and not w.closed and w.native != nil:
+    if baseURL.len == 0:
+      w.bridgeTrust.allowBlank = true
     w.native.loadHTML(html, baseURL)
 
 proc loadURL*(w: Window, url: string) =

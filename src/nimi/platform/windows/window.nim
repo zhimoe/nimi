@@ -146,14 +146,31 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
         state.composing = false
         if surface.unmarkText != nil:
           surface.unmarkText()
-      if surface.mouseDown != nil:
-        surface.mouseDown(x, y, if message == 0x0203: 2 else: 1)
+      let clicks = if message == 0x0203: 2 else: 1
+      let mods = uint32(hostModifiers())
+      if surface.mouseDownEx != nil:
+        surface.mouseDownEx(x, y, clicks, mbLeft, mods)
+      elif surface.mouseDown != nil:
+        surface.mouseDown(x, y, clicks)
+    of 0x0204, 0x0207: # WM_RBUTTONDOWN / WM_MBUTTONDOWN
+      let btn = if message == 0x0204: mbRight else: mbMiddle
+      if surface.mouseDownEx != nil:
+        surface.mouseDownEx(x, y, 1, btn, uint32(hostModifiers()))
     of 0x0202:
-      if surface.mouseUp != nil:
+      if surface.mouseUpEx != nil:
+        surface.mouseUpEx(x, y, mbLeft, uint32(hostModifiers()))
+      elif surface.mouseUp != nil:
         surface.mouseUp(x, y)
+    of 0x0205, 0x0208: # WM_RBUTTONUP / WM_MBUTTONUP
+      let btn = if message == 0x0205: mbRight else: mbMiddle
+      if surface.mouseUpEx != nil:
+        surface.mouseUpEx(x, y, btn, uint32(hostModifiers()))
     of 0x0200:
       if surface.mouseMoved != nil:
         surface.mouseMoved(x, y)
+    of 0x02A3: # WM_MOUSELEAVE
+      if surface.mouseLeave != nil:
+        surface.mouseLeave()
     of 0x020a:
       let delta = float32(cast[int16](uint16((wp shr 16) and 0xffff))) / 120 * 40
       let horizontal = (wp and 4) != 0 and surface.scrollHorizontal != nil and
@@ -173,6 +190,12 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
         return 0
       if key.len > 0 and surface.keyDown != nil:
         surface.keyDown(key, mods)
+    of 0x0101: # WM_KEYUP
+      if not state.composing and surface.keyUp != nil:
+        let mods = uint32(hostModifiers())
+        let key = keyName(wp, mods)
+        if key.len > 0:
+          surface.keyUp(key, mods)
     of 0x0102, 0x0109:
       if state.composing:
         return 0
@@ -407,6 +430,9 @@ proc createWindowsWindow*(opts: PlatformWindowOptions, handler: WindowHandler,
   result.setAlwaysOnTop = proc(on: bool) =
     requireLive(state)
     hostTopmost(state.handle, cint(on))
+  result.setCursor = proc(cursor: CursorShape) =
+    requireLive(state)
+    hostSetCursor(state.handle, cint(ord(cursor)))
   result.popupMenu = proc(pm: PlatformMenu, pmHandler: MenuHandler, x, y: int) =
     requireLive(state)
     if pm.items.len == 0:

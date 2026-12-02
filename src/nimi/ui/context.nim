@@ -21,6 +21,7 @@ proc render*(engine: Engine, view: proc(c: Context),
   engine.shortcuts.clear()
   view(c)
   engine.pendingKeys.setLen(0)
+  engine.pendingKeyUps.setLen(0)
   engine.pendingShortcuts.setLen(0)
 
   proc applyScroll(n: Node): bool =

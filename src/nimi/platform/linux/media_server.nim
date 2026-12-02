@@ -155,7 +155,14 @@ proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
       return
 
   setResponseStatus(message, if res.status > 0: res.status else: 404)
-  soup_message_headers_append(responseHeaders, "Access-Control-Allow-Origin", "*")
+  let reqOrigin = soup_message_headers_get_one(requestHeaders, "Origin")
+  let originStr = if reqOrigin == nil: "" else: $reqOrigin
+  let isExternalHttp = (originStr.startsWith("http://") or originStr.startsWith("https://")) and
+    not originStr.startsWith("http://127.0.0.1:") and
+    not originStr.startsWith("http://localhost:")
+  if not isExternalHttp:
+    let allowOrigin = if originStr.len > 0 and originStr != "null": originStr else: "*"
+    soup_message_headers_append(responseHeaders, "Access-Control-Allow-Origin", allowOrigin.cstring)
   soup_message_headers_append(responseHeaders, "Access-Control-Expose-Headers", "Accept-Ranges, Content-Range")
   soup_message_headers_append(responseHeaders, "X-Content-Type-Options", "nosniff")
   soup_message_headers_append(responseHeaders, "Cache-Control", "no-store")

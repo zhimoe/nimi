@@ -211,7 +211,32 @@ proc preparePngForIco(workDir, pngPath: string): string =
         return readFile(resized)
   raw
 
-proc buildWindowsResources*(cfg: Config): string =
+proc compileWindowsRc*(rcPath, resPath: string, preferZig = false): bool =
+  ## Compile a Win32 `.rc` script into a linkable `.res`/COFF resource file.
+  ## Prefers `zig rc` for `zig cc` cross-compilation and falls back between
+  ## `windres`, `zig rc`, and `llvm-rc`.
+  let zig = findExe("zig")
+  let windres = findExe("windres")
+  let llvmRc = findExe("llvm-rc")
+  if preferZig and zig.len > 0:
+    discard runChecked(quoteShell(zig) & " rc -- " & quoteShell(rcPath) & " " &
+      quoteShell(resPath))
+    return true
+  if windres.len > 0:
+    discard runChecked(quoteShell(windres) & " -O coff -i " & quoteShell(rcPath) &
+      " -o " & quoteShell(resPath))
+    return true
+  if zig.len > 0:
+    discard runChecked(quoteShell(zig) & " rc -- " & quoteShell(rcPath) & " " &
+      quoteShell(resPath))
+    return true
+  if llvmRc.len > 0:
+    discard runChecked(quoteShell(llvmRc) & " /fo " & quoteShell(resPath) & " " &
+      quoteShell(rcPath))
+    return true
+  false
+
+proc buildWindowsResources*(cfg: Config, preferZig = false): string =
   let workDir = cfg.projectDir / ".nimi"
   createDir(workDir)
   let manifestPath = workDir / "app.manifest"
@@ -233,10 +258,6 @@ proc buildWindowsResources*(cfg: Config): string =
         echo "icon: " & e.msg & "; building without an icon"
     else:
       echo "icon: unsupported format, skipping: " & iconSource
-  let windres = findExe("windres")
-  if windres.len == 0:
-    echo "resources: windres not found; building without icon/manifest"
-    return ""
   let rcPath = workDir / "app.rc"
   var rc = ""
   if iconPath.len > 0:
@@ -244,8 +265,9 @@ proc buildWindowsResources*(cfg: Config): string =
   rc.add "1 24 " & quoteRc(manifestPath) & "\n"
   writeFile(rcPath, rc)
   let resPath = workDir / "app.res"
-  discard runChecked(quoteShell(windres) & " -O coff -i " & quoteShell(rcPath) &
-    " -o " & quoteShell(resPath))
+  if not compileWindowsRc(rcPath, resPath, preferZig = preferZig):
+    echo "resources: windres/zig rc/llvm-rc not found; building without icon/manifest"
+    return ""
   result = " --passL:" & quoteShell(resPath)
 
 proc signWindowsFile*(path: string) =

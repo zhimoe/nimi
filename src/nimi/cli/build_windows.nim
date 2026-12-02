@@ -37,10 +37,11 @@ proc runBuildWindowsCross*(dir, arch: string, portable, installer: bool) =
                                fpGroupRead, fpGroupExec, fpOthersRead, fpOthersExec})
   let exeName = if cfg.slug.len > 0: cfg.slug else: "app"
   let exe = outRoot / (exeName & ".exe")
+  let resources = buildWindowsResources(cfg, preferZig = true)
   echo "Cross-building " & cfg.name & " (" & zigTarget & ")…"
   discard runChecked("nim c " & nimCompilerFlags(cfg, release = true) &
     " --os:windows --cpu:" & arch & " --cc:clang --app:gui" &
-    " --passC:-Os --passL:-Wl,--subsystem,windows --passL:-s" &
+    " --passC:-Os --passL:-Wl,--subsystem,windows --passL:-s" & resources &
     " --clang.exe:" & quoteShell(wrapper) &
     " --clang.linkerexe:" & quoteShell(wrapper) &
     " --nimcache:" & quoteShell(workDir / "nimcache") &

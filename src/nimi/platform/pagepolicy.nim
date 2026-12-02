@@ -8,6 +8,7 @@ type PageTrust* = object
   origins*: seq[string]
   scheme*: string
   mappedScheme: string
+  allowBlank*: bool
 
 const VirtualAppOrigin = "https://app.local"
 
@@ -33,6 +34,7 @@ proc httpOrigin(url: Uri): string =
     result.add ":" & $port
 
 proc pageTrust*(opts: PlatformWindowOptions, webView2 = false): PageTrust =
+  result.allowBlank = opts.html.len > 0 or (opts.url.len == 0 and opts.scheme.len == 0)
   if opts.scheme.len > 0 and (opts.serveScheme != nil or opts.fileRoot.len > 0):
     if webView2:
       result.origins.add VirtualAppOrigin
@@ -63,7 +65,7 @@ proc pageOrigin*(url: string): string =
 
 proc trusts*(policy: PageTrust, url: string): bool =
   let origin = pageOrigin(url)
-  origin == "about:blank" or origin in policy.origins or
+  (policy.allowBlank and origin == "about:blank") or origin in policy.origins or
     (policy.scheme.len > 0 and origin == policy.scheme & "://app")
 
 proc appUrl*(policy: PageTrust, url: string): string =

@@ -94,6 +94,8 @@ var
                                            cursorPos: ptr cint) {.cdecl.}
   gtk_im_context_set_surrounding*: proc(context: pointer, text: cstring,
                                         length, cursorIndex: cint) {.cdecl.}
+  gdk_window_set_cursor*: proc(window, cursor: pointer) {.cdecl.}
+  gdk_cursor_new_from_name*: proc(display: pointer, name: cstring): pointer {.cdecl.}
   gtk_im_context_set_cursor_location*: proc(context: pointer,
                                             area: ptr GdkRectangle) {.cdecl.}
   gtk_im_context_set_use_preedit*: proc(context: pointer, usePreedit: cint) {.cdecl.}
@@ -426,6 +428,8 @@ proc ensureGtk*() =
            "gtk_im_context_get_preedit_string")
   mustBind(gtk_im_context_set_surrounding, gtkLib.handle,
            "gtk_im_context_set_surrounding")
+  bindOptional(gdk_window_set_cursor, gdkLib.handle, "gdk_window_set_cursor")
+  bindOptional(gdk_cursor_new_from_name, gdkLib.handle, "gdk_cursor_new_from_name")
   mustBind(gtk_im_context_set_cursor_location, gtkLib.handle,
            "gtk_im_context_set_cursor_location")
   mustBind(gtk_im_context_set_use_preedit, gtkLib.handle,

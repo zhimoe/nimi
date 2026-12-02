@@ -173,9 +173,14 @@ proc paint*(n: Node, c: Context) =
   of nkRichText:
     paintRichText(n, c)
   of nkButton:
-    paintFocus(n, c, n.radius + 3)
+    if not n.disabled:
+      paintFocus(n, c, n.radius + 3)
     var bg = n.bg
-    if c.engine != nil:
+    var fg = n.color
+    if n.disabled:
+      bg = Color(r: bg.r, g: bg.g, b: bg.b, a: bg.a * 0.45)
+      fg = Color(r: fg.r, g: fg.g, b: fg.b, a: fg.a * 0.55)
+    elif c.engine != nil:
       if c.engine.pressedKey == n.key:
         bg = darken(bg, 0.12)
       elif c.engine.hoveredKey == n.key:
@@ -183,7 +188,7 @@ proc paint*(n: Node, c: Context) =
     c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: n.h), bg, n.radius)
     let m = measureText(n.text, n.fontSize, n.bold, n.family)
     c.scene.text(n.text, n.x + (n.w - m.width) / 2,
-                 n.y + (n.h - m.height) / 2, n.fontSize, n.color,
+                 n.y + (n.h - m.height) / 2, n.fontSize, fg,
                  n.bold, n.family)
   of nkButtonBase:
     n.paintContainerBox(c)
@@ -445,20 +450,31 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
       contentH: n.contentH, viewportH: n.h, layer: layer)
   let viewport = if n.kind == nkInput and n.multiline: n.inputViewport()
                  else: InputViewport()
-  if n.onClick != nil or n.onDrag != nil or n.kind == nkInput or n.blockClicks:
+  let interactive = not n.disabled
+  if (interactive and (n.onClick != nil or n.onRightClick != nil or n.onDrag != nil or n.kind == nkInput)) or
+      n.blockClicks:
+    let resolvedCursor =
+      if not interactive: csDefault
+      elif n.cursor != csDefault: n.cursor
+      elif n.kind == nkInput: csText
+      elif n.onClick != nil or n.onDrag != nil: csPointer
+      else: csDefault
     engine.hits.add Hit(
       rect: Rect(x: n.x, y: n.y, w: n.w, h: n.h),
       key: n.key,
-      onClick: n.onClick,
-      onDoubleClick: n.onDoubleClick,
-      onActivate: n.onActivate,
-      onSpace: n.onSpace,
-      onSubmit: n.onSubmit,
-      onDrag: n.onDrag,
-      input: n.kind == nkInput,
-      focusable: n.focusable,
-      tabStop: n.tabStop,
+      onClick: (if interactive: n.onClick else: nil),
+      onRightClick: (if interactive: n.onRightClick else: nil),
+      onDoubleClick: (if interactive: n.onDoubleClick else: nil),
+      onActivate: (if interactive: n.onActivate else: nil),
+      onSpace: (if interactive: n.onSpace else: nil),
+      onSubmit: (if interactive: n.onSubmit else: nil),
+      onDrag: (if interactive: n.onDrag else: nil),
+      input: interactive and n.kind == nkInput,
+      focusable: interactive and n.focusable,
+      tabStop: interactive and n.tabStop,
       blocks: n.blockClicks,
+      disabled: n.disabled,
+      cursor: resolvedCursor,
       layer: layer,
       text: n.text,
       displayText: n.displayText,

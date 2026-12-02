@@ -103,6 +103,8 @@ elif defined(macosx):
   proc faceName(family: string, bold: bool): string =
     if family == "mono":
       if bold: "Menlo-Bold" else: "Menlo"
+    elif family.len > 0:
+      family
     else:
       if bold: "Helvetica-Bold" else: "Helvetica"
 

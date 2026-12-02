@@ -173,19 +173,21 @@ proc renderBridgeJs*(secret, token: string, preamble: string = "",
 
 proc guardPageScript*(trust: PageTrust, js: string): string =
   ## Also wraps outbound bridge messages, which can execute after a navigation.
+  var checks: seq[string]
+  if trust.allowBlank:
+    checks.add """(location.protocol === "about:" && location.pathname === "blank" && location.search === "" && window.origin === "null")"""
+  if trust.scheme.len > 0:
+    checks.add "(location.protocol === " & $(%(trust.scheme & ":")) &
+      " && location.host === 'app')"
+  for origin in trust.origins:
+    checks.add "(origin === " & $(%origin) & ")"
+  let cond = if checks.len > 0: checks.join(" || ") else: "false"
   result = """
 (function () {
   if (window !== window.top) return;
-  const local = location.protocol === "about:" && location.pathname === "blank" &&
-    location.search === "" && window.origin === "null";
   const origin = location.origin;
-  if (!(local"""
-  if trust.scheme.len > 0:
-    result.add " || (location.protocol === " & $(%(trust.scheme & ":")) &
-      " && location.host === 'app')"
-  for origin in trust.origins:
-    result.add " || origin === " & $(%origin)
-  result.add ")) return;\n" & js & "\n})();"
+  if (!(""" & cond & """)) return;
+""" & js & "\n})();"
 
 proc trustedBridgeJs*(opts: PlatformWindowOptions, trust: PageTrust,
                       preamble: string = "", resourceBase: string = ""): string =

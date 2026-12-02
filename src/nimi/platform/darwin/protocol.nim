@@ -136,9 +136,16 @@ proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
         sendVoidId2(respHeaders, sel("setObject:forKey:"),
                     nsString($served.resourceLength()),
                     nsString("Content-Length"))
-        sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                    nsString("*"),
-                    nsString("Access-Control-Allow-Origin"))
+        let reqOrigin = headerValueCi(reqHeaders, "Origin")
+        let reqScheme = if url != nil: goString(send0(url, sel("scheme"))) else: ""
+        let appOrigin = if reqScheme.len > 0: reqScheme & "://app" else: ""
+        if reqOrigin.len == 0 or reqOrigin == "null" or
+            (appOrigin.len > 0 and reqOrigin == appOrigin):
+          let corsVal = if reqOrigin.len > 0: reqOrigin else: appOrigin
+          if corsVal.len > 0:
+            sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                        nsString(corsVal),
+                        nsString("Access-Control-Allow-Origin"))
         if served.acceptRanges:
           sendVoidId2(respHeaders, sel("setObject:forKey:"),
                       nsString("bytes"),

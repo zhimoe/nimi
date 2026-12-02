@@ -87,6 +87,8 @@ proc newUnsupportedNativeWindow*(platform: string): NativeWindow =
     unsupported(platform, "NativeWindow.setResizable")
   result.setAlwaysOnTop = proc(always: bool) =
     unsupported(platform, "NativeWindow.setAlwaysOnTop")
+  result.setCursor = proc(cursor: CursorShape) =
+    discard
   result.popupMenu = proc(menu: PlatformMenu, h: MenuHandler, x, y: int) =
     unsupported(platform, "NativeWindow.popupMenu")
   result.loadHTML = proc(html: string, baseURL: string) =

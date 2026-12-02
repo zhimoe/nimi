@@ -27,6 +27,7 @@ const
   GdkSmoothScrollMask = 1 shl 23
   GdkKeyPressMask = 1 shl 0
   GdkKeyReleaseMask = 1 shl 1
+  GdkLeaveNotifyMask = 1 shl 13
 
   GdkWindowStateIconified = 1 shl 1
   GdkWindowStateMaximized = 1 shl 2
@@ -130,6 +131,13 @@ proc onKeyPress(widget, event, data: pointer): cint {.cdecl.} =
       discard
   GdkEventStop
 
+proc gdkMouseButton(btn: cuint): tuple[ok: bool, button: MouseButton] =
+  case btn
+  of 1: (true, mbLeft)
+  of 2: (true, mbMiddle)
+  of 3: (true, mbRight)
+  else: (false, mbLeft)
+
 proc onButtonPress(widget, event, data: pointer): cint {.cdecl.} =
   let w = cast[LinuxWindow](data)
   if w == nil or w.closed:
@@ -139,24 +147,37 @@ proc onButtonPress(widget, event, data: pointer): cint {.cdecl.} =
   let eventType = gdk_event_get_event_type(event)
   if eventType == Gdk2ButtonPress or eventType == Gdk3ButtonPress:
     return GdkEventStop
-  var button: cuint
-  if gdk_event_get_button(event, addr button) == 0 or button != 1:
+  var rawBtn: cuint
+  if gdk_event_get_button(event, addr rawBtn) == 0:
+    return GdkEventPropagate
+  let mapped = gdkMouseButton(rawBtn)
+  if not mapped.ok:
     return GdkEventPropagate
   let (x, y) = eventCoords(event)
+  var state: cuint
+  discard gdk_event_get_state(event, addr state)
+  let mods = modifiersFrom(state)
   let now = nowSeconds()
-  if now - lastClickTime <= 0.4 and
+  if mapped.button == mbLeft and now - lastClickTime <= 0.4 and
       abs(x - lastClickX) < 4 and abs(y - lastClickY) < 4:
     lastClickCount = min(3, lastClickCount + 1)
   else:
     lastClickCount = 1
-  lastClickTime = now
-  lastClickX = x
-  lastClickY = y
+  if mapped.button == mbLeft:
+    lastClickTime = now
+    lastClickX = x
+    lastClickY = y
   if w.drawing != nil:
     gtk_widget_grab_focus(w.drawing)
-  if w.handler.surface.mouseDown != nil:
+  let surface = w.handler.surface
+  if surface.mouseDownEx != nil:
     try:
-      w.handler.surface.mouseDown(x, y, lastClickCount)
+      surface.mouseDownEx(x, y, lastClickCount, mapped.button, mods)
+    except CatchableError:
+      discard
+  elif mapped.button == mbLeft and surface.mouseDown != nil:
+    try:
+      surface.mouseDown(x, y, lastClickCount)
     except CatchableError:
       discard
   updateImeCursor(w)
@@ -166,13 +187,25 @@ proc onButtonRelease(widget, event, data: pointer): cint {.cdecl.} =
   let w = cast[LinuxWindow](data)
   if w == nil or w.closed:
     return GdkEventPropagate
-  var button: cuint
-  if gdk_event_get_button(event, addr button) == 0 or button != 1:
+  var rawBtn: cuint
+  if gdk_event_get_button(event, addr rawBtn) == 0:
+    return GdkEventPropagate
+  let mapped = gdkMouseButton(rawBtn)
+  if not mapped.ok:
     return GdkEventPropagate
   let (x, y) = eventCoords(event)
-  if w.handler.surface.mouseUp != nil:
+  var state: cuint
+  discard gdk_event_get_state(event, addr state)
+  let mods = modifiersFrom(state)
+  let surface = w.handler.surface
+  if surface.mouseUpEx != nil:
     try:
-      w.handler.surface.mouseUp(x, y)
+      surface.mouseUpEx(x, y, mapped.button, mods)
+    except CatchableError:
+      discard
+  elif mapped.button == mbLeft and surface.mouseUp != nil:
+    try:
+      surface.mouseUp(x, y)
     except CatchableError:
       discard
   updateImeCursor(w)
@@ -186,6 +219,34 @@ proc onMotion(widget, event, data: pointer): cint {.cdecl.} =
   if w.handler.surface.mouseMoved != nil:
     try:
       w.handler.surface.mouseMoved(x, y)
+    except CatchableError:
+      discard
+  GdkEventPropagate
+
+proc onLeaveNotify(widget, event, data: pointer): cint {.cdecl.} =
+  let w = cast[LinuxWindow](data)
+  if w == nil or w.closed:
+    return GdkEventPropagate
+  if w.handler.surface.mouseLeave != nil:
+    try:
+      w.handler.surface.mouseLeave()
+    except CatchableError:
+      discard
+  GdkEventPropagate
+
+proc onKeyRelease(widget, event, data: pointer): cint {.cdecl.} =
+  let w = cast[LinuxWindow](data)
+  if w == nil or w.closed or w.handler.surface.keyUp == nil:
+    return GdkEventPropagate
+  var keyval: cuint
+  if gdk_event_get_keyval(event, addr keyval) == 0:
+    return GdkEventPropagate
+  var state: cuint
+  discard gdk_event_get_state(event, addr state)
+  let name = keyName(keyval)
+  if name.len > 0:
+    try:
+      w.handler.surface.keyUp(name, modifiersFrom(state))
     except CatchableError:
       discard
   GdkEventPropagate
@@ -430,6 +491,9 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
       discard g_signal_connect_data(window, "key-press-event".cstring,
                                     cast[pointer](onKeyPress),
                                     cast[pointer](w), nil, 0)
+      discard g_signal_connect_data(window, "key-release-event".cstring,
+                                    cast[pointer](onKeyRelease),
+                                    cast[pointer](w), nil, 0)
 
     installMenu(w)
 
@@ -444,8 +508,8 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
       if opts.acceptDrops: connectDrop(w, drawing)
       gtk_widget_set_can_focus(drawing, 1)
       gtk_widget_add_events(drawing, GdkPointerMotionMask or
-        GdkButtonPressMask or GdkButtonReleaseMask or GdkScrollMask or
-        GdkSmoothScrollMask)
+        GdkLeaveNotifyMask or GdkButtonPressMask or GdkButtonReleaseMask or
+        GdkScrollMask or GdkSmoothScrollMask)
       discard g_signal_connect_data(drawing, "draw".cstring,
                                     cast[pointer](onDraw), cast[pointer](w),
                                     nil, 0)
@@ -457,6 +521,9 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
                                     cast[pointer](w), nil, 0)
       discard g_signal_connect_data(drawing, "motion-notify-event".cstring,
                                     cast[pointer](onMotion),
+                                    cast[pointer](w), nil, 0)
+      discard g_signal_connect_data(drawing, "leave-notify-event".cstring,
+                                    cast[pointer](onLeaveNotify),
                                     cast[pointer](w), nil, 0)
       discard g_signal_connect_data(drawing, "scroll-event".cstring,
                                     cast[pointer](onScroll),
@@ -602,6 +669,27 @@ proc createLinuxWindow*(opts: PlatformWindowOptions,
   result.setAlwaysOnTop = proc(always: bool) =
     requireLive(w)
     gtk_window_set_keep_above(w.window, cint(always))
+  result.setCursor = proc(cursor: CursorShape) =
+    if w == nil or w.closed or w.drawing == nil:
+      return
+    if gdk_window_set_cursor == nil or gdk_cursor_new_from_name == nil:
+      return
+    let gdkWin = gtk_widget_get_window(w.drawing)
+    let display = gdk_display_get_default()
+    if gdkWin == nil or display == nil:
+      return
+    let name =
+      case cursor
+      of csDefault: "default"
+      of csPointer: "pointer"
+      of csText: "text"
+      of csMove: "move"
+      of csEwResize: "ew-resize"
+      of csNsResize: "ns-resize"
+    let cur = gdk_cursor_new_from_name(display, name.cstring)
+    gdk_window_set_cursor(gdkWin, cur)
+    if cur != nil:
+      g_object_unref(cur)
   result.popupMenu = proc(pm: PlatformMenu, h: MenuHandler, x, y: int) =
     requireLive(w)
     popupWindowMenu(w, pm, h)

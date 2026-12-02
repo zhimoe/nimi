@@ -211,6 +211,7 @@ proc onSchemeRequest(request, data: pointer) {.cdecl.} =
       httpMethod = $m
 
   var rangeHeader = ""
+  var originHeader = ""
   if webkit_uri_scheme_request_get_http_headers != nil and
       soup_message_headers_get_one != nil:
     let reqHdrs = webkit_uri_scheme_request_get_http_headers(request)
@@ -218,6 +219,9 @@ proc onSchemeRequest(request, data: pointer) {.cdecl.} =
       let rVal = soup_message_headers_get_one(reqHdrs, "Range".cstring)
       if rVal != nil:
         rangeHeader = $rVal
+      let oVal = soup_message_headers_get_one(reqHdrs, "Origin".cstring)
+      if oVal != nil:
+        originHeader = $oVal
 
   let req = PlatformSchemeRequest(
     path: path,
@@ -268,7 +272,14 @@ proc onSchemeRequest(request, data: pointer) {.cdecl.} =
         if hdrs != nil:
           soup_message_headers_append(hdrs, "Content-Type".cstring, ct.cstring)
           soup_message_headers_append(hdrs, "Content-Length".cstring, ($contentLength).cstring)
-          soup_message_headers_append(hdrs, "Access-Control-Allow-Origin".cstring, "*".cstring)
+          let parsedUri = try: parseUri($uriText) except ValueError: Uri()
+          let appOrigin = if parsedUri.scheme.len > 0: parsedUri.scheme & "://app" else: ""
+          if originHeader.len == 0 or originHeader == "null" or
+              (appOrigin.len > 0 and originHeader == appOrigin):
+            let corsVal = if originHeader.len > 0: originHeader else: appOrigin
+            if corsVal.len > 0:
+              soup_message_headers_append(hdrs, "Access-Control-Allow-Origin".cstring,
+                                          corsVal.cstring)
           if served.acceptRanges:
             soup_message_headers_append(hdrs, "Accept-Ranges".cstring, "bytes".cstring)
           if served.contentRange.len > 0:

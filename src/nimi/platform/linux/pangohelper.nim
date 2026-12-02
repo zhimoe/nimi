@@ -12,8 +12,10 @@ type
     width*, height*, ascent*, descent*: float32
 
 proc fontFamily*(family: string): cstring =
-  ## `""` is the platform UI font, `"mono"` its monospace face.
+  ## `""` is the platform UI font, `"mono"` its monospace face, and any other
+  ## non-empty name is forwarded directly to Pango.
   if family == "mono": "Monospace"
+  elif family.len > 0: family.cstring
   else: "Sans"
 
 proc newFontDescription*(size: float32, bold: bool,

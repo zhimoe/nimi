@@ -1,4 +1,4 @@
-import std/[os, tempfiles, unittest]
+import std/[os, strutils, tempfiles, unittest]
 
 import nimi/core/screen
 import nimi/core/theme
@@ -6,7 +6,7 @@ import nimi/core/menu
 import nimi/core/shortcut
 import nimi/core/cookie
 import nimi/core/watch
-import nimi/platform/[contract, desktopdata, pagepolicy]
+import nimi/platform/[bridge, contract, desktopdata, pagepolicy]
 import nimi/scene/scene
 
 var displayChanged: proc() {.closure.}
@@ -42,6 +42,26 @@ suite "desktop file and permission policy":
     check observed.len == 1
     expect BackendError:
       discard pageTrust(PlatformWindowOptions(page: PageOptions(trustedOrigins: @["https://example.com/path"])))
+
+  test "about:blank is trusted only for inline HTML windows":
+    let urlPolicy = pageTrust(PlatformWindowOptions(
+      url: "https://example.com/app",
+      page: PageOptions(trustedOrigins: @["https://example.com"])))
+    check not urlPolicy.allowBlank
+    check urlPolicy.trusts("https://example.com/app")
+    check not urlPolicy.trusts("about:blank")
+    check "about:" notin urlPolicy.guardPageScript("ok()")
+
+    let schemePolicy = pageTrust(PlatformWindowOptions(
+      url: "nimi://app/index.html", scheme: "nimi", fileRoot: "/tmp"))
+    check not schemePolicy.allowBlank
+    check schemePolicy.trusts("nimi://app/index.html")
+    check not schemePolicy.trusts("about:blank")
+
+    let inlinePolicy = pageTrust(PlatformWindowOptions(html: "<p>inline</p>"))
+    check inlinePolicy.allowBlank
+    check inlinePolicy.trusts("about:blank")
+    check "about:" in inlinePolicy.guardPageScript("ok()")
 
 proc fakeBackend(): Backend =
   result = Backend(name: "fake")

@@ -68,7 +68,14 @@ proc surfaceAcceptsFirstMouse(self: Id, cmd: SEL, event: Id): bool {.cdecl.} =
   result = id == 0 or
     not gState.consumeActivationClicks.getOrDefault(id, false)
 
-proc surfaceMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+proc eventModifiers(event: Id): uint32 =
+  let flags = sendUInt(event, sel("modifierFlags"))
+  if (flags and NSEventModifierFlagShift) != 0: result = result or KeyShift
+  if (flags and NSEventModifierFlagControl) != 0: result = result or KeyControl
+  if (flags and NSEventModifierFlagOption) != 0: result = result or KeyAlt
+  if (flags and NSEventModifierFlagCommand) != 0: result = result or KeyCommand
+
+proc dispatchMouseDown(self: Id, event: Id, button: MouseButton) =
   surfaceGuard:
     if gState == nil:
       return
@@ -76,21 +83,69 @@ proc surfaceMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
     if id == 0:
       return
     let h = gState.surfaceHandlers.getOrDefault(id)
-    if h.mouseDown == nil:
-      return
     let p = sendPoint(event, sel("locationInWindow"))
     let bounds = sendRect(self, sel("bounds"))
-    h.mouseDown(float32(p.x), float32(bounds.h - p.y),
-                int(sendInt(event, sel("clickCount"))))
+    let x = float32(p.x)
+    let y = float32(bounds.h - p.y)
+    let clicks = int(sendInt(event, sel("clickCount")))
+    let mods = eventModifiers(event)
+    if h.mouseDownEx != nil:
+      h.mouseDownEx(x, y, clicks, button, mods)
+    elif button == mbLeft and h.mouseDown != nil:
+      h.mouseDown(x, y, clicks)
+
+proc dispatchMouseUp(self: Id, event: Id, button: MouseButton) =
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    let p = sendPoint(event, sel("locationInWindow"))
+    let bounds = sendRect(self, sel("bounds"))
+    let x = float32(p.x)
+    let y = float32(bounds.h - p.y)
+    let mods = eventModifiers(event)
+    if h.mouseUpEx != nil:
+      h.mouseUpEx(x, y, button, mods)
+    elif button == mbLeft and h.mouseUp != nil:
+      h.mouseUp(x, y)
+
+proc surfaceMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  dispatchMouseDown(self, event, mbLeft)
+
+proc surfaceRightMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  dispatchMouseDown(self, event, mbRight)
+
+proc surfaceOtherMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  dispatchMouseDown(self, event, mbMiddle)
 
 proc surfaceMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  surfaceMouseEvent(self, event, 1)
+  dispatchMouseUp(self, event, mbLeft)
+
+proc surfaceRightMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  dispatchMouseUp(self, event, mbRight)
+
+proc surfaceOtherMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  dispatchMouseUp(self, event, mbMiddle)
 
 proc surfaceMouseDragged(self: Id, cmd: SEL, event: Id) {.cdecl.} =
   surfaceMouseEvent(self, event, 2)
 
 proc surfaceMouseMoved(self: Id, cmd: SEL, event: Id) {.cdecl.} =
   surfaceMouseEvent(self, event, 2)
+
+proc surfaceMouseExited(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.mouseLeave != nil:
+      h.mouseLeave()
 
 proc surfaceScrollWheel(self: Id, cmd: SEL, event: Id) {.cdecl.} =
   surfaceGuard:
@@ -363,13 +418,21 @@ proc surfaceKeyDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
       return
     let chars = goString(send0(event, sel("characters")))
     let code = int(sendUShort(event, sel("keyCode")))
-    let flags = sendUInt(event, sel("modifierFlags"))
-    var mods = 0'u32
-    if (flags and NSEventModifierFlagShift) != 0: mods = mods or KeyShift
-    if (flags and NSEventModifierFlagControl) != 0: mods = mods or KeyControl
-    if (flags and NSEventModifierFlagOption) != 0: mods = mods or KeyAlt
-    if (flags and NSEventModifierFlagCommand) != 0: mods = mods or KeyCommand
-    h.keyDown(keyName(code, chars), mods)
+    h.keyDown(keyName(code, chars), eventModifiers(event))
+
+proc surfaceKeyUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
+  surfaceGuard:
+    if gState == nil:
+      return
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    if id == 0:
+      return
+    let h = gState.surfaceHandlers.getOrDefault(id)
+    if h.keyUp == nil:
+      return
+    let chars = goString(send0(event, sel("characters")))
+    let code = int(sendUShort(event, sel("keyCode")))
+    h.keyUp(keyName(code, chars), eventModifiers(event))
 
 proc surfaceClass*(): Id =
   registerClass("NimiSurfaceView", loadClass("NSView"), [
@@ -380,11 +443,17 @@ proc surfaceClass*(): Id =
     ("acceptsFirstResponder:", cast[pointer](surfaceAcceptsFirstResponder), "c@:"),
     ("acceptsFirstMouse:", cast[pointer](surfaceAcceptsFirstMouse), "c@:@"),
     ("mouseDown:", cast[pointer](surfaceMouseDown), "v@:@"),
+    ("rightMouseDown:", cast[pointer](surfaceRightMouseDown), "v@:@"),
+    ("otherMouseDown:", cast[pointer](surfaceOtherMouseDown), "v@:@"),
     ("mouseUp:", cast[pointer](surfaceMouseUp), "v@:@"),
+    ("rightMouseUp:", cast[pointer](surfaceRightMouseUp), "v@:@"),
+    ("otherMouseUp:", cast[pointer](surfaceOtherMouseUp), "v@:@"),
     ("mouseDragged:", cast[pointer](surfaceMouseDragged), "v@:@"),
     ("mouseMoved:", cast[pointer](surfaceMouseMoved), "v@:@"),
+    ("mouseExited:", cast[pointer](surfaceMouseExited), "v@:@"),
     ("scrollWheel:", cast[pointer](surfaceScrollWheel), "v@:@"),
     ("keyDown:", cast[pointer](surfaceKeyDown), "v@:@"),
+    ("keyUp:", cast[pointer](surfaceKeyUp), "v@:@"),
     ("copy:", cast[pointer](surfaceCopy), "v@:@"),
     ("cut:", cast[pointer](surfaceCut), "v@:@"),
     ("paste:", cast[pointer](surfacePaste), "v@:@"),

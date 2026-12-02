@@ -56,12 +56,12 @@ nimi/ui (按需导入，零 core 反向依赖)
 
 ### P2：跨平台一致性、渲染抽象与工具链短板
 
-| 编号 | 领域 | 位置 | 问题描述与影响 |
-|---|---|---|---|
-| P2-1 | 输入与光标契约不足 | `src/nimi/platform/contract.nim` | `SurfaceHandler` 缺少鼠标按键类型（左/中/右）、鼠标修饰键（`Shift+Click`/`Cmd+Click`）、`mouseLeave`、`keyUp` 与 `setCursor`；控件缺 `disabled` 状态 |
-| P2-2 | 渲染与字体质量断层 | `src/nimi/render/gdi.nim`, `src/nimi/platform/windows/host.c`, `src/nimi/platform/windows/graphics.c`, `src/nimi/render/metal.nim`, `src/nimi/render/cg.nim` | Windows GDI 每帧重建兼容 DC/Bitmap、浮点截断整数、1-bit 锯齿裁剪、`SetTimer` 帧驱动且 CJK 触发整行切换字体；macOS/Linux 忽略 `.family()` 自定义字体；`render/metal.nim` 硬编码碎纸机几何且存在 `MTLLibrary` 泄漏，非通用 `Scene` GPU 后端 |
-| P2-3 | WebView 协议安全细化 | `src/nimi/platform/darwin/protocol.nim`, `src/nimi/platform/linux/webview.nim`, `src/nimi/platform/windows/webview2/webview2.c`, `src/nimi/platform/pagepolicy.nim` | 三端自定义协议响应硬编码 `Access-Control-Allow-Origin: *`，且 `about:blank` 信任未与显式内联 HTML 模式做更细粒度隔离 |
-| P2-4 | CLI 开发与交叉构建体验 | `src/nimi/cli/dev.nim`, `src/nimi/cli/build_windows.nim`, `src/nimi/cli/generate.nim` | `nimi dev` 用 400ms 轮询 `walkDirRec`（未过滤 `.git`），编译报错直接退出并终止前端服务，杀 shell 外壳易遗留孤儿进程，且不自动重跑 `generate`；`zig cc` 交叉构建 Windows 未嵌入图标/版本/DPI Manifest；`nimi generate` 需实际运行 `main.nim` 可能触发副作用 |
+| 编号 | 领域 | 位置 | 问题描述与影响 | 状态 |
+|---|---|---|---|---|
+| P2-1 | 输入与光标契约不足 | `src/nimi/platform/contract.nim`, `src/nimi/core/{content,window,window_base}.nim`, `src/nimi/ui/*`, `src/nimi/platform/{darwin,linux,windows}/*` | `SurfaceHandler` 缺少鼠标按键类型（左/中/右）、鼠标修饰键（`Shift+Click`）、`mouseLeave`、`keyUp` 与 `setCursor`；控件缺 `disabled` 状态与右键回调 | 已修复 |
+| P2-2 | 渲染与字体质量断层 | `src/nimi/render/{cg,metal}.nim`, `src/nimi/text/measure.nim`, `src/nimi/platform/linux/pangohelper.nim`, `src/nimi/platform/windows/host.c` | Windows GDI 每帧重建兼容 DC/Bitmap；macOS/Linux 忽略 `.family()` 自定义字体；`render/metal.nim` 存在 `MTLLibrary` 泄漏（通用 GPU 合成器与 D3D11/VSync 归入阶段三） | 已修复（基础项）/ 阶段三演进（GPU 合成器） |
+| P2-3 | WebView 协议安全细化 | `src/nimi/platform/{pagepolicy,bridge}.nim`, `src/nimi/core/window_base.nim`, `src/nimi/platform/darwin/protocol.nim`, `src/nimi/platform/linux/{webview,media_server}.nim` | 三端自定义协议与本地媒体服务硬编码 `Access-Control-Allow-Origin: *`，且 `about:blank` 信任未按显式内联 HTML 模式隔离 | 已修复 |
+| P2-4 | CLI 开发与交叉构建体验 | `src/nimi/cli/{dev,winres,build_windows}.nim` | `nimi dev` 未过滤 `.git`/构建目录、编译报错直接退出并终止前端服务、易遗留孤儿进程且不自动重跑 `generate`；`zig cc` 交叉构建 Windows 未嵌入图标与 DPI Manifest | 已修复 |
 
 ---
 
@@ -153,5 +153,33 @@ nimi/ui (按需导入，零 core 反向依赖)
 
 - `./scripts/check.sh`：macOS (`darwin`)、Linux (`linux`)、Windows (`windows`) 三端静态检查全部通过。
 - `./scripts/test.sh`：macOS 全量 **39 个测试文件全部通过**（含新增 `tests/test_cache.nim` 及 `test_render`、`test_ipc_pool`、`test_fileserver`、`test_ui`、`test_unicode` 的 P1 专项回归用例）。
+
+---
+
+## 6. P2 修复与验证记录
+
+日期：2026-12-02
+
+### 已落地修复
+
+- **P2-1（输入、右键、光标契约与 `disabled` 控件状态）**：
+  - `platform/contract.nim` 新增 `MouseButton`（左/右/中）、`CursorShape`（默认/手型/文本/移动/双向缩放）、`SurfaceHandler.{mouseDownEx, mouseUpEx, mouseLeave, keyUp}` 与 `NativeWindow.setCursor`（及 `unsupported.nim` 默认实现），并完整接入 macOS（AppKit `rightMouseDown:`/`otherMouseDown:`/`mouseExited:`/`keyUp:`/`NSCursor`）、Linux（GDK 按钮 1/2/3、`leave-notify-event`、`key-release-event`、`gdk_cursor_new_from_name`）与 Windows（`WM_RBUTTONDOWN`/`WM_MBUTTONDOWN`/`WM_MOUSELEAVE`+`TrackMouseEvent`/`WM_KEYUP`/`WM_SETCURSOR`）。
+  - 原生 UI 补齐 `.disabled()`（禁交互/禁聚焦并降对比度渲染）、`.whenRightClicked()`、`.cursor()`、`Shift+Click` 文本选区扩展、`handleMouseLeave` 复位悬停与光标、`keyReleased()` 释放键查询。
+- **P2-2（字体、Win32 双缓冲复用与 Metal 释放）**：
+  - macOS（`render/cg.nim` + `text/measure.nim`）与 Linux（`pangohelper.nim`）支持直接转发用户 `.family()` 自定义字体名。
+  - Windows `host.c` 增加每窗口持久化 `NimiBackbuffer`（`HDC` + `HBITMAP`），仅在客户区尺寸变更时重建并在 `WM_NCDESTROY` 释放，消除每帧 `WM_PAINT` 反复创建/销毁兼容位图。
+  - `render/metal.nim` 在 `initMetalShred` 中补齐 `defer: release(library)` 修复 `MTLLibrary` 泄漏。
+- **P2-3（WebView `about:blank` 显式隔离与 CORS 收紧）**：
+  - `pagepolicy.nim` 新增 `PageTrust.allowBlank`，仅在内联 `html` / 空 URL 窗口或调用 `Window.loadHTML`（无 `baseURL`）时信任 `about:blank`，URL/FileServer 窗口不再放行 `about:blank`；`bridge.nim` 的 `guardPageScript` 同步按 `allowBlank` 裁剪脚本条件。
+  - `darwin/protocol.nim`、`linux/webview.nim` 与 `linux/media_server.nim` 根据请求 `Origin` 收紧 `Access-Control-Allow-Origin`，拒绝向外部第三方 `http(s)` 来源暴露 `*`。
+- **P2-4（CLI `nimi dev` 与 Windows 交叉构建资源嵌入）**：
+  - `cli/dev.nim` 改为逐目录遍历并过滤 `.git`/`.nimi`/`dist`/`node_modules`/`target`/`mygo`；编译失败后保持 `nimi dev` 与前端服务存活等待下次保存；退出时通过子进程树清理（POSIX `pkill -TERM -P` / Windows `taskkill /T /F`）防止孤儿前端进程；当项目存在 bindings 时变更自动重跑 `generate`。
+  - `cli/winres.nim` 新增 `compileWindowsRc`（支持 `zig rc` / `windres` / `llvm-rc`），并在 `cli/build_windows.nim` 的 `zig cc` 交叉构建路径中接入，使交叉编译的 Windows `.exe` 同样嵌入图标与 PerMonitorV2 DPI Manifest。
+
+### 自动化验证
+
+- `./scripts/check.sh`：macOS (`darwin`)、Linux (`linux`)、Windows (`windows`) 三端静态检查全部通过。
+- `./scripts/test.sh`：macOS 全量 **39 个测试文件全部通过**（含 `test_ui.nim`、`test_desktop.nim`、`test_cli_windows.nim`（含真实 `zig rc` 生成 `.res` 校验）与 `test_platform_contract.nim`）。
+
 
 

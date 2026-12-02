@@ -1,7 +1,8 @@
 ## Platform-independent pieces of `nimi build` for Windows: ICO wrapping and
 ## the embedded manifest. The actual windres link is exercised by Windows CI.
-import std/[base64, strutils, unittest]
+import std/[base64, os, strutils, tempfiles, unittest]
 import nimi/cli
+import nimi/cli/dev
 
 const onePixelPng =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -54,3 +55,26 @@ suite "Windows packaging":
     check "com.example.app" in manifest
     check "1.2.0.0" in manifest
     check "My &amp; App" in manifest
+
+  test "dev watcher ignores VCS, build, and vendor directories":
+    check shouldIgnoreDevPath(".git/HEAD")
+    check shouldIgnoreDevPath("sub/.nimi/cache.nim")
+    check shouldIgnoreDevPath("node_modules/pkg/index.nim")
+    check shouldIgnoreDevPath("dist/out.nim")
+    check shouldIgnoreDevPath("target/debug/main.nim")
+    check shouldIgnoreDevPath("mygo/ui/view.nim")
+    check not shouldIgnoreDevPath("src/main.nim")
+    check not shouldIgnoreDevPath("nimi.json")
+
+  test "compileWindowsRc builds a .res payload when zig or windres is installed":
+    if findExe("zig").len > 0 or findExe("windres").len > 0:
+      let dir = createTempDir("nimi-winres-test-", "")
+      defer: removeDir(dir)
+      let manifestPath = dir / "app.manifest"
+      let rcPath = dir / "app.rc"
+      let resPath = dir / "app.res"
+      writeFile(manifestPath, windowsManifest("Test", "com.nimi.test", "1.0.0"))
+      writeFile(rcPath, "1 24 \"" & manifestPath.replace('\\', '/') & "\"\n")
+      check compileWindowsRc(rcPath, resPath, preferZig = true)
+      check fileExists(resPath)
+      check getFileSize(resPath) > 32

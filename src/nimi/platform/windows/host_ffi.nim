@@ -84,6 +84,7 @@ proc hostInputError*() {.cdecl, importc: "nimi_host_input_error", header: hostHe
 proc hostMessage*(title, text: WideCString, confirm: cint): cint {.cdecl, importc: "nimi_host_message", header: hostHeader.}
 proc hostDisplays*(items: ptr NimiDisplay, capacity: cint): cint {.cdecl, importc: "nimi_host_displays", header: hostHeader.}
 proc hostCursor*(x, y: ptr cfloat): cint {.cdecl, importc: "nimi_host_cursor", header: hostHeader.}
+proc hostSetCursor*(w: pointer, shape: cint) {.cdecl, importc: "nimi_host_set_cursor", header: hostHeader.}
 proc hostAppsDark*(): cint {.cdecl, importc: "nimi_host_apps_dark", header: hostHeader.}
 proc hostSetTitleBarDark*(w: pointer, dark: cint): cint {.cdecl, importc: "nimi_host_set_titlebar_dark", header: hostHeader.}
 proc hostTextScale*(): cdouble {.cdecl, importc: "nimi_host_text_scale", header: hostHeader.}

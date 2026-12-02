@@ -40,10 +40,28 @@ proc beginScrollbarDrag*(engine: Engine, hit: Hit, x, y: float32) =
     grab: (if bar.thumb.contains(x, y): position - thumbStart else: thumbLength / 2))
   engine.moveScrollbar(x, y)
 
-proc handleMouseDown*(engine: Engine, x, y: float32, clicks: int = 1) =
+proc applyCursor(engine: Engine, shape: CursorShape) =
+  if engine.activeCursor != shape:
+    engine.activeCursor = shape
+    if engine.setCursor != nil:
+      engine.setCursor(shape)
+
+proc handleMouseDown*(engine: Engine, x, y: float32, clicks: int = 1,
+                      button: MouseButton = mbLeft, modifiers: uint32 = 0) =
   engine.lastMouseX = x
   engine.lastMouseY = y
   let i = hitIndex(engine, x, y)
+  if button == mbRight:
+    if i >= 0:
+      let hit = engine.hits[i]
+      if hit.focusable:
+        engine.focusedKey = hit.key
+      if hit.onRightClick != nil:
+        hit.onRightClick(x, y)
+    engine.notifyFrame()
+    return
+  if button != mbLeft:
+    return
   engine.pressedDrag = nil
   engine.scrollbarDrag = InputScrollbarDrag()
   if i >= 0:
@@ -67,11 +85,14 @@ proc handleMouseDown*(engine: Engine, x, y: float32, clicks: int = 1) =
       hit.onDrag(hit.rect, x, y)
     if hit.input:
       engine.manuallyScrolledInput = ""
+      let sameInput = engine.caretKey == hit.key
       engine.caretKey = hit.key
       let displayCaret = caretIndexAt(
         hit, x, y, engine.scrollOffsets.getOrDefault(hit.key, 0))
-      engine.caretPos = displayByteToDoc(engine, hit.key, hit.text, displayCaret)
-      engine.selectionAnchor = engine.caretPos
+      let docCaret = displayByteToDoc(engine, hit.key, hit.text, displayCaret)
+      engine.caretPos = docCaret
+      if (modifiers and KeyShift) == 0 or not sameInput:
+        engine.selectionAnchor = docCaret
       engine.selectingInput = hit.key
       if clicks >= 2:
         engine.selectWordOrLine(hit, clicks)
@@ -79,7 +100,10 @@ proc handleMouseDown*(engine: Engine, x, y: float32, clicks: int = 1) =
     engine.pressedKey = ""
   engine.notifyFrame()
 
-proc handleMouseUp*(engine: Engine, x, y: float32) =
+proc handleMouseUp*(engine: Engine, x, y: float32,
+                    button: MouseButton = mbLeft, modifiers: uint32 = 0) =
+  if button != mbLeft:
+    return
   let i = hitIndex(engine, x, y)
   if i >= 0 and engine.pressedKey == engine.hits[i].key:
     if engine.hits[i].onClick != nil:
@@ -89,6 +113,12 @@ proc handleMouseUp*(engine: Engine, x, y: float32) =
   engine.scrollbarDrag = InputScrollbarDrag()
   engine.selectingInput = ""
   engine.notifyFrame()
+
+proc handleMouseLeave*(engine: Engine) =
+  engine.applyCursor(csDefault)
+  if engine.hoveredKey.len > 0:
+    engine.hoveredKey = ""
+    engine.notifyFrame()
 
 proc handleMouseMove*(engine: Engine, x, y: float32) =
   engine.lastMouseX = x
@@ -112,9 +142,27 @@ proc handleMouseMove*(engine: Engine, x, y: float32) =
         return
   let i = hitIndex(engine, x, y)
   let key = if i >= 0: engine.hits[i].key else: ""
+  let nextCursor = if i >= 0: engine.hits[i].cursor else: csDefault
+  engine.applyCursor(nextCursor)
   if key != engine.hoveredKey:
     engine.hoveredKey = key
     engine.notifyFrame()
+
+proc handleKeyUp*(engine: Engine, key: string, modifiers: uint32 = 0) =
+  if key.len == 0:
+    return
+  engine.pendingKeyUps.add key
+  engine.notifyFrame()
+
+proc keyReleased*(c: Context, key: string): bool =
+  if c.engine == nil:
+    return false
+  for i in 0 ..< c.engine.pendingKeyUps.len:
+    if c.engine.pendingKeyUps[i] == key:
+      c.engine.pendingKeyUps[i] = c.engine.pendingKeyUps[^1]
+      c.engine.pendingKeyUps.setLen(c.engine.pendingKeyUps.len - 1)
+      return true
+  result = false
 
 proc keyPressed*(c: Context, key: string): bool =
   if c.engine == nil:

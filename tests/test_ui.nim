@@ -722,6 +722,77 @@ suite "line-numbered no-wrap textarea":
       discard t.render()
     check not t.engine.scrollOffsets.hasKey("temp:0")
 
+  test "disabled controls, right-click, Shift+Click, cursor shapes, mouseLeave and keyUp":
+    var leftClicks = 0
+    var disabledClicks = 0
+    var rightClickPt = (x: -1.0'f32, y: -1.0'f32)
+    var textVal = "hello world"
+    var releasedSpace = false
+    var cursors: seq[CursorShape]
+    let t = newTester(proc(c: Context) =
+      if c.keyReleased("space"):
+        releasedSpace = true
+      column(c).padding(10, 10).gap(8).children(c, proc() =
+        discard button(c, "Active", (proc() = inc leftClicks), key = "act")
+          .whenRightClicked(proc(x, y: float32) = rightClickPt = (x, y))
+        discard button(c, "Disabled", (proc() = inc disabledClicks), key = "dis")
+          .disabled()
+        discard textInput(c, textVal, (proc(v: string) = textVal = v), key = "inp")
+          .width(180)
+        discard row(c).width(40).height(20).whenClicked(proc() = discard)
+          .cursor(csEwResize)
+      ),
+      260, 220)
+    t.engine.setCursor = proc(shape: CursorShape) = cursors.add shape
+    discard t.render()
+
+    # Disabled button cannot be clicked or focused by Tab.
+    check not t.engine.clickKey("dis")
+    check disabledClicks == 0
+    t.key("tab")
+    check t.engine.focusedKey == "act"
+    t.key("tab")
+    check t.engine.focusedKey == "inp"
+
+    # Right-click fires onRightClick without triggering left onClick.
+    var actRect: Rect
+    for hit in t.engine.hits:
+      if hit.key == "act": actRect = hit.rect
+    t.engine.handleMouseDown(actRect.x + 5, actRect.y + 5, 1, mbRight, 0)
+    t.engine.handleMouseUp(actRect.x + 5, actRect.y + 5, mbRight, 0)
+    check leftClicks == 0
+    check rightClickPt.x == actRect.x + 5 and rightClickPt.y == actRect.y + 5
+
+    # Cursor switches automatically across button, text input, custom cursor, and mouseLeave.
+    cursors.setLen(0)
+    t.engine.handleMouseMove(actRect.x + 5, actRect.y + 5)
+    check cursors.len == 1 and cursors[^1] == csPointer
+    var inpRect: Rect
+    for hit in t.engine.hits:
+      if hit.key == "inp": inpRect = hit.rect
+    t.engine.handleMouseMove(inpRect.x + 5, inpRect.y + 5)
+    check cursors[^1] == csText
+    t.engine.handleMouseLeave()
+    check t.engine.hoveredKey == ""
+    check cursors[^1] == csDefault
+
+    # Shift+Click extends text selection from previous caret position.
+    t.engine.handleMouseDown(inpRect.x + 4, inpRect.y + 8, 1, mbLeft, 0)
+    t.engine.handleMouseUp(inpRect.x + 4, inpRect.y + 8, mbLeft, 0)
+    let startPos = t.engine.caretPos
+    t.engine.handleMouseDown(inpRect.x + 150, inpRect.y + 8, 1, mbLeft, KeyShift)
+    t.engine.handleMouseUp(inpRect.x + 150, inpRect.y + 8, mbLeft, KeyShift)
+    check t.engine.selectionAnchor == startPos
+    check t.engine.caretPos > startPos
+
+    # keyUp is delivered and consumed on next frame.
+    t.engine.handleKeyUp("space")
+    discard t.render()
+    check releasedSpace
+    releasedSpace = false
+    discard t.render()
+    check not releasedSpace
+
 when defined(macosx):
   import nimi/platform/darwin/surface as darwinSurface
 

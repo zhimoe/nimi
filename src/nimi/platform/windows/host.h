@@ -61,6 +61,7 @@ void nimi_host_input_error(void);
 int nimi_host_message(const wchar_t *title,const wchar_t *text,int confirm);
 int nimi_host_displays(NimiDisplay *items, int capacity);
 int nimi_host_cursor(float *x, float *y);
+void nimi_host_set_cursor(void *window, int shape);
 int nimi_host_apps_dark(void);
 int nimi_host_set_titlebar_dark(void *window, int dark);
 int nimi_host_titlebar_dark(void *window);

@@ -18,6 +18,7 @@ type
     bindWindow*: proc(requestFrame: proc(),
                       clipboardRead: proc(): string,
                       clipboardWrite: proc(text: string)) {.closure.}
+    bindCursor*: proc(setCursor: proc(cursor: CursorShape)) {.closure.}
 
 var defaultContentRenderer*: SceneRenderer
   ## Composition-root hook. The platform bootstrap installs the default

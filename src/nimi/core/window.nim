@@ -153,6 +153,13 @@ proc newWindow*(opts: WindowOptions): Window =
         (proc(text: string) = currentBackend.clipboard.writeText(text))
       else: nil
     o.content.bindWindow(reqFrame, clipRead, clipWrite)
+  if o.content != nil and o.content.bindCursor != nil:
+    let wid = win.id
+    let applyCursor = proc(cursor: CursorShape) =
+      let w = windows.getOrDefault(wid)
+      if w != nil:
+        w.setCursor(cursor)
+    o.content.bindCursor(applyCursor)
   focusedWindowId = id
   win.focused = true
   result = win

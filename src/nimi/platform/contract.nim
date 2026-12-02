@@ -30,6 +30,19 @@ type
   PlatformRect* = object
     x*, y*, w*, h*: float32
 
+  MouseButton* = enum
+    mbLeft
+    mbRight
+    mbMiddle
+
+  CursorShape* = enum
+    csDefault
+    csPointer
+    csText
+    csMove
+    csEwResize
+    csNsResize
+
   PlatformDisplay* = object
     id*: string
     name*: string
@@ -115,11 +128,17 @@ type
     windowId*: uint64
     draw*: proc(ctx: pointer, width, height: float32) {.closure.}
     mouseDown*: proc(x, y: float32, clicks: int) {.closure.}
+    mouseDownEx*: proc(x, y: float32, clicks: int, button: MouseButton,
+                       modifiers: uint32) {.closure.}
     mouseUp*: proc(x, y: float32) {.closure.}
+    mouseUpEx*: proc(x, y: float32, button: MouseButton,
+                     modifiers: uint32) {.closure.}
     mouseMoved*: proc(x, y: float32) {.closure.}
+    mouseLeave*: proc() {.closure.}
     scroll*: proc(x, y, dy: float32) {.closure.}
     scrollHorizontal*: proc(x, y, dx: float32): bool {.closure.}
     keyDown*: proc(key: string, modifiers: uint32) {.closure.}
+    keyUp*: proc(key: string, modifiers: uint32) {.closure.}
     copy*: proc() {.closure.}
     cut*: proc() {.closure.}
     paste*: proc() {.closure.}
@@ -267,6 +286,7 @@ type
     setAppearance*: proc(dark: bool) {.closure.}
     setResizable*: proc(resizable: bool) {.closure.}
     setAlwaysOnTop*: proc(always: bool) {.closure.}
+    setCursor*: proc(cursor: CursorShape) {.closure.}
     popupMenu*: proc(menu: PlatformMenu, h: MenuHandler, x, y: int) {.closure.}
     loadHTML*: proc(html: string, baseURL: string) {.closure.}
     loadURL*: proc(url: string) {.closure.}

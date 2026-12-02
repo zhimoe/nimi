@@ -135,6 +135,8 @@ proc drawText(ctx: CFRef, op: Op, sceneHeight: float32) =
   let face =
     if op.family == "mono":
       (if op.bold: "Menlo-Bold" else: "Menlo")
+    elif op.family.len > 0:
+      op.family
     else:
       (if op.bold: "Helvetica-Bold" else: "Helvetica")
   let fontName = cfstr(face)

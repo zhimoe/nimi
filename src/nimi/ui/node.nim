@@ -3,10 +3,11 @@
 import std/[strutils, tables]
 
 import ../keys
+import ../platform/contract
 import ../scene/scene
 import ../text/measure
 
-export scene
+export scene, contract.MouseButton, contract.CursorShape
 
 type
   AlignItem* = enum
@@ -109,6 +110,7 @@ type
     displayText*: string
     children*: seq[Node]
     onClick*: proc() {.closure.}
+    onRightClick*: proc(x, y: float32) {.closure.}
     onDoubleClick*: proc() {.closure.}
     onActivate*: proc() {.closure.}
     onSpace*: proc() {.closure.}
@@ -130,6 +132,8 @@ type
     family*: string
     checked*: bool
     mixed*: bool
+    disabled*: bool
+    cursor*: CursorShape
     value*, minValue*, maxValue*: float32
     boxSize*: float32
     x*, y*, w*, h*: float32
@@ -139,13 +143,15 @@ type
     rect*: Rect
     key*: string
     onClick*: proc() {.closure.}
+    onRightClick*: proc(x, y: float32) {.closure.}
     onDoubleClick*: proc() {.closure.}
     onActivate*: proc() {.closure.}
     onSpace*: proc() {.closure.}
     onSubmit*: proc() {.closure.}
     onDrag*: proc(rect: Rect, x, y: float32) {.closure.}
     input*: bool
-    focusable*, tabStop*, blocks*: bool
+    focusable*, tabStop*, blocks*, disabled*: bool
+    cursor*: CursorShape
     layer*: int
     text*: string
     displayText*: string
@@ -196,11 +202,14 @@ type
     markedSelectedStart*: int
     markedSelectedLen*: int
     pendingKeys*: seq[string]
+    pendingKeyUps*: seq[string]
     pendingShortcuts*: seq[tuple[key: string, modifiers: uint32]]
     shortcuts*: Table[string, proc() {.closure.}]
     topModalLayer*: int
     hits*: seq[Hit]
     requestFrame*: proc() {.closure.}
+    setCursor*: proc(cursor: CursorShape) {.closure.}
+    activeCursor*: CursorShape
 
   Context* = ref object
     width*, height*: float32

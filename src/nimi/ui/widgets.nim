@@ -219,7 +219,11 @@ proc justifyContent*(n: Node, j: Justify): Node {.discardable.} =
 proc alignSelf*(n: Node, a: AlignItem): Node {.discardable.} = (n.alignSelf = a; n)
 proc clipChildren*(n: Node): Node {.discardable.} = (n.clipChildren = true; n)
 proc whenClicked*(n: Node, fn: proc() {.closure.}): Node {.discardable.} = (n.onClick = fn; n)
+proc whenRightClicked*(n: Node, fn: proc(x, y: float32) {.closure.}): Node {.discardable.} =
+  (n.onRightClick = fn; n)
 proc whenDoubleClicked*(n: Node, fn: proc() {.closure.}): Node {.discardable.} = (n.onDoubleClick = fn; n)
+proc disabled*(n: Node, on = true): Node {.discardable.} = (n.disabled = on; n)
+proc cursor*(n: Node, shape: CursorShape): Node {.discardable.} = (n.cursor = shape; n)
 proc whenActivated*(n: Node, fn: proc() {.closure.}): Node {.discardable.} = (n.onActivate = fn; n)
 proc whenSpacePressed*(n: Node, fn: proc() {.closure.}): Node {.discardable.} = (n.onSpace = fn; n)
 proc whenSubmitted*(n: Node, fn: proc() {.closure.}): Node {.discardable.} = (n.onSubmit = fn; n)

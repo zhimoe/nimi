@@ -19,7 +19,70 @@ typedef struct {
     LONG_PTR style;
     int client_width, client_height;
 } NimiFullscreen;
+typedef struct {
+    HDC dc;
+    HBITMAP bitmap;
+    HGDIOBJ old;
+    int width, height;
+} NimiBackbuffer;
 static const wchar_t fullscreen_key[] = L"NimiFullscreen";
+static const wchar_t backbuffer_key[] = L"NimiBackbuffer";
+static const wchar_t cursor_key[] = L"NimiCursor";
+static const wchar_t tracking_key[] = L"NimiTrackingMouse";
+
+static void free_backbuffer(HWND window) {
+    NimiBackbuffer *bb = (NimiBackbuffer *)RemovePropW(window, backbuffer_key);
+    if (!bb) return;
+    if (bb->dc) {
+        if (bb->old) SelectObject(bb->dc, bb->old);
+        DeleteDC(bb->dc);
+    }
+    if (bb->bitmap) DeleteObject(bb->bitmap);
+    free(bb);
+}
+
+static NimiBackbuffer *ensure_backbuffer(HWND window, HDC screen, int w, int h) {
+    NimiBackbuffer *bb = (NimiBackbuffer *)GetPropW(window, backbuffer_key);
+    if (bb && bb->dc && bb->bitmap && bb->width == w && bb->height == h) {
+        return bb;
+    }
+    free_backbuffer(window);
+    bb = (NimiBackbuffer *)calloc(1, sizeof(*bb));
+    if (!bb) return NULL;
+    bb->dc = CreateCompatibleDC(screen);
+    bb->bitmap = CreateCompatibleBitmap(screen, w, h);
+    if (!bb->dc || !bb->bitmap) {
+        if (bb->dc) DeleteDC(bb->dc);
+        if (bb->bitmap) DeleteObject(bb->bitmap);
+        free(bb);
+        return NULL;
+    }
+    bb->old = SelectObject(bb->dc, bb->bitmap);
+    bb->width = w;
+    bb->height = h;
+    SetPropW(window, backbuffer_key, (HANDLE)bb);
+    return bb;
+}
+
+static HCURSOR cursor_for_shape(int shape) {
+    LPCWSTR id = IDC_ARROW;
+    switch (shape) {
+    case 1: id = IDC_HAND; break;
+    case 2: id = IDC_IBEAM; break;
+    case 3: id = IDC_SIZEALL; break;
+    case 4: id = IDC_SIZEWE; break;
+    case 5: id = IDC_SIZENS; break;
+    default: id = IDC_ARROW; break;
+    }
+    return LoadCursorW(NULL, id);
+}
+
+void nimi_host_set_cursor(void *window, int shape) {
+    if (!window) return;
+    HWND hwnd = (HWND)window;
+    SetPropW(hwnd, cursor_key, (HANDLE)(intptr_t)(shape + 1));
+    SetCursor(cursor_for_shape(shape));
+}
 static UINT window_dpi(HWND w) {
     typedef UINT (WINAPI *GetDpi)(HWND);
     GetDpi fn=(GetDpi)GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow");
@@ -104,8 +167,21 @@ static LRESULT CALLBACK nimi_proc(HWND window, UINT message, WPARAM wp, LPARAM l
         switch (message) {
         case WM_NCDESTROY: {
             NimiFullscreen *saved=(NimiFullscreen *)RemovePropW(window,fullscreen_key);
-            free(saved); KillTimer(window,NIMI_TIMER_ID); break;
+            free(saved);
+            free_backbuffer(window);
+            RemovePropW(window, cursor_key);
+            RemovePropW(window, tracking_key);
+            KillTimer(window,NIMI_TIMER_ID); break;
         }
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                intptr_t stored = (intptr_t)GetPropW(window, cursor_key);
+                if (stored > 0) {
+                    SetCursor(cursor_for_shape((int)(stored - 1)));
+                    return TRUE;
+                }
+            }
+            break;
         case WM_ERASEBKGND: return 1;
         case WM_SIZE:
             InvalidateRect(window,NULL,FALSE);
@@ -121,17 +197,17 @@ static LRESULT CALLBACK nimi_proc(HWND window, UINT message, WPARAM wp, LPARAM l
         case WM_PAINT: {
             PAINTSTRUCT ps; HDC screen=BeginPaint(window,&ps); RECT r; GetClientRect(window,&r);
             if (r.right>0 && r.bottom>0) {
-                HDC dc=CreateCompatibleDC(screen); HBITMAP bitmap=CreateCompatibleBitmap(screen,r.right,r.bottom);
-                HGDIOBJ old=SelectObject(dc,bitmap);
-                FillRect(dc,&r,(HBRUSH)(COLOR_WINDOW+1));
-                float scale=nimi_host_scale(window);
-                SetGraphicsMode(dc,GM_ADVANCED);
-                XFORM transform={scale,0,0,scale,0,0}; SetWorldTransform(dc,&transform);
-                NimiPaint paint={dc,r.right/scale,r.bottom/scale};
-                nimi_event(window,WM_APP+2,0,(intptr_t)&paint);
-                ModifyWorldTransform(dc,NULL,MWT_IDENTITY);
-                BitBlt(screen,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);
-                SelectObject(dc,old); DeleteObject(bitmap); DeleteDC(dc);
+                NimiBackbuffer *bb = ensure_backbuffer(window, screen, r.right, r.bottom);
+                if (bb && bb->dc) {
+                    FillRect(bb->dc,&r,(HBRUSH)(COLOR_WINDOW+1));
+                    float scale=nimi_host_scale(window);
+                    SetGraphicsMode(bb->dc,GM_ADVANCED);
+                    XFORM transform={scale,0,0,scale,0,0}; SetWorldTransform(bb->dc,&transform);
+                    NimiPaint paint={bb->dc,r.right/scale,r.bottom/scale};
+                    nimi_event(window,WM_APP+2,0,(intptr_t)&paint);
+                    ModifyWorldTransform(bb->dc,NULL,MWT_IDENTITY);
+                    BitBlt(screen,0,0,r.right,r.bottom,bb->dc,0,0,SRCCOPY);
+                }
             }
             EndPaint(window,&ps); return 0;
         }
@@ -141,11 +217,24 @@ static LRESULT CALLBACK nimi_proc(HWND window, UINT message, WPARAM wp, LPARAM l
         case WM_LBUTTONUP:
             nimi_event(window,message,wp,lp);
             if(GetCapture()==window) ReleaseCapture(); return 0;
+        case WM_RBUTTONDOWN: case WM_RBUTTONUP:
+        case WM_MBUTTONDOWN: case WM_MBUTTONUP:
+            if (message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN) SetFocus(window);
+            nimi_event(window,message,wp,lp); return 0;
         case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
             POINT p={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)}; ScreenToClient(window,&p);
             nimi_event(window,message,wp,MAKELPARAM(p.x,p.y)); return 0;
         }
-        case WM_MOUSEMOVE: case WM_KEYDOWN: case WM_CHAR:
+        case WM_MOUSEMOVE:
+            if (!GetPropW(window, tracking_key)) {
+                TRACKMOUSEEVENT tme = {sizeof(tme), TME_LEAVE, window, 0};
+                if (TrackMouseEvent(&tme)) SetPropW(window, tracking_key, (HANDLE)1);
+            }
+            nimi_event(window,message,wp,lp); return 0;
+        case WM_MOUSELEAVE:
+            RemovePropW(window, tracking_key);
+            nimi_event(window,message,wp,lp); return 0;
+        case WM_KEYDOWN: case WM_KEYUP: case WM_CHAR:
             nimi_event(window,message,wp,lp); return 0;
         case WM_UNICHAR:
             if(wp == UNICODE_NOCHAR) return TRUE;

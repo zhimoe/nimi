@@ -3,19 +3,36 @@
 import std/[algorithm, os, osproc, strtabs, strutils, times]
 
 import ../env
-import ./config
+import ./[config, generate]
 
-proc sourceSignature(cfg: Config): string =
+const ignoredDevDirs = [".nimi", ".git", "dist", "node_modules", "target", "mygo"]
+
+proc shouldIgnoreDevPath*(path: string): bool =
+  let normalized = path.replace('\\', '/')
+  for seg in normalized.split('/'):
+    if seg in ignoredDevDirs:
+      return true
+  false
+
+proc sourceSignature*(cfg: Config): string =
   var parts: seq[string]
   let projectDir = cfg.projectDir
-  for path in walkDirRec(projectDir):
-    if path.contains(DirSep & ".nimi" & DirSep) or
-       path.contains(DirSep & "dist" & DirSep) or
-       path.contains(DirSep & "node_modules" & DirSep):
-      continue
-    if path.endsWith(".nim") or path.endsWith(".nims"):
-      let info = getFileInfo(path)
-      parts.add path & ":" & $info.lastWriteTime.toUnix & ":" & $info.size
+  var pending = @[projectDir]
+  while pending.len > 0:
+    let dir = pending.pop()
+    for kind, path in walkDir(dir):
+      let rel = relativePath(path, projectDir)
+      if shouldIgnoreDevPath(rel):
+        continue
+      case kind
+      of pcDir:
+        pending.add path
+      of pcFile:
+        if path.endsWith(".nim") or path.endsWith(".nims"):
+          let info = getFileInfo(path)
+          parts.add path & ":" & $info.lastWriteTime.toUnix & ":" & $info.size
+      else:
+        discard
   for name in ["nimi.json", "nimi.nims", "config.nims"]:
     let p = projectDir / name
     if fileExists(p):
@@ -30,15 +47,34 @@ proc buildDev(cfg: Config, exe: string) =
     quoteShell(cfg.projectDir / cfg.main),
     workingDir = cfg.projectDir)
 
+proc tryBuildDev(cfg: Config, exe: string): bool =
+  try:
+    if cfg.bindings.len > 0 and fileExists(cfg.projectDir / cfg.bindings):
+      try:
+        runGenerate(cfg.projectDir)
+      except CatchableError as e:
+        stderr.writeLine("nimi dev: generate warning: " & e.msg)
+    buildDev(cfg, exe)
+    true
+  except CatchableError as e:
+    stderr.writeLine("nimi dev: build failed (" & e.msg & "); waiting for next save…")
+    false
+
 var
   devProcess: Process
   frontendProcess: Process
   devStopping = false
 
-proc stopProcessSafe(p: var Process) =
+proc stopProcessSafe(p: var Process, killTree = false) =
   if p != nil:
     try:
       if running(p):
+        let pid = processID(p)
+        if killTree and pid > 0:
+          when defined(windows):
+            discard execCmdEx("taskkill /PID " & $pid & " /T /F")
+          else:
+            discard execCmdEx("pkill -TERM -P " & $pid)
         terminate(p)
         discard waitForExit(p)
       close(p)
@@ -49,7 +85,7 @@ proc stopProcessSafe(p: var Process) =
 proc stopDev() {.noconv.} =
   devStopping = true
   stopProcessSafe(devProcess)
-  stopProcessSafe(frontendProcess)
+  stopProcessSafe(frontendProcess, killTree = true)
 
 proc spawnDevApp(cfg: Config, exe: string): Process =
   var env = newStringTable()
@@ -80,30 +116,35 @@ proc runDev*(dir: string) =
         args = @["-c", cfg.devCommand], options = {poParentStreams})
 
   echo "Building " & cfg.main & "…"
-  buildDev(cfg, exe)
   var signature = sourceSignature(cfg)
-  echo "Running " & exe & " (watching src/ and nimi.json; Ctrl+C to stop)"
-  devProcess = spawnDevApp(cfg, exe)
+  if tryBuildDev(cfg, exe):
+    echo "Running " & exe & " (watching sources and nimi.json; Ctrl+C to stop)"
+    devProcess = spawnDevApp(cfg, exe)
+  else:
+    echo "Watching sources and nimi.json for fixes (Ctrl+C to stop)…"
   setControlCHook(stopDev)
   try:
     while not devStopping:
-      let code = peekExitCode(devProcess)
-      if code != -1:
-        let finalCode = waitForExit(devProcess)
-        close(devProcess)
-        devProcess = nil
-        if finalCode != 0:
-          raise fail("app exited with " & $finalCode)
-        return
+      if devProcess != nil:
+        let code = peekExitCode(devProcess)
+        if code != -1:
+          let finalCode = waitForExit(devProcess)
+          close(devProcess)
+          devProcess = nil
+          if finalCode != 0:
+            stderr.writeLine("nimi dev: app exited with " & $finalCode &
+                             "; waiting for source changes…")
+          else:
+            return
       sleep(400)
       let nextSignature = sourceSignature(cfg)
       if nextSignature != signature:
         signature = nextSignature
         echo "Change detected; rebuilding…"
         stopProcessSafe(devProcess)
-        buildDev(cfg, exe)
-        echo "Restarting…"
-        devProcess = spawnDevApp(cfg, exe)
+        if tryBuildDev(cfg, exe):
+          echo "Restarting…"
+          devProcess = spawnDevApp(cfg, exe)
   finally:
     stopProcessSafe(devProcess)
-    stopProcessSafe(frontendProcess)
+    stopProcessSafe(frontendProcess, killTree = true)

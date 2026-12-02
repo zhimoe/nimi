@@ -467,6 +467,21 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     sendVoidInt(win, sel("setLevel:"),
                 if always: int(NSFloatingWindowLevel)
                 else: int(NSNormalWindowLevel))
+  result.setCursor = proc(cursor: CursorShape) =
+    let cls = loadClass("NSCursor")
+    if cls == nil:
+      return
+    let name =
+      case cursor
+      of csDefault: "arrowCursor"
+      of csPointer: "pointingHandCursor"
+      of csText: "IBeamCursor"
+      of csMove: "openHandCursor"
+      of csEwResize: "resizeLeftRightCursor"
+      of csNsResize: "resizeUpDownCursor"
+    let c = send0(cls, sel(name))
+    if c != nil:
+      sendVoid(c, sel("set"))
   result.popupMenu = proc(pm: PlatformMenu, handler: MenuHandler, x, y: int) =
     let target = newMenuTarget(handler)
     let nsMenu = buildMenu(pm.items, target)

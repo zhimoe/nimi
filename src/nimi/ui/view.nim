@@ -39,11 +39,16 @@ proc drawContent*(content: Content, ctx: pointer, width,
   renderer(ctx, u.engine.render(u.view, width, height))
   result = true
 
-proc handleMouseDown*(content: Content, x, y: float32, clicks: int = 1) =
-  asUi(content).engine.handleMouseDown(x, y, clicks)
+proc handleMouseDown*(content: Content, x, y: float32, clicks: int = 1,
+                      button: MouseButton = mbLeft, modifiers: uint32 = 0) =
+  asUi(content).engine.handleMouseDown(x, y, clicks, button, modifiers)
 
-proc handleMouseUp*(content: Content, x, y: float32) =
-  asUi(content).engine.handleMouseUp(x, y)
+proc handleMouseUp*(content: Content, x, y: float32,
+                    button: MouseButton = mbLeft, modifiers: uint32 = 0) =
+  asUi(content).engine.handleMouseUp(x, y, button, modifiers)
+
+proc handleMouseLeave*(content: Content) =
+  asUi(content).engine.handleMouseLeave()
 
 proc cancelInput*(content: Content, composition: bool = true) =
   asUi(content).engine.cancelInput(composition)
@@ -62,6 +67,9 @@ proc clickKey*(content: Content, key: string): bool =
 
 proc handleKeyDown*(content: Content, key: string, modifiers: uint32 = 0) =
   asUi(content).engine.handleKeyDown(key, modifiers)
+
+proc handleKeyUp*(content: Content, key: string, modifiers: uint32 = 0) =
+  asUi(content).engine.handleKeyUp(key, modifiers)
 
 proc copySelection*(content: Content) =
   asUi(content).engine.copySelection()
@@ -159,13 +167,21 @@ proc uiView*(view: proc(c: Context)): UiContent =
         discard drawContent(uc, ctx, width, height),
       mouseDown: proc(x, y: float32, clicks: int) =
         uc.handleMouseDown(x, y, clicks),
+      mouseDownEx: proc(x, y: float32, clicks: int, button: MouseButton,
+                        modifiers: uint32) =
+        uc.handleMouseDown(x, y, clicks, button, modifiers),
       mouseUp: proc(x, y: float32) = uc.handleMouseUp(x, y),
+      mouseUpEx: proc(x, y: float32, button: MouseButton, modifiers: uint32) =
+        uc.handleMouseUp(x, y, button, modifiers),
       mouseMoved: proc(x, y: float32) = uc.handleMouseMove(x, y),
+      mouseLeave: proc() = uc.handleMouseLeave(),
       scroll: proc(x, y, dy: float32) = uc.handleScroll(x, y, dy),
       scrollHorizontal: proc(x, y, dx: float32): bool =
         uc.handleHorizontalScroll(x, y, dx),
       keyDown: proc(key: string, modifiers: uint32) =
         uc.handleKeyDown(key, modifiers),
+      keyUp: proc(key: string, modifiers: uint32) =
+        uc.handleKeyUp(key, modifiers),
       copy: proc() = uc.copySelection(),
       cut: proc() = uc.cutSelection(),
       paste: proc() = uc.paste(),
@@ -198,4 +214,6 @@ proc uiView*(view: proc(c: Context)): UiContent =
       uc.engine.clipboardRead = clipboardRead
     if clipboardWrite != nil:
       uc.engine.clipboardWrite = clipboardWrite
+  u.bindCursor = proc(setCursor: proc(cursor: CursorShape)) =
+    uc.engine.setCursor = setCursor
   result = u
