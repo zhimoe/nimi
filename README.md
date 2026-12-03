@@ -19,7 +19,7 @@ Nimi 保留 MyGo 的架构与开发体验——系统 WebView + 类型化 IPC + 
 - **类型化与流式 IPC**提供 `bindService`、`bindBackground`、跨线程事件推送和 TypeScript 类型生成。流式请求归属发起它的顶层文档，导航时取消。每个请求保留一个待确认分块，上限 1 MiB，支持异步分块处理与 `AbortSignal`。
 - **桌面 API 与宿主基建**：菜单与原生右键弹出菜单（`popupMenu`）、托盘、通知、全局快捷键、文件对话框、剪贴板、屏幕、主题、Now Playing、登录项、单实例/深链、降噪文件监视、VFS 静态内嵌与多挂载点 `FileServer`、OS Shell 集成（`nimi/shell`）、规范化数据目录与便携模式（`nimi/paths`）、脱敏滚动日志（`nimi/log`）、窗口尺寸位置记忆（`autosaveName`）及平台能力探针（`app.supports`）。
 - **打包与跨平台构建**：macOS `.app`（自动捆绑第三方 `.dylib`） / DMG / 签名与公证钩子，Windows exe / manifest / `zig cc` 交叉编译绿色版与 Inno Setup 脚本，Linux `.desktop` / `.deb`，并提供 GitHub Actions 三平台 Release 自动构建与资产发布。
-- **验证**由 `./scripts/check.sh` 执行三平台静态检查。测试运行器自动发现 macOS 38、Linux 42、Windows 46 个测试文件，环境与实际运行结果见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
+- **验证**由 `./scripts/check.sh` 执行三平台静态检查。测试运行器自动发现 macOS 39、Linux 42、Windows 46 个测试文件，环境与实际运行结果见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
 
 ## WebView 与桌面集成
 
@@ -127,6 +127,7 @@ macOS 使用 `./scripts/test.sh`。Linux headless 依赖和 Windows CI 测试入
 | [工具链与 IPC](docs/04-tooling-and-ipc.md) | CLI、配置、TS 生成、打包、插件与测试 |
 | [实施路线图](docs/05-roadmap.md) | 当前执行顺序、验收条件与 M0–M10 历史范围 |
 | [开发基线](docs/28-remediation-status.md) | 平台能力矩阵与 CI / 实机验证记录 |
+| [踩坑记录](docs/pitfalls.md) | Nim/ARC、FFI、三端原生与 UI/IPC 工程避坑手册 |
 | [Windows/Linux](docs/06-windows-linux.md) | Win32/WebView2、GTK3/WebKitGTK 与跨平台设计 |
 | [API 映射](docs/07-api-mapping.md) | MyGo → Nimi 命名与语义对照 |
 | [Backlog](docs/backlog/README.md) | Preview 版本范围、平台差异与后续工作 |

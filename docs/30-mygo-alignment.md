@@ -70,7 +70,7 @@
 - `docs/00-feasibility.md`：参考版本与代码规模表。
 - `docs/03-native-ui.md`：MyGo `ui` 规模。
 - `docs/04-tooling-and-ipc.md`、`docs/07-api-mapping.md`：映射基线与新 API 说明。
-- `docs/05-roadmap.md`、`docs/11-m3-m7-status.md`、`docs/28-remediation-status.md`：里程碑状态、登录项与首次激活点击。
+- `docs/05-roadmap.md`、`docs/28-remediation-status.md`：里程碑状态、登录项与首次激活点击。
 - `docs/14-macos-desktop-apis.md`、`docs/24-m6-ime.md`：桌面 API、登录项、IME 复核。
 - `docs/30-mygo-alignment.md`：对照表、examples、验证与本轮增量。
 - `docs/32-windows-framework.md`、`docs/33-linux-framework.md`：macOS 回归计数与 Linux 未实现项。
@@ -151,7 +151,7 @@
 | `f7076071` | 托盘 flyout 开在图标下方 | Nimi 托盘使用 NSMenu，由 AppKit 定位，没有自绘 NSPopover flyout |
 | `3a6ad8db` | Panel 在显示时取得键盘 | Nimi 尚无 Panel/Flyout 窗口类型 |
 | `9d250927` | `PageOptions.ZoomControl` | macOS 的 WKWebView 没有该用户缩放，上游也只在 Windows 生效 |
-| `abb4de88` | 流式 IPC 调用用 AbortSignal 启停 | Nimi 尚无 Channel/流式调用，只有请求/响应与后台工作池 |
+| `abb4de88` | 流式 IPC 调用用 AbortSignal 启停 | 已在后续 v0.6.8 补齐单向流式 `sendChunk` 与 `AbortSignal`；双向 `Channel[T]` 仍在 backlog |
 | `f8a45e37` | panic 写入 `crash.log` | 跨平台运行时能力，不属于 Darwin 后端；Nimi 的异常退出日志另行设计 |
 
 ### 7.4 验证

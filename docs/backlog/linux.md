@@ -1,30 +1,24 @@
 # Linux Backlog
 
-> 当前 Preview 已覆盖 GTK3 窗口、WebKitGTK 页面/`nimi://`、Cairo/Pango
-> 原生 UI、菜单/对话框/剪贴板、inotify、libnotify、GtkStatusIcon 托盘、
-> X11 快捷键、MPRIS2、GStreamer、GtkIMContext、D-Bus 单实例与 `.deb`。
-> 以下为尚未完成或仍需真实桌面验收的部分。
+> Linux 后端尚未完成或仍需真实桌面验收的事项。已实现能力见 [开发基线](../28-remediation-status.md) 与 [Linux 后端](../33-linux-framework.md)。
 
 ## 桌面与渲染
 
-- ATK/AT-SPI 无障碍。
-- GtkGLArea/EGL 的 GL surface；当前只有 Cairo CPU 路径。
-- Wayland 全局快捷键（XDG desktop portal）。
-- AppIndicator/StatusNotifier 托盘（GtkStatusIcon 在 GNOME/Wayland 可能隐藏）。
-- HiDPI/Wayland 的窗口装饰、frame extents、CSD、全屏恢复。
+- `ATK` / `AT-SPI` 无障碍。
+- `GtkGLArea` / EGL 的 GL surface（当前仅 Cairo CPU 路径）。
+- Wayland 原生全局快捷键（XDG Desktop Portal）。
+- AppIndicator / StatusNotifier 托盘（`GtkStatusIcon` 在现代 GNOME/Wayland 可能隐藏）。
+- HiDPI / Wayland 的窗口装饰、frame extents、CSD 与全屏恢复实测。
 
 ## WebView 与输入
 
-- WebView 上下文菜单、由应用管理的多窗口体验、更多系统权限类型。
-- IME `delete-surrounding`、真实中文/日文/韩文候选窗验收。
-- 独立会话 Cookie 写入和删除、自定义协议缓存策略，以及 WebKitGTK 4.0 媒体兼容性。
+- WebView 上下文菜单、应用管理的多窗口体验与更多系统权限类型。
+- IME `delete-surrounding`（需共享引擎补齐按范围删除 API）与真实中日韩候选窗实机验收。
+- 独立会话 Cookie 读写/删除、自定义协议缓存策略及 WebKitGTK 4.0 媒体兼容性。
 
 ## 桌面 API 与打包
 
-- GNOME/KDE 的 XDG Autostart 实际登录、禁用和再次启用验收。
-- `WindowOptions.consumeActivationClick` 暂忽略。
+- GNOME / KDE 真实桌面下的 XDG Autostart 登录启停、托盘、媒体键与 `.deb` 安装验收。
+- `WindowOptions.consumeActivationClick` 支持。
 - 作为拖放源、Power/Network/Secrets、最近文档。
-- 在 GNOME/KDE 分别安装 `.deb` 并验证启动、系统依赖和 URL scheme 注册。
-- PKGBUILD/AppImage、签名与自动更新。
-
-详见 [Linux 后端](../33-linux-framework.md)。
+- PKGBUILD / AppImage、签名与自动更新。

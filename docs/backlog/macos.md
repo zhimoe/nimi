@@ -1,47 +1,32 @@
 # macOS Backlog
 
-> 当前 Preview 已覆盖 AppKit/WKWebView、原生 Surface、CoreGraphics/CoreText、
-> 菜单/托盘/通知/快捷键/对话框/剪贴板、Now Playing、登录项与打包。
-> 以下为尚未完成或仍需真实设备验收的部分。
+> macOS 后端尚未完成或仍需真机验收的事项。已实现能力见 [开发基线](../28-remediation-status.md) 与 [macOS 桌面 API](../14-macos-desktop-apis.md)。
 
-## WebView 与 IPC
+## WebView 与协议
 
-- 共用 IPC 计划见 [核心与工具链](core.md)。
-- 继续扩展 WebKit 权限类型与页面事件，增加 GPU 进程 ID。
+- 扩展 WebKit 权限类型与页面事件，补齐 GPU 进程 ID。
 - 完整的页面导航失败回调与连续导航验收。
-- 自定义协议：每个窗口的多 scheme 注册、CORS 与缓存策略。
+- 每窗口多 scheme 注册与自定义协议缓存策略。
 
-## 原生 UI 与输入
+## 原生 UI、渲染与输入
 
-- 更多控件：List/Table/Tabs/Select/Radio、日期/时间/颜色选择、Tree/Grid、富文本/代码编辑器。
-- 通用 Metal scene 合成器（当前只有碎纸专用 mask/LayerEffect）。
-- transition/动画系统、可变行高虚拟列表与布局缓存。
-- NSAccessibility/VoiceOver；RTL 与复杂文本排版仍需扩展。
+- 通用 Metal scene 合成器与 VSync/CVDisplayLink 帧循环（当前 Metal 仅服务碎纸专用管线）。
+- `NSAccessibility` / VoiceOver 无障碍支持。
 - 真实拼音/日文/韩文输入法、Character Viewer 与候选窗人工验收。
-- 系统托盘图标/模板图、快捷键冲突提示、多屏窗口迁移。
 
 ## 桌面 API
 
-- 通知移除与可配置的前台展示策略。打包应用已使用 UNUserNotificationCenter 请求授权和处理点击。
-- 剪贴板自定义格式、作为拖放源、窗口输入区域。
-- Power/App Nap、Network 状态与代理、Keychain/Secrets。
-- 最近文档、Jump List、文件关联、窗口状态恢复、Dock 菜单/徽标/弹跳/图标 API。
-- 自动化 socket（兼容 MyGo `MYGO_AUTOMATION`）。
-- 真实媒体键/控制中心验收；真实 `.app` 中的登录项注册与系统审批验收。
-- 常开菜单、徽标对齐等 MyGo 菜单能力（Nimi 当前只有普通 NSMenu 项）。
+- 通知移除与可配置的前台展示策略。
+- 系统托盘图标/模板图、快捷键冲突提示、多屏窗口迁移。
+- 剪贴板自定义格式、作为拖放源、窗口输入区域（`SetInputRegion`）。
+- Power/App Nap、Network/Proxy、Keychain/Secrets、最近文档、Dock 菜单/徽标/弹跳/图标。
+- 常开菜单与徽标对齐等高级菜单能力。
+- 真实媒体键/控制中心与 `.app` 登录项系统审批实机验收。
 
 ## 打包与发布
 
-- 自动更新（manifest/delta）与 Sparkle 风格更新窗口（macOS CI DMG 校验重试与三端 Release workflow 已落地）。
-- DMG 自定义背景与图标布局（`/Applications` 软链接已落地）。
-- 实际 Developer ID 签名与 notarytool 公证验证。
-- 使用正式带公证产物，在干净机器验收首次启动、升级和回滚。
+- DMG 自定义背景与图标布局。
+- 真实 Developer ID 签名与 `notarytool` 公证验证，在干净机器验收首次启动、升级与回滚。
+- 自动更新（Ed25519 manifest/delta）与更新窗口。
 
-## 验证
-
-- 真实 GUI E2E：窗口首次点击、菜单、托盘、通知、登录项。
-- 真实输入法、媒体键、拖放和发布包人工验收。
-- 性能与内存基线。
-
-详见 [macOS 桌面 API](../14-macos-desktop-apis.md)、
-[M3–M7 状态](../11-m3-m7-status.md) 与 [MyGo 能力对照](../30-mygo-alignment.md)。
+详见 [MyGo 能力对照](../30-mygo-alignment.md)。

@@ -1,108 +1,39 @@
-# M5 切片:自定义协议与本地 FileServer
+# 自定义协议与本地 FileServer
 
-> 当前共享 `FileServer` 由 macOS WKURLSchemeHandler、Windows WebView2 资源回调和 Linux WebKitGTK scheme 承载。Windows 限制和 Linux 会话支持分别见 [Windows](32-windows-framework.md) 与 [Linux](33-linux-framework.md)。
-
-> 日期:2026-11-05 · 对应 M5 协议/FileServer 部分
+> 更新于 2026-12-02 · 共享 `FileServer` 由 macOS `WKURLSchemeHandler`、Windows WebView2 资源回调和 Linux WebKitGTK URI scheme 统一承载。
+> 相关安全与跨平台踩坑（裸 MIME、Origin CORS、Linux GStreamer loopback、CoW 快照、`embedAssets` 编译期校验）见 [踩坑记录](pitfalls.md)。
 
 ---
 
-## 1. 已完成
+## 1. 当前能力
 
-- `FileServer`:
-  - `newFileServer(root, scheme = "nimi")`
-  - 安全的路径解析:拒绝 `..`、限制在 root 内
-  - 目录自动回退到 `index.html`
-  - MIME 映射(HTML/CSS/JS/JSON/SVG/PNG/WOFF2/WASM 等)
-  - 单段 `Range: bytes=…` 支持起止、开放尾端和后缀形式。成功返回 `206`，不可满足的区间返回 `416`，并附上对应的 `Content-Range`。
-  - WebView 分块读取磁盘文件或指定区间。内存挂载和返回缓冲区的自定义路由也支持单段 Range。多段请求返回完整资源，HEAD 返回元数据。
-  - 404 结果
-- `WindowOptions.files`:窗口启动时注册自定义 scheme
-- 页面中的 `window.nimi.fileURL("/media/clip.webm")` 生成可供 `<audio>` 和 `<video>` 使用的地址。Linux 的 WebKitGTK 媒体管线要求 HTTP 等受支持的传输协议，因此文件地址通过带随机路径的本机 HTTP 入口访问同一个 FileServer。窗口销毁时关闭入口。[WebKit GStreamer 支持的媒体协议](https://bugs.webkit.org/show_bug.cgi?id=301092)
-- Darwin `WKURLSchemeHandler`:
-  - `nimi://app/index.html` 直接加载本地文件
-  - CSS/JS/字体等同 scheme 资源
-  - `NSURLResponse` 使用**裸 MIME**(如 `text/html`)+ `textEncodingName: utf-8`
-  - 失败通过 `didFailWithError:` 返回
-- 打包资源复制:
-  - `nimi.json` 的 `resources` 现在会被复制到
-    `MyApp.app/Contents/Resources/<name>`
-  - CLI 已重新编译后生效
-- 示例 `examples/protocol-native`:
-  - 页面通过 `nimi://app/` 加载
-  - 页面调用 Nim `Greeter.greet`
-  - `NIMI_SMOKE=protocol` 自动验证后退出
-- 深链:
-  - `nimi.json` 的 `urlSchemes` 写入 `Info.plist` 的 `CFBundleURLTypes`
-  - NSApplication delegate `application:openURLs:` → `app.onOpenURL`
-  - LaunchServices 把 `nimiprotocol://...` 路由到已运行的实例
-- Session 隔离:
-  - `WindowOptions.session = smPersistent | smEphemeral`
-  - persistent → `WKWebsiteDataStore.defaultDataStore`
-  - ephemeral → `WKWebsiteDataStore.nonPersistentDataStore`
+- **`FileServer` 与多挂载点 VFS**：
+  - `newFileServer(root, scheme = "nimi")`、多挂载点内存/磁盘映射与 `embedAssets` 编译期资源内嵌（目录缺失直接编译期报错）。
+  - 内部挂载表采用 CoW 不可变 `MountSnapshot` 引用，每请求 O(1) 获取快照，避免高并发下深拷贝内存表。
+  - 安全路径规范化（`expandFilename` 后做前缀检查，拒绝 `..` 路径穿越）、目录回退 `index.html` 与常用 MIME 映射。
+  - 磁盘分块读取、单段 `Range: bytes=…`（返回 `206` / `416` + `Content-Range`）及 `HEAD` 元数据支持。
+- **媒体地址 `window.nimi.fileURL`**：
+  - 页面中 `<audio>` / `<video>` 使用 `window.nimi.fileURL("/media/clip.webm")` 获取可流式 seek 地址。
+  - Linux WebKitGTK 的 GStreamer 管线不支持自定义协议（[WebKit #301092](https://bugs.webkit.org/show_bug.cgi?id=301092)），因此自动通过带 128-bit 随机路径 token、校验 `Host` 与请求 `Origin` 的窗口专属 loopback HTTP 入口代理访问同一个 `FileServer`，关窗销毁。
+- **CORS 与协议边界**：
+  - 三端自定义协议与媒体服务按请求 `Origin` 收紧 `Access-Control-Allow-Origin`，不向外部第三方 `http(s)` 来源暴露 `*`。
+  - `PageTrust.allowBlank` 仅对显式内联 HTML 窗口生效，URL/FileServer 窗口不信任 `about:blank`。
+- **深链与会话隔离**：
+  - `nimi.json` 的 `resources` 自动打入发布包资源目录；`urlSchemes` 写入平台注册项并经 `app.onOpenURL` 回调。
+  - `WindowOptions.session = smPersistent | smEphemeral` 隔离持久化与临时浏览器数据存储。
 
-## 2. 关键决策
-
-| 决策 | 原因 |
-|---|---|
-| 自定义 scheme 默认 `nimi` | 不与 http/https 冲突;WKWebView 要求自定义 scheme handler |
-| root 用 `expandFilename` 规范化后再做前缀检查 | 防止 `../` 穿越;兼容 macOS `/var` → `/private/var` |
-| MIME 字段使用裸类型,编码单独传 | 把 `text/html; charset=utf-8` 放进 `MIMEType` 会让 WebKit 回退成纯文本 |
-| 同步读取文件 | demo/小资源足够简单;大文件/范围请求后续改为异步/流式 |
-| `resources` 由 CLI 复制到 Contents/Resources | 打包后的 app 不依赖开发目录 |
-| 每个窗口一个 scheme handler | 先覆盖最常见场景;多 scheme/多 root 后续扩展 |
-| 深链走 Info.plist + application:openURLs | 让 LaunchServices 负责单实例路由;无需自建锁文件 |
-| Session 用 WKWebsiteDataStore 默认/非持久化 | 每个窗口独立选择;无自建 cookie 存储 |
-
-## 3. 验证
+## 2. 验证入口
 
 ```sh
-# 源码运行
-NIMI_SMOKE=protocol nim c -r --path:src examples/protocol-native/main.nim
-# protocol: Hello, WKURLSchemeHandler — served through nimi:// and decoded in Nim 2.4.0
-
-# 单元测试
 nim c -r --path:src tests/test_fileserver.nim
-# [OK] serves index, mime types, and blocks traversal
-
-# 打包
-./nimi build examples/protocol-native
-find ".../Nimi Protocol.app/Contents/Resources"
-# frontend/index.html
-# frontend/style.css
-# frontend/app.js
-
-# 从 /tmp 运行 bundle 内的二进制,确认使用 Resources/frontend
-cd /tmp
-NIMI_SMOKE=protocol ".../Nimi Protocol.app/Contents/MacOS/Nimi Protocol"
-# protocol: Hello, ...
-
-# 深链(应用运行中)
-open -b com.example.nimi-protocol "nimiprotocol://hello?from=cli"
-# open url: nimiprotocol://hello?from=cli
+NIMI_SMOKE=protocol nim c -r --path:src examples/protocol-native/main.nim
 ```
 
-实际截图确认:
+## 3. 尚未完成
 
-- HTML/CSS/JS 通过 `nimi://` 正常渲染
-- `scheme=nimi`,`path=/index.html`
-- IPC 返回 `Hello, WKURLSchemeHandler ...`
+- 应用自定义路由的异步流式响应接口。
+- 每窗口多 scheme / 多 root 注册与自定义缓存策略。
+- 按 Session 隔离的 Cookie 写入、单项删除与站点数据清理。
+- 内容规则、HTTP 认证与证书错误自定义回调。
 
-## 4. 尚未完成(M5 其余)
-
-- 自定义 scheme 的多 root/多 scheme、CORS、分块/范围请求、缓存
-- SPA fallback、dev server URL、内置 VFS
-- 站点数据清理策略 UI;Cookie 写入/删除见 [M5 Cookies](17-m5-cookies.md)
-- 内容规则、认证、证书错误处理
-- 启动文件/文件关联、macOS 单实例边界情况
-- i18n
-
-FSEvents 文件监视与 Document 控制器已在后续切片落地，见
-[M5 文件监视](16-m5-file-watching.md) 与 [M5 文档](23-m5-document.md)。
-
-## 5. 下一步
-
-1. 为应用自定义路由开放流式响应接口。
-2. 增加 `WindowOptions` 的多 scheme/多 root 配置。
-3. 补文件关联/启动文件与 macOS 单实例边界。
-3. 实现 Cookie 查询/设置/清理与站点数据清理。
-4. 文件监视与文档控制器优先服务真实笔记/IDE 类应用。
+详见 [Core Backlog](backlog/core.md)。

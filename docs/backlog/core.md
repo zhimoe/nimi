@@ -1,46 +1,37 @@
 # Core and Tooling Backlog
 
-> 跨平台的 IPC、原生 UI、工具链、测试和示例工作。
+> 跨平台 IPC、原生 UI、桌面基建、工具链与示例的**未实现项**。已落地能力见 [开发基线](../28-remediation-status.md)。
 
 ## IPC 与 WebView
 
-v0.6.8 的单向流式 IPC 已覆盖文档导航隔离、分块确认和取消。剩余工作包括以下项目。
+- 带窗口流控 ack 的双向 `Channel[T]` 与消息批处理。
+- 变体对象（discriminated union）与可选参数的自动 TypeScript 映射。
+- 扩展已接入的页面权限回调，按 WebKit / WebView2 运行时版本补齐可用权限与测试。
+- 自定义路由的异步流式响应、多 scheme/多 root 与缓存策略。
+- 按 Session 隔离的 Cookie 写入与单项删除 API。
 
-- 带窗口流控 ack 的双向 `Channel[T]` 与消息批处理（单向流式 `sendChunk` / `stream` 与 `AbortSignal` 已落地）。
-- 扩展已接入的页面权限回调，按 WebKit 和 WebView2 运行时版本补齐可用权限与相应测试。
-- 变体对象（discriminated union）的自动 TypeScript 映射（结构体、枚举、数组、`Option`、`Table` 已落地）。
-- 自定义路由的异步流式响应、CORS 与缓存策略。
+## 桌面基建与文档
 
-## 原生 UI
+- 系统级 **Secrets / Keychain**、**Power**（电源/休眠抑制）、**Network / Proxy** 状态感知。
+- Document 完整闭环：Autosave 定时器、崩溃恢复副本、最近文档列表、冲突 diff UI。
+- 作为拖放源（Drag Source）能力。
 
-- 更多控件：List/Table/Tree/Grid/Tabs/Select/Radio、日期/时间/颜色选择、
-  Combobox/Autocomplete、Tooltip/Popover/Modal/Toast。
-- 富文本/代码编辑器、Markdown 渲染、图表与视频组件。
-- 通用 Metal/D3D11/GL scene 合成器与跨渲染器 golden 测试。
-- transition/动画系统、可变行高虚拟列表、布局缓存与滚动惯性。
-- 无障碍（NSAccessibility/AT-SPI/UIA）、RTL、复杂文本排版。
+## 原生 UI 与渲染
+
+- 内核升级：分层哈希 ID、帧级 Arena 复用、布局缓存、Flexbox `flex-shrink`/`flex-wrap`/`zIndex` 与锚点定位。
+- 文本管线：Rope / Piece Table 缓冲、平台原生段落命中（CoreText/DirectWrite/Pango `xy_to_index`）、Undo 合并与基础 Bidi/RTL。
+- 通用 GPU 合成器（Metal / D3D11+DirectComposition / OpenGL）与 VSync 帧循环；扩展 `Scene` 原语（圆角描边、阴影、渐变、图层透明度、变换矩阵）与跨渲染器 golden 测试。
+- 高频控件：List/Table/Tree/Grid/Tabs/Select/Radio、日期/时间/颜色选择、Combobox/Autocomplete、Tooltip/Popover/Modal/Toast、SplitPane、可变行高虚拟列表、属性过渡动画。
+- 富文本/代码编辑器、Markdown 渲染、图表与视频组件（长线）。
+- 无障碍（`NSAccessibility` / `UIAutomation` / `AT-SPI`）。
 - 真实输入法矩阵（拼音、双拼、日文、韩文）与候选窗人工验收。
 
-## 工具链与发布
+## 工具链、发布与示例
 
-- 完善 `nimi init` Web 独立前端工程模板与前端静态资源热刷新（`--native` 自绘模板已落地）。
-- 自动更新（Ed25519 manifest/delta/签名）与更新窗口（GitHub Actions 三端 Release 自动构建工作流已落地）。
-- 使用生产证书复核 macOS 公证和 Windows 签名。Linux 后续打包面包括 PKGBUILD/AppImage。
-- 当前正式发布流程验证干净环境首次启动，后续补升级与回滚验收。
-- 真实 GUI E2E 自动化与性能/内存基线。
-
-## 应用与示例
-
-- Nimi Notes：SQLite/FTS、多窗口、原生确认框、生成的 TS 接入打包。
-- Music：缓存淘汰 UI、流式播放、真实 Subsonic 账号与媒体键验收。
-- CloudMusic demo：评估音频、列表/滚动、图片与网络能力后单独排期。
-- 自动化 socket（MyGo `MYGO_AUTOMATION` 兼容）。
-
-## i18n 与文档
-
-- locale 匹配、消息目录、CLDR 复数/日期/数字、pseudo locale。
-- 新增或变更 API 时同步 README、官网快速开始和迁移说明。
-- 多页文档与站内搜索;Windows/Linux 与浅色主题截图。
-- Pages workflow 前的链接检查/HTML 校验;继续保持零第三方脚本。
-
-详见 [实施路线图](../05-roadmap.md) 与 [整改基线](../28-remediation-status.md)。
+- 完善 `nimi init` 独立前端工程模板与前端静态资源热刷新。
+- 自动更新（Ed25519 manifest / delta 签名校验、回滚与更新窗口）。
+- 生产证书复核 macOS 公证与 Windows 代码签名，补齐干净环境升级与回滚验收；Linux 扩展 PKGBUILD / AppImage。
+- 兼容 `MYGO_AUTOMATION` 自动化 Socket、真实 GUI E2E 与输入延迟/内存/帧率回归基准。
+- 示例深化：Nimi Notes（SQLite/FTS、多窗口、TS 接入打包）、Music（缓存淘汰 UI、流式播放、真实 Subsonic 账号与媒体键验收）。
+- i18n：locale 匹配、ICU/CLDR 复数/日期/数字、类型化消息目录生成。
+- 官网：多页文档与站内搜索、Windows/Linux 与浅色主题截图、Pages 构建前链接与 HTML 校验。

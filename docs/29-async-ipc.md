@@ -1,6 +1,6 @@
 # 异步 IPC 与工作池
 
-> 2026-11-30 更新（v0.6.8 开发版）。新增文档级请求隔离和流式分块确认。三平台共用 `core/sharedqueue.nim`、`core/ipcpool.nim` 与 `core/pageevents.nim`。
+> 2026-12-02 更新（v0.6.8+）。三平台共用 `core/sharedqueue.nim`、`core/ipcpool.nim` 与 `core/pageevents.nim`：包含文档级请求隔离、独立流式工作线程通道（不阻塞常规后台池）、条件变量零轮询 Watchdog、worker 侧 JSON 校验免 UI 二次解析及结构化 `IpcAppError(kind, hint)` 透传。
 
 > 2026-11-07 · 对应 `src/nimi/core/ipcpool.nim`、`src/nimi/core/ipc.nim`、
 > `src/nimi/core/window.nim`。本文解释“IPC 在 UI 线程同步 dispatch”的含义、
@@ -12,7 +12,7 @@
 
 顶层文档的 Bridge 在启动时注册唯一文档标识。页面离开或新文档注册时，宿主取消旧文档的后台请求，丢弃未投递的分块和迟到结果。响应执行时 Bridge 再核对文档标识。浏览器从返回缓存恢复页面时会建立新的文档会话。
 
-`ctx.sendChunk(json)` 在工作线程等待页面确认。每个请求最多有一个未确认分块，JSON 编码上限为 1 MiB。前端的 `onChunk` 可以返回 Promise，处理结束后 Bridge 确认分块，最终结果在所有分块确认后交付。参数超限、JSON 无效或请求取消时返回 `false`。页面离开、`AbortSignal`、请求超时或关窗会释放等待中的工作线程。分块处理期间该请求占用一个工作线程。服务可用 `timeoutMs` 限制等待时间，并在 `sendChunk` 返回 `false` 后结束工作。
+`ctx.sendChunk(json)` 在独立流式工作线程中等待页面确认（不占用常规后台工作池）。每个请求最多有一个未确认分块，JSON 编码上限为 1 MiB。前端的 `onChunk` 可以返回 Promise，处理结束后 Bridge 确认分块，最终结果在所有分块确认后交付。参数超限、JSON 无效或请求取消时返回 `false`。页面离开、`AbortSignal`、请求超时或关窗会释放等待中的工作线程。服务可用 `timeoutMs` 限制等待时间，并在 `sendChunk` 返回 `false` 后结束工作。
 
 独立的窗口事件和广播由 `emitWindow`、`broadcastPage` 投递。需要跟随某次请求的进度应使用 `sendChunk`。
 
@@ -128,11 +128,11 @@ WKWebView JS
   → UI 线程 handleMessage
   → hasBackgroundMethod? 是
   → submitIpc(...)          ← 只做入队，不执行工作
-  → IPC worker 线程执行 work(args, context)
-  → Channel 发送 IpcResult
-  → wakeMainThread()        ← dispatch_async 唤醒主线程
+  → IPC worker 线程（或独立流式线程）执行 work(args, context) 并完成 JSON 校验
+  → SharedQueue(SharedBytes) 发送 IpcResult
+  → wakeMainThread()        ← 唤醒主线程
   → UI 线程 drainIpcPool()
-  → completeIpcCall()
+  → completeIpcCall()       ← 透传已校验 JSON 或结构化 IpcAppError(kind, hint)
   → window.__nimi._resolve/_reject
 ```
 
