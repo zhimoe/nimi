@@ -1,6 +1,6 @@
 # 官网与 GitHub Pages
 
-> 更新于 2026-11-30（v0.6.8 开发版）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
+> 更新于 2026-12-03（**v0.6.8**）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
 
 ---
 
@@ -62,7 +62,7 @@ open http://127.0.0.1:8765/
 - 首页 WebView 代码与文档页的 IPC、原生 UI 示例可单独编译。Notes 截图保留 macOS 来源说明。
 - 文档页连接 [平台能力与 CI](28-remediation-status.md)、[当前执行计划](05-roadmap.md#当前执行计划) 和 [backlog](backlog/README.md)。
 - 上一版线上部署来自 2026-11-29（北京时间）的 `1b2c1b1`，发布页面与仓库的首页、文档、JS 和 CSS 字节一致。[Pages 运行记录](https://github.com/zhimoe/nimi/actions/runs/46168968784)
-- 快速开始默认检出已发布的 `v0.6.0` 标签，并说明如何切到 `main` 的 v0.6.8 开发版。功能新增、CI 与人工验收状态链接到 [平台能力矩阵](28-remediation-status.md#平台能力)。
+- 快速开始默认检出 `v0.6.8` 标签，并说明如何切到 `main` 试用后续开发提交。功能矩阵、CI 与人工验收状态链接到 [平台能力矩阵](28-remediation-status.md#平台能力)，历史缺陷与踩坑入口链接到 [踩坑手册](pitfalls.md)。
 
 ## 6. GitHub Pages 部署
 

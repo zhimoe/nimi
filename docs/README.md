@@ -1,6 +1,6 @@
 # Nimi 设计文档
 
-> 更新于 2026-12-02 · 开发版 **v0.6.8+ Preview**（macOS、Windows、Linux 三平台 Preview）。
+> 更新于 2026-12-03 · **v0.6.8 Preview**（macOS、Windows、Linux 三平台 Preview）。
 
 | 需求 | 入口 |
 |---|---|

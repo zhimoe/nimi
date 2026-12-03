@@ -42,7 +42,7 @@
         <h1>Nimi 文档</h1>
         <p class="lede">
           学习如何运行第一个窗口、接入 WebView IPC、编写原生 UI，以及为三平台打包。
-          开发者预览版 <a href="https://github.com/zhimoe/nimi/releases/tag/v0.6.0">v0.6.0</a> 提供三平台下载，API 仍可能调整。
+          开发者预览版 <a href="https://github.com/zhimoe/nimi/releases/tag/v0.6.8">v0.6.8</a> 提供三平台下载，API 仍可能调整。
         </p>
       </div>
     </section>
@@ -77,11 +77,11 @@
         <section id="quickstart">
           <h2>快速开始</h2>
           <p><code>hello</code> 运行系统 WebView 和 IPC，<code>counter-native</code> 运行自绘原生 UI。</p>
-          <p>下面从已发布的 <code>v0.6.0</code> 标签构建。试用 <code>main</code> 分支的最新功能时，
-            将克隆命令里的 <code>--branch v0.6.0</code> 改为 <code>--branch main</code>。</p>
+          <p>下面从 <code>v0.6.8</code> 发布标签构建。试用 <code>main</code> 分支的后续开发提交时，
+            将克隆命令里的 <code>--branch v0.6.8</code> 改为 <code>--branch main</code>。</p>
 
           <h3>macOS / Linux</h3>
-          <pre><code>git clone --branch v0.6.0 https://github.com/zhimoe/nimi.git
+          <pre><code>git clone --branch v0.6.8 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -93,7 +93,7 @@ nim c -r --path:src examples/counter-native/main.nim
 ./nimi build examples/hello</code></pre>
 
           <h3>Windows PowerShell</h3>
-          <pre><code>git clone --branch v0.6.0 https://github.com/zhimoe/nimi.git
+          <pre><code>git clone --branch v0.6.8 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -102,19 +102,19 @@ nim c -o:nimi.exe src/nimi/cli.nim
 
 nim c -r --path:src examples/counter-native/main.nim
 .\nimi.exe build examples/hello</code></pre>
-          <p><code>nimi dev</code> 监听 <code>.nim</code>、<code>.nims</code> 和 <code>nimi.json</code>，变化后重建并重启。</p>
+          <p><code>nimi dev</code> 监听项目源码与 <code>nimi.json</code>（自动跳过 <code>.git</code>/<code>node_modules</code>/<code>dist</code>），编译失败时保持前端服务存活等待下次保存，含 bindings 时自动重跑 <code>generate</code>，退出时回收完整子进程树。</p>
 
           <h3>使用 CLI 发布包</h3>
-          <p>从 <a href="https://github.com/zhimoe/nimi/releases">GitHub Releases</a> 下载目标平台的 CLI。
-            v0.6.0 的 CLI 压缩包需要另外检出同版本源码，并将 <code>NIMI_LIB</code> 设为其 <code>src/</code> 的绝对路径。
-            装好 Nim 和 C 工具链后，在解压目录依次运行 <code>./nimi init demo</code>、<code>./nimi generate demo</code> 和 <code>./nimi dev demo</code>。
+          <p>从 <a href="https://github.com/zhimoe/nimi/releases">GitHub Releases</a> 下载目标平台的 CLI 压缩包。
+            v0.6.8 的 CLI 发布包已内置同版本框架源码（<code>src/</code>），解压后保持二进制与 <code>src/</code> 同目录，
+            装好 Nim 和 C 工具链后即可直接运行 <code>./nimi init demo</code>、<code>./nimi generate demo</code> 和 <code>./nimi dev demo</code>。
             Windows PowerShell 下将 <code>./nimi</code> 换成 <code>.\nimi.exe</code>。</p>
 
           <h3>构建产物</h3>
           <p>示例默认输出到 <code>examples/hello/dist/&lt;平台&gt;-&lt;架构&gt;/</code>。</p>
           <ul>
-            <li>macOS 生成 <code>.app</code> 和 DMG，支持签名与公证配置。</li>
-            <li>Windows 生成内嵌 manifest 的 exe，并复制匹配架构的 <code>WebView2Loader.dll</code>。</li>
+            <li>macOS 生成 <code>.app</code> 和 DMG，支持第三方 dylib 捆绑、签名与公证配置。</li>
+            <li>Windows 生成内嵌图标与 DPI manifest 的 exe（含 <code>zig cc</code>/<code>zig rc</code> 交叉构建），复制匹配架构的 <code>WebView2Loader.dll</code>，并支持 <code>--installer</code> 生成 Inno 安装器。</li>
             <li>Linux 生成可执行程序和 <code>.desktop</code>。安装 <code>dpkg-deb</code> 时也生成 <code>.deb</code>。</li>
           </ul>
         </section>
@@ -157,8 +157,8 @@ app.whenReady(<span class="kw">proc</span>() =
 app.run()</code></pre>
           </details>
           <p>
-            Bridge 在文档开始时注入，IPC 请求携带窗口的 secret 与 token。
-            耗时或流式任务可用 <code>bindBackground</code> 注册到后台工作池，通过 <code>ctx.sendChunk</code> 与前端 <code>window.nimi.stream(..., { signal })</code> 实现流式回传和单请求取消。
+            Bridge 在文档开始时注入，IPC 请求携带窗口的 secret 与 token，并按顶层文档隔离生命周期。
+            耗时或流式任务可用 <code>bindBackground</code> 注册到后台工作池（流式调用走独立线程通道），通过 <code>ctx.sendChunk</code>、结构化 <code>IpcAppError</code> 与前端 <code>window.nimi.stream(..., { signal })</code> 实现流式回传、确认流控和单请求取消。
           </p>
           <p>
             运行 <code>./nimi generate my-app</code> 会生成
@@ -169,8 +169,8 @@ app.run()</code></pre>
         <section id="native-ui">
           <h2>原生 UI</h2>
           <p>
-            不需要 HTML 时,用 <code>uiView</code> 描述每帧的 Node 树。
-            布局、测量、绘制、命中、焦点和键盘都走同一套实现。
+            不需要 HTML 时，用 <code>uiView</code> 描述每帧的 Node 树。
+            布局、测量、绘制、命中、焦点、Modal 遮罩与键鼠/光标都走同一套实现。
           </p>
           <pre><code><span class="kw">import</span> nimi
 <span class="kw">import</span> nimi/ui
@@ -200,8 +200,8 @@ app.whenReady(<span class="kw">proc</span>() =
 )
 app.run()</code></pre>
           <p>
-            已实现 Text、Button、Checkbox、Switch、Slider、Progress、Image、TextInput 和 TextArea。
-            长列表可使用 <code>virtualList</code>，<code>Tester</code> 可在无窗口环境验证布局和交互。
+            已实现 Text、Button、Checkbox、Switch、Slider、Progress、Image、TextInput、TextArea 与 Modal 覆盖层，支持右键、光标形状、<code>.disabled()</code> 与自定义字体。
+            长列表可使用 <code>virtualList</code>，图片与文本采用 O(1) 字节预算 LRU 缓存，<code>Tester</code> 可在无窗口环境验证布局和交互。
           </p>
         </section>
 
@@ -220,7 +220,7 @@ app.run()</code></pre>
               <tr><td><code>src/nimi/text/</code></td><td>CoreText / Pango / GDI 测量、grapheme 与换行</td></tr>
               <tr><td><code>src/nimi/cli/</code></td><td>init / generate / dev / build / doctor 与三平台打包工具链</td></tr>
               <tr><td><code>scripts/</code></td><td><code>check.sh</code> 三端静态门禁、<code>test.sh</code> / <code>run_tests.nim</code> 测试自动发现</td></tr>
-              <tr><td><code>docs/</code></td><td>可行性、架构、平台后端、路线图与实现记录</td></tr>
+              <tr><td><code>docs/</code></td><td>架构设计、平台后端、路线图、开发基线与工程踩坑手册</td></tr>
               <tr><td><code>docs/backlog/</code></td><td>Preview 版本范围与平台差异</td></tr>
               <tr><td><code>examples/notes/</code></td><td>Nimi Notes:WebView-first 完整应用</td></tr>
             </tbody>
@@ -243,22 +243,23 @@ app.run()</code></pre>
               <tr><td>Linux</td><td>Preview</td><td>GTK3、WebKitGTK、Cairo/Pango、X11/MPRIS/GStreamer</td></tr>
             </tbody>
           </table>
-          <p>已发布的 v0.6.0 支持 macOS 和 Linux 的本地媒体播放与系统媒体控制。
-            <code>main</code> 分支新增 Windows 本地音频和 SMTC、Windows/Linux 登录项及三平台单实例参数转发，
-            也为三平台 WebView 加入异步 JavaScript 求值和磁盘资源的单段 HTTP Range。
+          <p><strong>v0.6.8</strong> 覆盖三平台 WebView 异步 JavaScript 求值（<code>evalFuture</code>）、可信来源与 Origin CORS 隔离、
+            磁盘单段 HTTP Range、文档级流式 IPC 与结构化错误、三端本地音频与系统媒体控制（Now Playing / SMTC / MPRIS2）、
+            三端登录项与显式单实例锁、原生拖放、文件/PNG 剪贴板、通知点击、O(1) 字节预算 LRU 缓存以及 Inno 安装器与 <code>zig rc</code> 交叉资源嵌入。
             测试环境和实机验收状态见平台能力矩阵。</p>
           <div class="docs-links">
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/28-remediation-status.md" target="_blank" rel="noreferrer">平台能力矩阵与 CI 验证 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/05-roadmap.md#当前执行计划" target="_blank" rel="noreferrer">路线图与通过条件 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/backlog/README.md" target="_blank" rel="noreferrer">平台 backlog ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/pitfalls.md" target="_blank" rel="noreferrer">工程踩坑手册 ↗</a>
           </div>
         </section>
 
         <section id="examples">
           <h2>示例</h2>
           <p>
-            <strong>Nimi Notes</strong> 是当前的端到端验收:WKWebView 页面负责编辑与预览,
-            Nim 负责 JSON 存储、原生菜单和文件对话框,最后打包成
+            <strong>Nimi Notes</strong> 是当前的端到端验收：WKWebView 页面负责编辑与预览，
+            Nim 负责 JSON 存储、原生菜单和文件对话框，最后打包成
             <code>Nimi Notes.app</code> 与 DMG。
           </p>
           <pre><code>notes_dir=$(mktemp -d)
@@ -274,7 +275,7 @@ hdiutil verify examples/notes/dist/darwin-*/nimi-notes-0.1.0.dmg</code></pre>
             <li><code>examples/counter-native</code> — 原生布局、鼠标、方向键、Tab+Enter。</li>
             <li><code>examples/widgets-native</code> — Checkbox/Switch/Slider/Progress/Divider。</li>
             <li><code>examples/form-native</code> — 原生表单、菜单、文件/消息对话框。</li>
-            <li><code>examples/music</code> · macOS/Linux 原生音乐播放器、虚拟列表和系统媒体控制。</li>
+            <li><code>examples/music</code> · 三平台原生音乐播放器、虚拟列表和系统媒体控制。</li>
             <li><code>examples/environment</code> · Windows 原生 UI、注册表与 UAC。</li>
           </ul>
         </section>
@@ -284,6 +285,7 @@ hdiutil verify examples/notes/dist/darwin-*/nimi-notes-0.1.0.dmg</code></pre>
           <p>仓库文档提供实现细节、运行示例、平台验证和开发计划。</p>
           <div class="docs-links">
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/README.md" target="_blank" rel="noreferrer">完整文档索引 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/pitfalls.md" target="_blank" rel="noreferrer">代码缺陷与踩坑手册 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/examples/README.md" target="_blank" rel="noreferrer">示例与验证命令 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/01-architecture.md" target="_blank" rel="noreferrer">架构设计 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/03-native-ui.md" target="_blank" rel="noreferrer">原生 UI ↗</a>

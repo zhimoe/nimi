@@ -2,7 +2,7 @@
 
 **用 Nim 重实现 [MyGo](https://github.com/egoist/mygo) 的桌面应用框架。**
 
-> [官网](https://nimi.zhi.moe) · **开发版 v0.6.8 Preview**（`main`） · [已发布 v0.6.0](https://github.com/zhimoe/nimi/releases/tag/v0.6.0)
+> [官网](https://nimi.zhi.moe) · **[v0.6.8 Preview](https://github.com/zhimoe/nimi/releases/tag/v0.6.8)**（`main`）
 >
 > **Preview**：macOS、Windows、Linux 三平台均可运行。API 仍可能调整；
 > 查看 [平台能力与验证](docs/28-remediation-status.md)、[实施路线图](docs/05-roadmap.md#当前执行计划) 和 [项目 backlog](docs/backlog/README.md)。
@@ -38,7 +38,7 @@ Nimi 不是 Go 源码兼容层，也不是 MyGo 的分支维护；它是一个�
 
 ## 快速开始
 
-需要 Nim 2.4+ 和 C 工具链。下列命令检出开发分支 `main`，从仓库根目录运行。要复现已发布的版本，把克隆命令中的 `--branch main` 改为 `--branch v0.6.0`。
+需要 Nim 2.4+ 和 C 工具链。下列命令检出 `v0.6.8` 标签，从仓库根目录运行。要试用最新开发提交，将 `--branch v0.6.8` 改为 `--branch main`。
 
 | 平台 | 环境 |
 |---|---|
@@ -49,7 +49,7 @@ Nimi 不是 Go 源码兼容层，也不是 MyGo 的分支维护；它是一个�
 ### macOS / Linux
 
 ```sh
-git clone --branch main https://github.com/zhimoe/nimi.git
+git clone --branch v0.6.8 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -75,7 +75,7 @@ sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
 ### Windows PowerShell
 
 ```powershell
-git clone --branch main https://github.com/zhimoe/nimi.git
+git clone --branch v0.6.8 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -91,9 +91,7 @@ macOS 使用 `./scripts/test.sh`。Linux headless 依赖和 Windows CI 测试入
 
 ### 使用发布的 CLI 压缩包
 
-从 [GitHub Releases](https://github.com/zhimoe/nimi/releases) 下载目标平台的 CLI 压缩包。v0.6.8 的发布工作流把匹配版本的框架源码放在压缩包的 `src/` 中。解压后保持二进制和 `src/` 在同一目录，在该目录运行 `./nimi init demo`、`./nimi generate demo` 和 `./nimi dev demo`。Windows PowerShell 下将 `./nimi` 换成 `.\nimi.exe`。应用由本机 Nim 和 C 工具链编译。
-
-对于 v0.6.0 的 CLI 压缩包，另行检出 `v0.6.0` 源码，将环境变量 `NIMI_LIB` 设为该检出中 `src/` 的绝对路径。macOS/Linux 使用 `export NIMI_LIB=/absolute/path/nimi/src`，Windows PowerShell 使用 `$env:NIMI_LIB = 'C:\path\to\nimi\src'`。
+从 [GitHub Releases](https://github.com/zhimoe/nimi/releases) 下载目标平台的 CLI 压缩包。v0.6.8 的发布包已内置匹配版本的框架源码（`src/`）。解压后保持二进制和 `src/` 在同一目录，在该目录直接运行 `./nimi init demo`、`./nimi generate demo` 和 `./nimi dev demo`。Windows PowerShell 下将 `./nimi` 换成 `.\nimi.exe`。应用由本机 Nim 和 C 工具链编译。
 
 ## 示例
 
