@@ -1,6 +1,6 @@
-# Nimi Preview Backlog
+# Nimi Backlog
 
-> 更新于 2026-12-03 · **v0.6.8 Preview**。macOS、Windows、Linux 均已进入 Preview，公开 API 仍可能调整。
+> 更新于 2026-12-04 · 当前版本 **v0.7.0**。macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能调整。
 > 已实现能力见 [开发基线](../28-remediation-status.md)，已修复的历史缺陷与工程踩坑见 [踩坑记录](../pitfalls.md)。
 
 ## 当前优先级

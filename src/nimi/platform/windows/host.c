@@ -65,7 +65,7 @@ static NimiBackbuffer *ensure_backbuffer(HWND window, HDC screen, int w, int h) 
 }
 
 static HCURSOR cursor_for_shape(int shape) {
-    LPCWSTR id = IDC_ARROW;
+    LPCTSTR id = IDC_ARROW;
     switch (shape) {
     case 1: id = IDC_HAND; break;
     case 2: id = IDC_IBEAM; break;
@@ -74,7 +74,7 @@ static HCURSOR cursor_for_shape(int shape) {
     case 5: id = IDC_SIZENS; break;
     default: id = IDC_ARROW; break;
     }
-    return LoadCursorW(NULL, id);
+    return LoadCursor(NULL, id);
 }
 
 void nimi_host_set_cursor(void *window, int shape) {

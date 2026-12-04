@@ -1,6 +1,6 @@
 # 开发基线与验收状态
 
-> 更新于 2026-12-03 · 当前版本 **v0.6.8 Preview**（`src/nimi/version.nim` 与 `nimi.nimble` 已定版为 `0.6.8`）。
+> 更新于 2026-12-04 · 当前版本 **v0.7.0**（`src/nimi/version.nim` 与 `nimi.nimble` 已定版为 `0.7.0`）。
 > 踩坑与缺陷防回归记录见 [代码缺陷与工程踩坑记录](pitfalls.md)，后续规划见 [实施路线图](05-roadmap.md#当前执行计划) 与 [Backlog](backlog/README.md)。
 
 ---

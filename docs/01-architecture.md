@@ -1,6 +1,6 @@
 # Nimi 架构设计
 
-> 2026-11-30 更新（v0.6.8 开发版）。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo。模块边界与验证见 [core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md) 与 [开发基线](28-remediation-status.md)。
+> 2026-12-04 更新（v0.7.0）。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo。模块边界与验证见 [core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md) 与 [开发基线](28-remediation-status.md)。
 
 > 2026-11-06 重评：本文包含目标设计，不能作为当前 API/线程安全/兼容性承诺。实现边界与后续验收以 [整改基线](28-remediation-status.md) 为准；历史工期不作为剩余工期。
 

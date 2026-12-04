@@ -14,6 +14,10 @@ proc poolSlow(args: string, context: IpcCallContext): string {.gcsafe.} =
   sleep(80)
   poolEcho(args, context)
 
+proc poolTimeoutWork(args: string, context: IpcCallContext): string {.gcsafe.} =
+  sleep(350)
+  poolEcho(args, context)
+
 var waitCancelled: Atomic[bool]
 
 proc poolWait(args: string, context: IpcCallContext): string {.gcsafe.} =
@@ -29,7 +33,7 @@ bindBackgroundService("PoolTest", [
     params = [ParamDef(name: "text", typ: "string")], resultType = "string"),
   backgroundMethod("fail", poolFail,
     params = [ParamDef(name: "text", typ: "string")], resultType = "string"),
-  backgroundMethod("timeout", poolSlow,
+  backgroundMethod("timeout", poolTimeoutWork,
     params = [ParamDef(name: "text", typ: "string")], resultType = "string",
     timeoutMs = 20),
   backgroundMethod("wait", poolWait,
@@ -136,7 +140,7 @@ suite "background IPC pool":
     check evals.len == 1
     check "_reject(12" in evals[0]
     check "timed out" in evals[0]
-    sleep(120)
+    sleep(400)
     drainIpcPool()
     check evals.len == 1
     windows.del(503'u64)

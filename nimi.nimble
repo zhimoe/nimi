@@ -1,4 +1,4 @@
-version       = "0.6.8"
+version       = "0.7.0"
 author        = "Nimi contributors"
 description   = "Desktop apps in Nim, with native UI or a web frontend."
 license       = "MIT"

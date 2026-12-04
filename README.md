@@ -1,81 +1,186 @@
-# Nimi
+<div align="center">
+  <img src="site/assets/icon.png" alt="Nimi Logo" width="84" height="84" />
+  <h1>Nimi</h1>
+  <p><strong>轻量、原生编译的 Nim 跨平台桌面应用框架</strong></p>
+  <p>系统 WebView + 类型化流式 IPC 与自绘原生 UI 双路径，编译为单一原生二进制，无需附带 Chromium 或 Node.js。</p>
 
-**用 Nim 重实现 [MyGo](https://github.com/egoist/mygo) 的桌面应用框架。**
+  <p>
+    <a href="https://github.com/zhimoe/nimi/releases/tag/v0.7.0"><img src="https://img.shields.io/badge/release-v0.7.0-e07a3d?style=flat-square" alt="Release v0.7.0" /></a>
+    <a href="https://github.com/zhimoe/nimi/actions/workflows/macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/macos.yml?branch=main&label=macOS&style=flat-square" alt="macOS CI" /></a>
+    <a href="https://github.com/zhimoe/nimi/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/windows.yml?branch=main&label=Windows&style=flat-square" alt="Windows CI" /></a>
+    <a href="https://github.com/zhimoe/nimi/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/linux.yml?branch=main&label=Linux&style=flat-square" alt="Linux CI" /></a>
+    <img src="https://img.shields.io/badge/nim-%3E%3D%202.4.0-ffe953?style=flat-square" alt="Nim >= 2.4.0" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
+  </p>
 
-> [官网](https://nimi.zhi.moe) · **[v0.6.8 Preview](https://github.com/zhimoe/nimi/releases/tag/v0.6.8)**（`main`）
->
-> **Preview**：macOS、Windows、Linux 三平台均可运行。API 仍可能调整；
-> 查看 [平台能力与验证](docs/28-remediation-status.md)、[实施路线图](docs/05-roadmap.md#当前执行计划) 和 [项目 backlog](docs/backlog/README.md)。
+  <p>
+    <a href="https://nimi.zhi.moe">官网</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="docs/28-remediation-status.md">能力矩阵</a> ·
+    <a href="docs/README.md">完整文档</a> ·
+    <a href="examples/README.md">示例</a> ·
+    <a href="docs/05-roadmap.md#当前执行计划">路线图</a>
+  </p>
+</div>
 
-Nimi 保留 MyGo 的架构与开发体验——系统 WebView + 类型化 IPC + 自绘原生 UI +
-一套桌面 API——但用 Nim 编写，不依赖 cgo，也不依赖 Go 运行时。
+<p align="center">
+  <img src="site/assets/nimi-notes.png" alt="Nimi Notes — WKWebView 与 Nim 类型化 IPC 桌面笔记应用" width="820" />
+</p>
 
-## Preview 能力
+---
 
-- **三平台后端**：macOS（AppKit / WKWebView / CoreGraphics / CoreText）、
-  Windows（Win32 / WebView2 / GDI）、Linux（GTK3 / WebKitGTK / Cairo / Pango）。
-- **两条 UI 路径**：系统 WebView 承载页面，或完全自绘的原生 UI；两者共享窗口生命周期、
-  菜单和事件。原生 UI 提供布局、滚动、文本输入和 Tester。
-- **类型化与流式 IPC**提供 `bindService`、`bindBackground`、跨线程事件推送和 TypeScript 类型生成。流式请求归属发起它的顶层文档，导航时取消。每个请求保留一个待确认分块，上限 1 MiB，支持异步分块处理与 `AbortSignal`。
-- **桌面 API 与宿主基建**：菜单与原生右键弹出菜单（`popupMenu`）、托盘、通知、全局快捷键、文件对话框、剪贴板、屏幕、主题、Now Playing、登录项、单实例/深链、降噪文件监视、VFS 静态内嵌与多挂载点 `FileServer`、OS Shell 集成（`nimi/shell`）、规范化数据目录与便携模式（`nimi/paths`）、脱敏滚动日志（`nimi/log`）、窗口尺寸位置记忆（`autosaveName`）及平台能力探针（`app.supports`）。
-- **打包与跨平台构建**：macOS `.app`（自动捆绑第三方 `.dylib`） / DMG / 签名与公证钩子，Windows exe / manifest / `zig cc` 交叉编译绿色版与 Inno Setup 脚本，Linux `.desktop` / `.deb`，并提供 GitHub Actions 三平台 Release 自动构建与资产发布。
-- **验证**由 `./scripts/check.sh` 执行三平台静态检查。测试运行器自动发现 macOS 39、Linux 42、Windows 46 个测试文件，环境与实际运行结果见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
+> **当前版本 v0.7.0**：macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能演进。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
 
-## WebView 与桌面集成
+## 为什么选择 Nimi
 
-- `webViewAvailable()` 可在 `app.run()` 前探测系统 WebView。页面加载后，`win.eval(js, callback)` 在主线程回传 JSON 或错误，`win.evalFuture(js)` 返回 `Future[JsonNode]`。两者都会等待 JavaScript Promise。需要 Nim 类型时可用 `evalAs[T]` 或 `evalAsFuture[T]`。
-- 在 `app.run()` 前检查 `app.requestSingleInstanceLock()`，第二次启动返回 `false` 时退出。主实例通过 `app.onSecondInstance` 收到参数和工作目录，深链同时传给 `app.onOpenURL`。
-- `app.setOpenAtLogin` 在 Windows 使用当前用户的启动项，在 Linux 使用 XDG Autostart。`app.wasOpenedAtLogin()` 可识别登录启动。Windows 本地播放使用 `nimi/audio`，通过 `setNowPlaying` 和 `onMediaCommand` 接入系统媒体控制。
-- 页面从 `WindowOptions.files` 加载媒体时，可将 `window.nimi.fileURL("/track.mp3")` 用作 `<audio>` 或 `<video>` 的地址。磁盘资源支持单段 HTTP Range 和分块读取。详见 [FileServer](docs/15-m5-file-server.md)。
+- **原生编译，极低体积**：Nim 编译为 C 并链接本机工具链，配合 `--mm:atomicArc` 与系统自带 WebView，应用无需打包浏览器内核或脚本运行时。
+- **双 UI 路径，按需付费**：既可用任意前端技术栈开发 WebView 应用，也可显式引入 `nimi/ui` 编写纯 Nim 自绘界面；纯 WebView 应用零原生 UI 引擎依赖。
+- **类型化与流式 IPC**：`bindService` / `bindBackground` 宏在编译期生成 JSON 编解码与 TypeScript 客户端；底层采用无 GC 跨线程 `SharedQueue`，提供独立流式通道、文档级导航取消、1 MiB 确认流控、`AbortSignal` 与结构化 `IpcAppError`。
+- **完整桌面宿主能力**：覆盖菜单/右键菜单、托盘、通知与点击回调、全局快捷键、原生对话框、文本/HTML/文件/PNG 剪贴板、原生拖放、多屏与主题、登录项、单实例与 URL 深链、本地音频与系统媒体控制、文件监视、内存/多挂载点 VFS `FileServer`（支持单段 HTTP Range 与 `embedAssets`）及宿主标准库（`nimi/paths`、`nimi/shell`、`nimi/log`）。
+- **一体化 CLI 与跨平台分发**：内置 `nimi init / generate / dev / build / doctor`，支持 macOS `.app` / DMG、Windows `.exe` / Inno 安装器（含 `zig cc` + `zig rc` 交叉嵌入图标与 DPI Manifest）与 Linux `.desktop` / `.deb`。
 
-## 为什么
+---
 
-- **Nim 的形态**：编译为 C、ARC/atomicArc、小二进制、强宏能力、直接 C/ObjC FFI。
-- **MyGo 的形态**：系统 WebView、类型化 Go↔TS IPC、自绘原生 UI、完整桌面 API。
-- **目标**：在 Nim 里得到同样的低开销、单二进制、跨平台桌面开发体验。
+## 代码预览
 
-Nimi 不是 Go 源码兼容层，也不是 MyGo 的分支维护；它是一个独立的 Nim 重实现。
+### WebView + 类型化 IPC
+
+```nim
+import nimi
+
+type Greeter = ref object
+
+proc greet(self: Greeter, name: string): string =
+  "Hello, " & name & "!"
+
+let greeter = Greeter()
+bindService(greeter, greet)
+
+const page = """
+<h2 id="out">Loading...</h2>
+<script>
+  window.nimi.call("Greeter.greet", "Nimi").then(msg => {
+    document.getElementById("out").textContent = msg;
+  });
+</script>
+"""
+
+app.whenReady(proc() =
+  discard newWindow(WindowOptions(
+    title: "Hello Nimi",
+    width: 640,
+    height: 400,
+    html: page
+  ))
+)
+app.run()
+```
+
+运行 `./nimi generate` 可自动导出对应的 `frontend/nimi.ts` 类型定义与调用客户端；耗时或流式任务可使用 `bindBackground` 注册到后台工作池，页面侧通过 `window.nimi.stream(..., { onChunk, signal })` 消费。
+
+### 自绘原生 UI
+
+```nim
+import nimi
+import nimi/ui
+
+type Counter = ref object
+  count: int
+
+proc view(s: Counter, c: Context) =
+  column(c).fill().center().gap(16).children(c, proc() =
+    text(c, $s.count).fontSize(52).bold()
+    row(c).gap(8).children(c, proc() =
+      button(c, "-", (proc() = dec s.count), key = "dec")
+      button(c, "+", (proc() = inc s.count), key = "inc")
+    )
+  )
+
+let state = Counter()
+app.whenReady(proc() =
+  discard newWindow(WindowOptions(
+    title: "Counter",
+    width: 360,
+    height: 240,
+    content: uiView(proc(c: Context) = view(state, c))
+  ))
+)
+app.run()
+```
+
+原生 UI 内置 flex 盒模型、Modal 遮罩、文本编辑与三端 IME、固定行高 `virtualList`、O(1) 字节预算 LRU 图像/文本缓存，以及可在无头 CI 中验证交互与离屏截图的 `Tester`。
+
+---
+
+## 平台支持矩阵
+
+| 平台 | WebView | 原生渲染与文本 | 音频 / 媒体控制 | 打包产物 |
+|---|---|---|---|---|
+| **macOS** (12+) | WKWebView | CoreGraphics / CoreText（Metal 专用效果） | AVFoundation / Now Playing | `.app`、DMG（支持 dylib 捆绑与签名公证） |
+| **Windows** (10/11) | WebView2 | Win32 GDI（持久化双缓冲）/ WIC | WaveOut + MF / SMTC | `.exe`（含 Manifest/图标）、绿色版、Inno 安装器 |
+| **Linux** (X11/Wayland) | WebKitGTK 4.1 / 4.0 | GTK3 / Cairo / Pango（纯 `dlopen`） | GStreamer / MPRIS2 | 二进制、`.desktop`、`.deb` |
+
+> 详细能力边界、CI 运行记录与实机验收项见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
+
+---
 
 ## 快速开始
 
-需要 Nim 2.4+ 和 C 工具链。下列命令检出 `v0.6.8` 标签，从仓库根目录运行。要试用最新开发提交，将 `--branch v0.6.8` 改为 `--branch main`。
+### 环境要求
 
-| 平台 | 环境 |
+| 平台 | 依赖 |
 |---|---|
-| macOS | macOS 12+、Xcode Command Line Tools |
-| Windows | GCC/MinGW 工具链。运行网页窗口需要 WebView2 Runtime。 |
-| Linux | GTK3 和桌面会话。运行网页窗口需要 WebKitGTK 4.1（后端也支持 4.0）。 |
+| **通用** | [Nim](https://nim-lang.org/) `>= 2.4.0` 与本机 C 工具链 |
+| **macOS** | macOS 12+、Xcode Command Line Tools |
+| **Windows** | GCC/MinGW 工具链；WebView 窗口需系统安装 WebView2 Runtime |
+| **Linux** | GTK3 桌面会话；WebView 窗口需 WebKitGTK 4.1（或 4.0），构建机无需开发头文件 |
 
-### macOS / Linux
-
-```sh
-git clone --branch v0.6.8 https://github.com/zhimoe/nimi.git
-cd nimi
-nim c -o:nimi src/nimi/cli.nim
-./nimi doctor
-
-# WebView + 类型化 IPC
-./nimi generate examples/hello
-./nimi dev examples/hello
-
-# 原生 UI
-nim c -r --path:src examples/counter-native/main.nim
-
-# 在当前平台打包
-./nimi build examples/hello
-```
-
-Ubuntu 24.04 运行示例所需的常用依赖：
+<details>
+<summary>Ubuntu 24.04 运行依赖安装命令</summary>
 
 ```sh
 sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 ```
 
-### Windows PowerShell
+</details>
+
+### 方式一：使用预构建 CLI 发布包（推荐）
+
+从 [GitHub Releases](https://github.com/zhimoe/nimi/releases/tag/v0.7.0) 下载对应平台的 `nimi-cli-*` 压缩包并解压（已内置同版本 `src/`，保持 `nimi` 可执行文件与 `src/` 同目录）：
+
+```sh
+./nimi init my-app
+./nimi generate my-app
+./nimi dev my-app
+```
+
+> Windows PowerShell 下将 `./nimi` 替换为 `.\nimi.exe`。
+
+### 方式二：从源码构建
+
+```sh
+git clone --branch v0.7.0 https://github.com/zhimoe/nimi.git
+cd nimi
+nim c -o:nimi src/nimi/cli.nim
+./nimi doctor
+
+# 运行 WebView + 类型化 IPC 示例
+./nimi generate examples/hello
+./nimi dev examples/hello
+
+# 运行自绘原生 UI 示例
+nim c -r --path:src examples/counter-native/main.nim
+
+# 打包当前平台发布产物（输出至 dist/<平台>-<架构>/）
+./nimi build examples/hello
+```
+
+<details>
+<summary>Windows PowerShell 源码构建命令</summary>
 
 ```powershell
-git clone --branch v0.6.8 https://github.com/zhimoe/nimi.git
+git clone --branch v0.7.0 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -85,90 +190,86 @@ nim c -r --path:src examples/counter-native/main.nim
 .\nimi.exe build examples/hello
 ```
 
-默认构建目录为 `examples/hello/dist/<平台>-<架构>/`。macOS 输出 `.app` 和 DMG，Windows 输出嵌入 manifest 的 exe 与 WebView2 Loader，安装 Inno Setup 后可用 `--installer` 构建安装器。Linux 输出程序和 `.desktop`，装有 `dpkg-deb` 时也生成 `.deb`。
+</details>
 
-macOS 使用 `./scripts/test.sh`。Linux headless 依赖和 Windows CI 测试入口见 [验证指南](examples/README.md#自动化验证)。
+---
 
-### 使用发布的 CLI 压缩包
+## 架构概览
 
-从 [GitHub Releases](https://github.com/zhimoe/nimi/releases) 下载目标平台的 CLI 压缩包。v0.6.8 的发布包已内置匹配版本的框架源码（`src/`）。解压后保持二进制和 `src/` 在同一目录，在该目录直接运行 `./nimi init demo`、`./nimi generate demo` 和 `./nimi dev demo`。Windows PowerShell 下将 `./nimi` 换成 `.\nimi.exe`。应用由本机 Nim 和 C 工具链编译。
+Nimi 严格保持**单向分层与零逆向耦合**：平台后端不依赖 `core`，`core` 不依赖 `ui`。
 
-## 示例
+```text
+nimi.nim (facade)
+  └─► core/         应用生命周期、窗口/桥接、同步/后台/流式 IPC、VFS FileServer、桌面策略
+        └─► platform/contract.nim   主线程专属跨平台宿主契约
+              └─► darwin | windows | linux   三端原生翻译层
 
-| 示例 | 内容 |
+nimi/ui (按需导入)
+  └─► scene/        平台无关显示列表（rect / text / clip / image / imageQuad / polygon）
+        └─► render/ CoreGraphics | GDI | Cairo | Metal
+```
+
+### 核心源码导航
+
+| 模块 | 职责说明 |
 |---|---|
-| [`hello`](examples/hello) | WKWebView/WebView2/WebKitGTK 页面、可信来源、preload、下载与类型化 IPC |
-| [`counter-native`](examples/counter-native) | 原生布局、鼠标、键盘、Tab/Enter、Tester |
-| [`widgets-native`](examples/widgets-native) | Checkbox、Switch、Slider、Progress、Image、ScrollView |
-| [`form-native`](examples/form-native) | TextInput/TextArea、菜单、文件/消息对话框、IME |
-| [`desktop-native`](examples/desktop-native) | 原生拖放、文件和图片剪贴板、通知点击、屏幕与托盘 |
-| [`protocol-native`](examples/protocol-native) | 自定义 `nimi://` scheme 与 FileServer |
-| [`watch-native`](examples/watch-native) | 文件监视（FSEvents / inotify / ReadDirectoryChangesW） |
-| [`document-native`](examples/document-native) | 系统文件关联、拖入打开、保存与外部修改 |
-| [`notes`](examples/notes) | WebView-first 完整应用：Markdown、搜索、自动保存、打包 |
-| [`music`](examples/music) | 原生 UI + 音频 + 队列/会话 + Subsonic |
-| [`environment`](examples/environment) | Windows 环境变量工具与桌面集成 |
-| [`shredder`](examples/shredder) | WebGL 碎纸效果 + Nim Verlet 物理 |
-| [`shred-native`](examples/shred-native) | CoreGraphics/GDI/Cairo 纹理四边形与帧驱动 |
-| [`shred-metal`](examples/shred-metal) | Metal mask/LayerEffect |
+| [`src/nimi/core/`](src/nimi/core/README.md) | 生命周期、窗口/WebView 桥接、同步与后台流式 IPC、VFS `FileServer`、宿主标准库 |
+| [`src/nimi/platform/`](src/nimi/platform/README.md) | 跨平台宿主契约 `contract.nim` 与 Darwin / Windows / Linux 后端实现 |
+| [`src/nimi/ui/`](src/nimi/ui/README.md) | 原生即时模式 UI 引擎、布局、控件、文本编辑/IME、虚拟列表与 `Tester` |
+| [`src/nimi/render/`](src/nimi/render/README.md) | `Scene` 显示列表渲染器（CG / GDI / Cairo / Metal）与 LRU 缓存 |
+| [`src/nimi/cli/`](src/nimi/cli/README.md) | `nimi` CLI（脚手架、TS 绑定生成、热重载与三端打包） |
 
-完整清单与验收路径见 [examples/README.md](examples/README.md)。
+---
 
-## 文档
+## 示例与验证
+
+仓库内置 **14 个可运行示例**，覆盖从最小闭环到完整桌面应用（完整说明见 [examples/README.md](examples/README.md)）：
+
+| 示例 | 展示重点 |
+|---|---|
+| [`hello`](examples/hello) | 三平台 WebView、可信来源隔离、preload、下载与类型化 IPC |
+| [`notes`](examples/notes) | WebView-first 完整笔记应用：Markdown 实时预览、自动保存、原生菜单与打包 |
+| [`counter-native`](examples/counter-native) / [`widgets-native`](examples/widgets-native) | 原生布局、基础控件、图片、滚动视图、焦点与离屏 `Tester` |
+| [`form-native`](examples/form-native) | 多行文本输入、选区/剪贴板、撤销重做、原生菜单对话框与三端 IME |
+| [`desktop-native`](examples/desktop-native) | 原生拖放、文件与 PNG 剪贴板、通知点击、多屏、托盘与全局快捷键 |
+| [`protocol-native`](examples/protocol-native) / [`document-native`](examples/document-native) | 自定义 `nimi://` 协议、HTTP Range、文件监视、文件关联与冲突检测 |
+| [`music`](examples/music) | 原生音乐播放器：虚拟列表、三端音频解码、系统媒体控制与 Subsonic |
+| [`environment`](examples/environment) | Windows 环境变量管理器：原生 UI、注册表持久化与 UAC 提权流程 |
+
+### 门禁与测试
+
+```sh
+# 约 2 秒完成 macOS / Linux / Windows 三端静态类型与 UnusedImport 检查
+./scripts/check.sh
+
+# 运行当前平台自动发现测试套件（macOS 39 / Linux 42 / Windows 46 个测试文件）
+./scripts/test.sh
+```
+
+---
+
+## 文档导航
+
+### 核心文档
 
 | 文档 | 内容 |
 |---|---|
-| [可行性分析](docs/00-feasibility.md) | 代码规模、Nim 能力评估、原型结果与工作量 |
-| [架构设计](docs/01-architecture.md) | 分层、线程/内存模型、平台契约、IPC、原生 UI |
-| [macOS 后端](docs/02-macos-backend.md) | ObjC runtime、AppKit、WKWebView、Surface、CoreText、打包 |
-| [原生 UI](docs/03-native-ui.md) | Element/arena、布局、scene、文本、输入、控件、Tester |
-| [工具链与 IPC](docs/04-tooling-and-ipc.md) | CLI、配置、TS 生成、打包、插件与测试 |
-| [实施路线图](docs/05-roadmap.md) | 当前执行顺序、验收条件与 M0–M10 历史范围 |
-| [开发基线](docs/28-remediation-status.md) | 平台能力矩阵与 CI / 实机验证记录 |
-| [踩坑记录](docs/pitfalls.md) | Nim/ARC、FFI、三端原生与 UI/IPC 工程避坑手册 |
-| [Windows/Linux](docs/06-windows-linux.md) | Win32/WebView2、GTK3/WebKitGTK 与跨平台设计 |
-| [API 映射](docs/07-api-mapping.md) | MyGo → Nimi 命名与语义对照 |
-| [Backlog](docs/backlog/README.md) | Preview 版本范围、平台差异与后续工作 |
-| [文档索引](docs/README.md) | 所有设计、实现、验证与平台文档 |
+| [开发基线](docs/28-remediation-status.md) | 三平台能力矩阵、自动化与实机验收状态、运行时契约 |
+| [工程踩坑手册](docs/pitfalls.md) | Nim/`atomicArc`、FFI、三端原生与 UI/IPC 防回归指南 |
+| [实施路线图](docs/05-roadmap.md) | v0.7–v1.0 执行计划、路线原则与 1.0 发布门槛 |
+| [Backlog](docs/backlog/README.md) | 跨平台与分平台未实现项及实机验收清单 |
+| [异步 IPC 与工作池](docs/29-async-ipc.md) | 同步/后台/独立流式通道、取消语义与背压设计 |
+| [FileServer 与自定义协议](docs/15-m5-file-server.md) | `nimi://`、内存 VFS、单段 Range 与媒体地址代理 |
 
-从 [文档索引](docs/README.md) 查找使用指南、平台细节和历史设计。
+### 架构与平台参考
 
-## 仓库结构
+- 总体设计：[架构设计](docs/01-architecture.md) · [原生 UI](docs/03-native-ui.md) · [工具链与 IPC](docs/04-tooling-and-ipc.md) · [Nim 实践参考](docs/09-nim-practices.md)
+- 平台后端：[macOS 桌面 API](docs/14-macos-desktop-apis.md) · [Windows 后端](docs/32-windows-framework.md) · [Linux 后端](docs/33-linux-framework.md) · [原生 IME](docs/24-m6-ime.md)
+- 完整目录：[docs/README.md](docs/README.md)
 
-```text
-nimi/
-├── .github/workflows/      # macOS / Linux / Windows CI、Pages 部署与三端 Release 构建
-├── docs/                   # 设计、实现与 backlog
-│   └── backlog/            # Preview 版本范围与平台差异
-├── scripts/                # check.sh（三端静态门禁）、test.sh / run_tests.nim（测试自动发现）
-├── site/                   # 官网（GitHub Pages）
-├── src/nimi/
-│   ├── core/               # app / window_* / ipc_* / ipcpool / fileserver / menu / dialog / paths / log / shell
-│   ├── platform/
-│   │   ├── contract.nim    # 唯一跨平台宿主契约（辅以 loop / bridge / scheme / accel / unsupported）
-│   │   ├── darwin/         # ObjC / AppKit / WKWebView / surface / menu / shortcuts / watch / nowplaying
-│   │   ├── windows/        # Win32 / WebView2 / GDI / IME / window / desktop / clipboard / shortcuts / watch
-│   │   └── linux/          # dlopen(ffi_*) / GTK3 / WebKitGTK / ime / webview / menu / mpris / gst / watch
-│   ├── scene/              # rect / text / clip / image / imageQuad / polygon display list
-│   ├── render/             # cg / cairo / gdi / metal
-│   ├── text/               # CoreText / Pango / GDI 测量、grapheme 与换行
-│   ├── effects/            # 可复用视觉物理效果（shred 等）
-│   ├── ui/                 # node / widgets / layout / paint / editor / input / view / tester
-│   ├── cli/                # config / init / generate / dev / doctor / winres / build_{macos,windows,linux}
-│   └── cli.nim             # nimi CLI 入口（version 统一自 src/nimi/version.nim）
-├── tests/                  # 核心框架单元测试（零业务示例反向耦合）
-├── examples/               # 14 个可运行验收示例（含各自独立测试套件）
-└── spikes/                 # 早期可行性原型
-```
+---
 
-公开仓库不包含 `mygo/`。本地开发时可把 MyGo v0.10.0 的只读副本放在
-`mygo/` 用于架构对照；当前能力盘点快照是 `9b0ae9ef`。
+## 致谢与许可
 
-## 许可与致谢
-
-- Nimi 的 JS bridge、TypeScript 运行时、协议、模板与文档设计参考自
-  [MyGo](https://github.com/egoist/mygo)，MIT License，
-  Copyright (c) 2026 MyGo contributors。
-- MyGo 的架构思想（分层、主线程调度、typed IPC、scene display list、
-  CPU/GPU 双渲染器）是 Nimi 的基础。
-- Nimi 自身代码采用 [MIT License](LICENSE)。
+- 本项目采用 [MIT License](LICENSE) 开源。
+- Nimi 的分层架构理念、JS Bridge、TypeScript 绑定与部分桌面协议设计受 [MyGo](https://github.com/egoist/mygo)（MIT License, Copyright (c) 2026 MyGo contributors）启发；Nimi 为独立的 Nim 语言原生实现，详见 [能力对照](docs/30-mygo-alignment.md)。

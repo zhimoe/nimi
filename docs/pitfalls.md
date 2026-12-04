@@ -55,6 +55,7 @@
 | 全屏恢复丢失尺寸、剪贴板读出非规范字符串、`SetTimer` 达不到 120fps | 切换全屏未保存原 style/placement；Windows 剪贴板可能返回无 NUL 终止符缓冲；`SetTimer` 精度 ~15.6ms | 全屏切换完整保存并恢复 style/placement 与客户区 DIP 尺寸；剪贴板读入严格校验 UTF-8/NUL 并区分占用与空；高帧率渲染须待 D3D11/VSync 管线 |
 | WebView2 提前关窗崩盘；`file://` 相对路径受限 | 异步创建 environment/controller 期间窗口已关闭，迟到回调若误释借用指针或访问已销毁状态会崩溃 | controller 就绪前排队 load/eval 并记录可见状态，提前关窗后安全关闭迟到 controller；本地页面优先走 `nimi://` 虚拟主机映射 |
 | `zig cc` 交叉构建出的 `.exe` 无图标且 HiDPI 模糊 | 交叉构建路径跳过了 `.rc` 资源与 PerMonitorV2 Manifest 编译链接 | `cli/winres.nim` 通过 `zig rc` / `windres` / `llvm-rc` 编译 `.res` 并以 `--passL:` 链接进交叉产物 |
+| MinGW 编译 `host.c` 报 `LPCWSTR id = IDC_ARROW` 指针类型不兼容 | 未定义 `UNICODE` 时 Windows 头文件将 `IDC_*` 展开为 `CHAR*`（`MAKEINTRESOURCEA`），GCC 14+ 视为硬错误 | 传系统资源 ID 时使用匹配的 `LPCTSTR` + `LoadCursor(NULL, id)`，不要混用 `LPCWSTR` 与默认 `IDC_*` 宏 |
 
 ---
 

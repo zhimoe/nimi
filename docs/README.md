@@ -1,6 +1,6 @@
 # Nimi 设计文档
 
-> 更新于 2026-12-03 · **v0.6.8 Preview**（macOS、Windows、Linux 三平台 Preview）。
+> 更新于 2026-12-04 · **v0.7.0**（支持 macOS、Windows、Linux 三平台）。
 
 | 需求 | 入口 |
 |---|---|
@@ -76,3 +76,4 @@
 | 2026-11-29 | 发布 v0.6.0：全库单向依赖解耦、大文件拆分、`./scripts/check.sh` 三端 ~2s 静态门禁、测试自动发现及 GitHub Actions 三平台 Release 自动发布。 |
 | 2026-11-30 | v0.6.8 开发版补齐文档级 IPC 隔离、流式确认、WebView 权限/导航/下载边界、三端原生拖放/剪贴板文件与 PNG/单实例锁及 Inno 安装器。 |
 | 2026-12-02 | 完成全栈架构审查与 P0–P2 修复（Modal 拦截、Document ARC 环、FFI 异常防火墙、独立流式通道与零轮询 Watchdog、O(1) 字节预算 LRU、输入/右键/光标/`disabled`、Origin CORS 与 `about:blank` 隔离、`zig rc` 交叉资源嵌入与 `nimi dev` 增强）；统一归档 [踩坑记录](pitfalls.md) 并清理 14 份过期历史切片文档。 |
+| 2026-12-04 | 发布 v0.7.0：修复 Windows `host.c` 光标资源类型与 macOS IPC 超时测试竞态，全面升级 README 与官网文档并发布三平台安装包。 |

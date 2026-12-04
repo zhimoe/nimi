@@ -1,6 +1,6 @@
 # 异步 IPC 与工作池
 
-> 2026-12-02 更新（v0.6.8+）。三平台共用 `core/sharedqueue.nim`、`core/ipcpool.nim` 与 `core/pageevents.nim`：包含文档级请求隔离、独立流式工作线程通道（不阻塞常规后台池）、条件变量零轮询 Watchdog、worker 侧 JSON 校验免 UI 二次解析及结构化 `IpcAppError(kind, hint)` 透传。
+> 2026-12-04 更新（v0.7.0）。三平台共用 `core/sharedqueue.nim`、`core/ipcpool.nim` 与 `core/pageevents.nim`：包含文档级请求隔离、独立流式工作线程通道（不阻塞常规后台池）、条件变量零轮询 Watchdog、worker 侧 JSON 校验免 UI 二次解析及结构化 `IpcAppError(kind, hint)` 透传。
 
 > 2026-11-07 · 对应 `src/nimi/core/ipcpool.nim`、`src/nimi/core/ipc.nim`、
 > `src/nimi/core/window.nim`。本文解释“IPC 在 UI 线程同步 dispatch”的含义、

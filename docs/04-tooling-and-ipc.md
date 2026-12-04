@@ -1,6 +1,6 @@
 # 工具链、IPC 与构建发布
 
-> 2026-11-30 更新（v0.6.8 开发版）。CLI 入口和安装方法见 [快速开始](../README.md#快速开始)，当前页面 IPC 契约见 [异步 IPC](29-async-ipc.md)。以下模板、配置与协议表包含扩展设计。
+> 2026-12-04 更新（v0.7.0）。CLI 入口和安装方法见 [快速开始](../README.md#快速开始)，当前页面 IPC 契约见 [异步 IPC](29-async-ipc.md)。以下模板、配置与协议表包含扩展设计。
 
 v0.6.8 的 [Release 工作流](../.github/workflows/release.yml) 将构建任务绑定到同一提交。手动指定标签会解析并检出该标签，空标签运行构建与安装验收。CLI 压缩包包含同版本的 `src/`，解压后验证 `nimi init` 和 `nimi generate`。发布前，独立 runner 或 Ubuntu 容器安装 Hello 和 Document，验证 WebView 首次启动、文件关联和卸载路径。
 
@@ -35,7 +35,7 @@ v0.6.8 的 [Release 工作流](../.github/workflows/release.yml) 将构建任务
 
 ### 1.1 命令总览
 
-| 命令 | Preview 行为 |
+| 命令 | 当前行为 |
 |---|---|
 | `nimi init [dir] [--native]` | 在空目录生成 `nimi.json` 与 `src/main.nim`。默认模板含 IPC。 |
 | `nimi generate [dir]` | 根据绑定生成 TypeScript 客户端。默认路径是 `frontend/nimi.ts`。 |

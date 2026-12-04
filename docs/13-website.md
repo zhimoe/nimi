@@ -1,13 +1,13 @@
 # 官网与 GitHub Pages
 
-> 更新于 2026-12-03（**v0.6.8**）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
+> 更新于 2026-12-04（**v0.7.0**）。源目录 `site/`，官网域名 `nimi.zhi.moe`。
 
 ---
 
 ## 1. 目标
 
 - 一个不依赖前端框架的静态官网,直接由 GitHub Pages 托管。
-- 首页介绍 Nimi、Nim 语言优势、框架能力、三平台 Preview 状态和 Nimi Notes 截图。
+- 首页介绍 Nimi、Nim 语言优势、框架能力、三平台支持与 Nimi Notes 截图。
 - `docs.html` 提供 macOS/Linux 和 Windows PowerShell 快速开始、平台打包输出、IPC、原生 UI、示例与完整文档入口。
 - 未完成项与平台差距不放在首页，统一链接到 `docs/backlog/`。
 - 使用自定义域名 `https://nimi.zhi.moe/`;同时保留
@@ -44,7 +44,7 @@ site/
 | 首页首屏放最小 WebView 示例 | 开发者可直接复制代码；完整 IPC 示例放在文档 |
 | Nimi Notes 放在应用示例区 | 用真实窗口展示框架能力 |
 | “为什么 Nim”独立章节 | 明确项目不是 Go 兼容层,而是选择 Nim 的执行模型与 FFI |
-| 首页只展示 Preview 能力 | 未完成项集中到 `docs/backlog/`，避免首页堆叠“待补/剩余”状态 |
+| 首页聚焦核心能力 | 未完成项集中到 `docs/backlog/`，避免首页堆叠“待补/剩余”状态 |
 | 标题英文使用 Bricolage Grotesque | 品牌/标题更有辨识度;中文自动回退到系统中文字体 |
 | 字体自托管,不请求 Google Fonts | 无第三方请求、无隐私/可用性依赖;OFL 允许分发 |
 | 文档链接指向 GitHub markdown | 文档持续更新,不在站点重复维护全文 |
@@ -62,7 +62,7 @@ open http://127.0.0.1:8765/
 - 首页 WebView 代码与文档页的 IPC、原生 UI 示例可单独编译。Notes 截图保留 macOS 来源说明。
 - 文档页连接 [平台能力与 CI](28-remediation-status.md)、[当前执行计划](05-roadmap.md#当前执行计划) 和 [backlog](backlog/README.md)。
 - 上一版线上部署来自 2026-11-29（北京时间）的 `1b2c1b1`，发布页面与仓库的首页、文档、JS 和 CSS 字节一致。[Pages 运行记录](https://github.com/zhimoe/nimi/actions/runs/46168968784)
-- 快速开始默认检出 `v0.6.8` 标签，并说明如何切到 `main` 试用后续开发提交。功能矩阵、CI 与人工验收状态链接到 [平台能力矩阵](28-remediation-status.md#平台能力)，历史缺陷与踩坑入口链接到 [踩坑手册](pitfalls.md)。
+- 快速开始默认检出 `v0.7.0` 标签，并说明如何切到 `main` 试用后续开发提交。功能矩阵、CI 与人工验收状态链接到 [平台能力矩阵](28-remediation-status.md#平台能力)，历史缺陷与踩坑入口链接到 [踩坑手册](pitfalls.md)。
 
 ## 6. GitHub Pages 部署
 
