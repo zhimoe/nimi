@@ -33,5 +33,8 @@ proc on*[T](e: Event[T], fn: proc(payload: T)): proc() =
         break
 
 proc emit*[T](e: Event[T], payload: T) =
+  var snapshot = newSeqOfCap[Listener[T]](e.listeners.len)
   for l in e.listeners:
+    snapshot.add l
+  for l in snapshot:
     l.fn(payload)

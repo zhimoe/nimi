@@ -7,8 +7,13 @@
 
 import std/[deques, locks]
 
+type
+  QueueItem = object
+    fn: proc() {.closure.}
+    onCancel: proc() {.closure.}
+
 var
-  queue: Deque[proc() {.closure.}]
+  queue: Deque[QueueItem]
   queueLock: Lock
   signalHook: proc() {.closure.}
   mainHook: proc(): bool {.closure.}
@@ -52,18 +57,21 @@ proc isMainThread*(): bool =
     return true
   mainHook()
 
-proc postMain*(fn: proc()): bool =
-  ## Queue fn and wake the native loop. Returns false after shutdown.
+proc postMainItem(fn: proc(), onCancel: proc() = nil): bool =
   initLoop()
   acquire(queueLock)
   if shuttingDown:
     release(queueLock)
     return false
-  queue.addLast(fn)
+  queue.addLast(QueueItem(fn: fn, onCancel: onCancel))
   release(queueLock)
   if signalHook != nil:
     signalHook()
   true
+
+proc postMain*(fn: proc()): bool =
+  ## Queue fn and wake the native loop. Returns false after shutdown.
+  postMainItem(fn, nil)
 
 proc drainMain*() =
   ## Run queued functions on the main thread. Re-entrant: a callback may post
@@ -71,14 +79,15 @@ proc drainMain*() =
   if not initialized:
     initLoop()
   while initialized:
-    var fn: proc() {.closure.}
+    var item: QueueItem
     acquire(queueLock)
     if queue.len == 0:
       release(queueLock)
       break
-    fn = queue.popFirst()
+    item = queue.popFirst()
     release(queueLock)
-    fn()
+    if item.fn != nil:
+      item.fn()
 
 proc onMain*(fn: proc()) =
   ## Run on the main thread and wait when called elsewhere.
@@ -88,20 +97,27 @@ proc onMain*(fn: proc()) =
 
   type Waiter = ref object
     done: bool
+    aborted: bool
     lock: Lock
     cond: Cond
 
   let w = Waiter()
   initLock(w.lock)
   initCond(w.cond)
-  if not postMain(proc() =
+  let cancelWaiter = proc() =
+    acquire(w.lock)
+    w.aborted = true
+    w.done = true
+    signal(w.cond)
+    release(w.lock)
+  if not postMainItem(proc() =
       try:
         fn()
       finally:
         acquire(w.lock)
         w.done = true
         signal(w.cond)
-        release(w.lock)):
+        release(w.lock), cancelWaiter):
     deinitCond(w.cond)
     deinitLock(w.lock)
     raise newException(CatchableError, "nimi: main loop is shut down")
@@ -109,16 +125,25 @@ proc onMain*(fn: proc()) =
   acquire(w.lock)
   while not w.done:
     wait(w.cond, w.lock)
+  let wasAborted = w.aborted
   release(w.lock)
   deinitCond(w.cond)
   deinitLock(w.lock)
+  if wasAborted:
+    raise newException(CatchableError, "nimi: main loop is shut down")
 
 proc shutdownLoop*() =
   if not initialized:
     return
+  var cancelled: seq[proc() {.closure.}]
   acquire(queueLock)
   shuttingDown = true
-  queue.clear()
+  while queue.len > 0:
+    let item = queue.popFirst()
+    if item.onCancel != nil:
+      cancelled.add item.onCancel
   release(queueLock)
+  for cb in cancelled:
+    cb()
   deinitLock(queueLock)
   initialized = false

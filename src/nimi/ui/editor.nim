@@ -521,7 +521,7 @@ proc editInput*(engine: Engine, index: int, key: string, modifiers: uint32) =
     else:
       caret = 0
   of "end":
-    if hit.multiline:
+    if hit.multiline and lines.len > 0:
       caret = lineOffset(hit.lineStarts, lineIdx) + lines[lineIdx].len
     else:
       caret = text.len

@@ -165,14 +165,7 @@ proc bindBackgroundService*(service: string,
             raise newException(ValueError,
               "method already bound on the UI thread: " & service & "." &
               bm.name)
-  var index = -1
-  for i, existing in backgroundServices:
-    if existing.name == service:
-      index = i
-      break
-  if index < 0:
-    backgroundServices.add BackgroundService(name: service)
-    index = backgroundServices.high
+  var seenNames: seq[string]
   for bm in methods:
     if bm.name.len == 0 or bm.name.contains('.'):
       raise newException(ValueError, "invalid background method name: " &
@@ -184,8 +177,19 @@ proc bindBackgroundService*(service: string,
       raise newException(ValueError, "invalid background method timeout: " &
                          service & "." & bm.name)
     let key = service & "." & bm.name
-    if backgroundMethods.hasKey(key):
+    if backgroundMethods.hasKey(key) or bm.name in seenNames:
       raise newException(ValueError, "background method already bound: " & key)
+    seenNames.add bm.name
+  var index = -1
+  for i, existing in backgroundServices:
+    if existing.name == service:
+      index = i
+      break
+  if index < 0:
+    backgroundServices.add BackgroundService(name: service)
+    index = backgroundServices.high
+  for bm in methods:
+    let key = service & "." & bm.name
     backgroundMethods[key] = bm
     backgroundServices[index].methods.add bm
 
@@ -220,7 +224,7 @@ proc parseArgsArray*(rawArgs: string): JsonNode =
   result.add parsed
 
 proc argAt*(args: JsonNode, index: int): JsonNode =
-  if args != nil and args.kind == JArray and index < args.len:
+  if args != nil and args.kind == JArray and index >= 0 and index < args.len:
     args[index]
   else:
     newJNull()

@@ -246,8 +246,10 @@ proc lineNumbers*(n: Node, color: Color): Node {.discardable.} =
 proc children*(n: Node, c: Context, body: proc()) =
   let prev = c.parent
   c.parent = n
-  body()
-  c.parent = prev
+  try:
+    body()
+  finally:
+    c.parent = prev
 
 proc registerShortcut*(c: Context, key: string, modifiers: uint32,
                        fn: proc() {.closure.}) =
@@ -286,9 +288,11 @@ proc virtualList*(c: Context, key: string, count: int, rowHeight, viewportHeight
   let extent = float32(count) * rowHeight
   if classify(extent) in {fcInf, fcNan}:
     raise newException(ValueError, "Virtual list extent overflow")
-  let offset = clamp(c.engine.scrollOffsets.getOrDefault(key, 0),
-                     0'f32, max(0'f32, extent - viewportHeight))
-  c.engine.scrollOffsets[key] = offset
+  var offset = 0'f32
+  if c.engine != nil:
+    offset = clamp(c.engine.scrollOffsets.getOrDefault(key, 0),
+                   0'f32, max(0'f32, extent - viewportHeight))
+    c.engine.scrollOffsets[key] = offset
   let extra = clamp(overscan, 0, 100)
   let first = max(0, int(floor(offset / rowHeight)) - extra)
   let last = min(count, int(ceil((offset + viewportHeight) / rowHeight)) + extra)

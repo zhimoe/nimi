@@ -97,7 +97,7 @@ proc render*(engine: Engine, view: proc(c: Context),
       engine.redoStacks.del(k)
   if engine.focusRequest.len > 0:
     for hit in engine.hits:
-      if hit.key == engine.focusRequest:
+      if hit.key == engine.focusRequest and hit.layer >= engine.topModalLayer:
         engine.focusedKey = hit.key
         engine.manuallyScrolledInput = ""
         if hit.input:

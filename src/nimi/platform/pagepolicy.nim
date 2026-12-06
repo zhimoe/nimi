@@ -52,32 +52,41 @@ proc pageTrust*(opts: PlatformWindowOptions, webView2 = false): PageTrust =
       result.origins.add origin
 
 proc pageOrigin*(url: string): string =
-  if url == "about:blank" or url.startsWith("about:blank#"):
+  if url == "about:blank" or url.startsWith("about:blank#") or
+      url.startsWith("about:blank?"):
     return "about:blank"
   try:
     let parsed = parseUri(url)
     result = httpOrigin(parsed)
     if result.len == 0 and parsed.hostname == "app" and parsed.port.len == 0 and
-        parsed.username.len == 0 and parsed.password.len == 0:
-      result = parsed.scheme & "://app"
+        parsed.username.len == 0 and parsed.password.len == 0 and
+        parsed.scheme.len > 0:
+      result = parsed.scheme.toLowerAscii() & "://app"
   except ValueError:
     discard
 
 proc trusts*(policy: PageTrust, url: string): bool =
   let origin = pageOrigin(url)
   (policy.allowBlank and origin == "about:blank") or origin in policy.origins or
-    (policy.scheme.len > 0 and origin == policy.scheme & "://app")
+    (policy.scheme.len > 0 and origin == policy.scheme.toLowerAscii() & "://app")
 
 proc appUrl*(policy: PageTrust, url: string): string =
   if policy.mappedScheme.len > 0 and
-      (url == VirtualAppOrigin or url.startsWith(VirtualAppOrigin & "/")):
+      (url == VirtualAppOrigin or url.startsWith(VirtualAppOrigin & "/") or
+       url.startsWith(VirtualAppOrigin & "?") or url.startsWith(VirtualAppOrigin & "#")):
     policy.mappedScheme & "://app" & url[VirtualAppOrigin.len .. ^1]
   else:
     url
 
 proc allowsNavigation*(opts: PageOptions, request: PageNavigation): bool =
   try:
-    let scheme = parseUri(request.url).scheme.toLowerAscii()
+    var trimmed = request.url
+    var lo = 0
+    var hi = trimmed.high
+    while lo <= hi and trimmed[lo] <= ' ': inc lo
+    while hi >= lo and trimmed[hi] <= ' ': dec hi
+    let clean = if lo <= hi: trimmed[lo .. hi] else: ""
+    let scheme = parseUri(clean).scheme.toLowerAscii()
     if scheme in ["javascript", "vbscript"]:
       return false
     opts.onNavigate == nil or opts.onNavigate(request)

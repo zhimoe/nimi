@@ -26,22 +26,22 @@ proc decodeRune(text: string, index: int): DecodedRune =
     if index + 2 < text.len and
         (uint8(text[index + 1]) and 0xC0'u8) == 0x80'u8 and
         (uint8(text[index + 2]) and 0xC0'u8) == 0x80'u8:
-      return DecodedRune(
-        code: (int32(b0 and 0x0F'u8) shl 12) or
-              (int32(uint8(text[index + 1]) and 0x3F'u8) shl 6) or
-              int32(uint8(text[index + 2]) and 0x3F'u8),
-        size: 3)
+      let code = (int32(b0 and 0x0F'u8) shl 12) or
+                 (int32(uint8(text[index + 1]) and 0x3F'u8) shl 6) or
+                 int32(uint8(text[index + 2]) and 0x3F'u8)
+      if code >= 0x800 and not (code >= 0xD800 and code <= 0xDFFF):
+        return DecodedRune(code: code, size: 3)
   elif b0 >= 0xF0'u8 and b0 <= 0xF4'u8:
     if index + 3 < text.len and
         (uint8(text[index + 1]) and 0xC0'u8) == 0x80'u8 and
         (uint8(text[index + 2]) and 0xC0'u8) == 0x80'u8 and
         (uint8(text[index + 3]) and 0xC0'u8) == 0x80'u8:
-      return DecodedRune(
-        code: (int32(b0 and 0x07'u8) shl 18) or
-              (int32(uint8(text[index + 1]) and 0x3F'u8) shl 12) or
-              (int32(uint8(text[index + 2]) and 0x3F'u8) shl 6) or
-              int32(uint8(text[index + 3]) and 0x3F'u8),
-        size: 4)
+      let code = (int32(b0 and 0x07'u8) shl 18) or
+                 (int32(uint8(text[index + 1]) and 0x3F'u8) shl 12) or
+                 (int32(uint8(text[index + 2]) and 0x3F'u8) shl 6) or
+                 int32(uint8(text[index + 3]) and 0x3F'u8)
+      if code >= 0x10000 and code <= 0x10FFFF:
+        return DecodedRune(code: code, size: 4)
   DecodedRune(code: -1, size: 1)
 
 proc between(value: int32, low, high: int32): bool {.inline.} =
@@ -243,7 +243,7 @@ proc localLineSlice(text: string, offset: int): tuple[start, finish: int] =
   var lineStart = 0
   if limit > 0:
     var i = limit - 1
-    if text[i] == '\n' and i > 0:
+    if text[i] == '\n':
       dec i
     while i >= 0:
       if text[i] == '\n':

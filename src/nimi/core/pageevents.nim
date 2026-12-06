@@ -77,37 +77,55 @@ proc queuePageEvent*(windowId: uint64, name, payloadJson: string) {.gcsafe.} =
   ## Safe from ANY thread (UI thread, IPC worker pool, file watcher thread).
   ## `windowId == 0` broadcasts to every open window.
   ## Drops newest events once `MaxPendingPageFrames` is reached to bound memory.
-  ensureFrameQueue()
+  acquire(initOnceLock)
+  if not frameQueueReady:
+    initSharedQueue(frameQueue, 128)
+    pendingFrames.store(0)
+    frameQueueReady = true
   if pendingFrames.load() >= MaxPendingPageFrames:
+    release(initOnceLock)
     discard droppedEvents.fetchAdd(1)
     return
   discard pendingFrames.fetchAdd(1)
-  if not frameQueue.send(RawPageFrame(
-      kind: pfkEvent,
-      windowId: windowId,
-      name: toSharedBytes(name),
-      payload: toSharedBytes(payloadJson))):
+  var frame = RawPageFrame(
+    kind: pfkEvent,
+    windowId: windowId,
+    name: toSharedBytes(name),
+    payload: toSharedBytes(payloadJson))
+  let sent = frameQueue.send(frame)
+  release(initOnceLock)
+  if not sent:
+    freeRawPageFrame(frame)
     discard pendingFrames.fetchSub(1)
     return
   wakeMainThread()
 
 proc queueStreamChunk*(windowId: uint64, callId: int64, chunkJson: string,
-                       requestId = 0'u64, chunkId = 0'u64) {.gcsafe.} =
+                       requestId = 0'u64, chunkId = 0'u64): bool {.discardable, gcsafe.} =
   ## Safe from ANY thread. Pushes one streaming chunk to an in-flight call.
   if windowId == 0 or callId <= 0:
-    return
-  ensureFrameQueue()
+    return false
+  acquire(initOnceLock)
+  if not frameQueueReady:
+    initSharedQueue(frameQueue, 128)
+    pendingFrames.store(0)
+    frameQueueReady = true
   discard pendingFrames.fetchAdd(1)
-  if not frameQueue.send(RawPageFrame(
-      kind: pfkStreamChunk,
-      windowId: windowId,
-      callId: callId,
-      requestId: requestId,
-      chunkId: chunkId,
-      payload: toSharedBytes(chunkJson))):
+  var frame = RawPageFrame(
+    kind: pfkStreamChunk,
+    windowId: windowId,
+    callId: callId,
+    requestId: requestId,
+    chunkId: chunkId,
+    payload: toSharedBytes(chunkJson))
+  let sent = frameQueue.send(frame)
+  release(initOnceLock)
+  if not sent:
+    freeRawPageFrame(frame)
     discard pendingFrames.fetchSub(1)
-    return
+    return false
   wakeMainThread()
+  true
 
 proc newIpcFlow*(): ptr IpcFlow =
   result = createShared(IpcFlow)
@@ -148,7 +166,12 @@ proc sendStreamChunk*(flow: ptr IpcFlow, windowId: uint64, callId: int64,
   let chunkId = flow.nextChunk
   flow.awaiting = chunkId
   release(flow.lock)
-  queueStreamChunk(windowId, callId, chunkJson, requestId, chunkId)
+  if not queueStreamChunk(windowId, callId, chunkJson, requestId, chunkId):
+    acquire(flow.lock)
+    if flow.awaiting == chunkId:
+      flow.awaiting = 0
+    release(flow.lock)
+    return false
   acquire(flow.lock)
   while flow.awaiting == chunkId and not flow.cancelled.load():
     wait(flow.ready, flow.lock)
@@ -157,9 +180,13 @@ proc sendStreamChunk*(flow: ptr IpcFlow, windowId: uint64, callId: int64,
 
 proc drainPageEvents*() =
   ## UI thread only. Drains queued events and streaming chunks in FIFO order.
-  ensureFrameQueue()
-  var raw: RawPageFrame
-  while frameQueue.tryRecv(raw):
+  while true:
+    var raw: RawPageFrame
+    acquire(initOnceLock)
+    let got = frameQueueReady and frameQueue.tryRecv(raw)
+    release(initOnceLock)
+    if not got:
+      break
     discard pendingFrames.fetchSub(1)
     let name = takeSharedString(raw.name)
     let payload = takeSharedString(raw.payload)

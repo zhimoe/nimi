@@ -381,6 +381,8 @@ proc inputViewport*(n: Node): InputViewport =
 
 proc inputThumb*(track: Rect, viewport, maximum, offset: float32,
                  horizontal: bool): Rect =
+  if maximum <= 0'f32 or viewport + maximum <= 0'f32:
+    return track
   let length = if horizontal: track.w else: track.h
   let size = min(length, max(18'f32, length * viewport / (viewport + maximum)))
   let position = max(0'f32, min(1'f32, offset / maximum)) * (length - size)

@@ -63,21 +63,26 @@ proc saveWindowState*(autosaveName: string, state: SavedWindowState,
     discard
 
 proc clampToDisplays*(x, y, w, h: int): tuple[ok: bool, x, y: int] =
+  if w <= 0 or h <= 0:
+    return (false, 0, 0)
   if currentBackend == nil or currentBackend.screens == nil:
     return (true, x, y)
   try:
     let list = currentBackend.screens()
     if list.len == 0:
       return (true, x, y)
+    let reqW = min(float32(w), 80'f32)
+    let reqH = min(float32(h), 24'f32)
+    let headerH = min(h, 60)
     for d in list:
       let dw = if d.workWidth > 0: d.workWidth else: d.width
       let dh = if d.workHeight > 0: d.workHeight else: d.height
       let dx = if d.workWidth > 0: d.workX else: d.x
       let dy = if d.workHeight > 0: d.workY else: d.y
-      # Accept if at least an 80x24 header strip of the window intersects a display.
+      # Accept if at least min(w,80)x(min(h,24)) of the window's top header strip intersects a display.
       let overlapX = min(float32(x + w), dx + dw) - max(float32(x), dx)
-      let overlapY = min(float32(y + 60), dy + dh) - max(float32(y), dy)
-      if overlapX >= 80 and overlapY >= 24:
+      let overlapY = min(float32(y + headerH), dy + dh) - max(float32(y), dy)
+      if overlapX >= reqW and overlapY >= reqH:
         return (true, x, y)
   except CatchableError:
     return (true, x, y)

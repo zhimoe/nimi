@@ -102,7 +102,7 @@ proc step*(sim: ShredSim, dt: float32) =
   let top = sim.top()
   let attached = top < 0
   let segH = c.height / float32(c.segments)
-  for i in 0 ..< c.count:
+  for i in 0 ..< min(c.count, sim.strips.len):
     let strip = addr sim.strips[i]
     let center = strip.center
     while strip.nodes.len < c.segments + 1 and
@@ -135,13 +135,18 @@ proc step*(sim: ShredSim, dt: float32) =
         constrainPair(strip.nodes[k], strip.nodes[k - 1], segH)
 
 proc advance*(sim: ShredSim, dt: float32): int =
-  ## Accumulate wall-clock time and run fixed 120 Hz substeps.
+  ## Accumulate wall-clock time and run fixed 120 Hz substeps (bounded per call).
+  if sim == nil or sim.config.step <= 0.0'f32:
+    return 0
   if dt > 0:
-    sim.lag += dt
-  while sim.lag >= sim.config.step:
+    sim.lag += min(dt, 0.25'f32)
+  const maxSubsteps = 60
+  while sim.lag >= sim.config.step and result < maxSubsteps:
     sim.step(sim.config.step)
     sim.lag -= sim.config.step
     inc result
+  if result == maxSubsteps and sim.lag >= sim.config.step:
+    sim.lag = 0.0'f32
 
 proc pushMaskVert(v: var seq[float32], x, y, u, vv: float32) {.inline.} =
   v.add x
@@ -162,10 +167,14 @@ proc pushMaskQuad(v: var seq[float32],
 proc shredMaskVertices*(sim: ShredSim, sourceW, sourceH, maskW, maskH: int,
                         stageW, stageH, slot, cardTop: float32): seq[float32] =
   ## Build `(x, y, u, v)` triangle vertices in mask-texture space for GPU mask passes.
+  if sim == nil or sourceH <= 0 or maskW <= 0 or maskH <= 0:
+    return
+  let c = sim.config
+  if c.count <= 0 or c.segments <= 0:
+    return
   let sxScale = float32(maskW) / max(stageW, 1)
   let syScale = float32(maskH) / max(stageH, 1)
   let paperX = stageW / 2 - float32(sourceW) / 2
-  let c = sim.config
   let stripW = c.width / float32(c.count)
   let segH = c.height / float32(c.segments)
 
@@ -180,7 +189,7 @@ proc shredMaskVertices*(sim: ShredSim, sourceW, sourceH, maskW, maskH: int,
                    paperX * sxScale, (cardTop + visibleH) * syScale,
                    0, 0, 1, v1)
 
-  for i in 0 ..< c.count:
+  for i in 0 ..< min(c.count, sim.strips.len):
     let nodes = sim.strips[i].nodes
     if nodes.len < 2:
       continue

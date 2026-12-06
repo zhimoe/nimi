@@ -18,11 +18,12 @@ type
 
   PlaybackQueue* = object
     tracks*: seq[Track]
-    selected*: int
+    selected*: int = -1
     repeatMode*: RepeatMode
     shuffle*: bool
     history: seq[int]
     random: Rand
+    randomInit: bool
 
 proc identity*(track: Track): string =
   ## Stable queue identity: remote tracks by service and ID, local by path.
@@ -50,7 +51,7 @@ proc localTrack*(path: string): Track =
         source: "local")
 
 proc initPlaybackQueue*(seed: int64 = 1): PlaybackQueue =
-  PlaybackQueue(selected: -1, random: initRand(seed))
+  PlaybackQueue(selected: -1, random: initRand(seed), randomInit: true)
 
 proc add*(q: var PlaybackQueue, track: Track) =
   let key = track.identity
@@ -76,6 +77,9 @@ proc nextIndex*(q: var PlaybackQueue, automatic = false): int =
   if q.selected < 0: return 0
   if automatic and q.repeatMode == repeatOne: return q.selected
   if q.shuffle and q.tracks.len > 1:
+    if not q.randomInit:
+      q.random = initRand(1)
+      q.randomInit = true
     let candidate = q.random.rand(q.tracks.len - 2)
     return if candidate >= q.selected: candidate + 1 else: candidate
   if q.selected + 1 < q.tracks.len: return q.selected + 1

@@ -17,7 +17,12 @@ proc parseAccelTokens*(text: string): ParsedAccel =
     return
 
   var found = false
-  for rawToken in text.split('+'):
+  var work = text
+  var trailingPlus = false
+  if work.len >= 3 and work.endsWith("++"):
+    work = work[0 ..< work.len - 2]
+    trailingPlus = true
+  for rawToken in work.split('+'):
     let part = rawToken.strip().toLowerAscii()
     case part
     of "cmd", "command", "super", "meta":
@@ -52,6 +57,14 @@ proc parseAccelTokens*(text: string): ParsedAccel =
             result.error = "Invalid function key: " & text
             result.ok = false
             return
+
+  if trailingPlus:
+    if found:
+      result.error = "Invalid menu shortcut: " & text
+      result.ok = false
+      return
+    found = true
+    result.key = "+"
 
   if not found:
     result.error = "Shortcut has no key: " & text

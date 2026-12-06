@@ -70,7 +70,12 @@ proc onSaved*(doc: Document, fn: proc(doc: Document)) =
   doc.saveListeners.add fn
 
 proc checkExternal*(doc: Document) =
-  if doc == nil or doc.path.len == 0 or not fileExists(doc.path):
+  if doc == nil or doc.path.len == 0:
+    return
+  if not fileExists(doc.path):
+    if (doc.modifiedAt != 0 or doc.fileSize != 0) and not doc.conflict:
+      doc.conflict = true
+      doc.notifyConflict()
     return
   let s = stamp(doc.path)
   if s.modifiedAt == doc.modifiedAt and s.fileSize == doc.fileSize:
@@ -104,7 +109,7 @@ proc watchDocument(doc: Document) =
     let raw = activeDocuments.getOrDefault(docId, nil)
     if raw == nil:
       return
-    let targetDoc = cast[Document](raw)
+    let targetDoc {.cursor.} = cast[Document](raw)
     if e.path == target or e.kind in {feCreated, feRemoved, feRenamed}:
       targetDoc.checkExternal())
 

@@ -97,8 +97,55 @@ elif defined(macosx):
 
   var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
 
+  proc sanitizeUtf8(s: string): string =
+    result = newStringOfCap(s.len)
+    var i = 0
+    while i < s.len:
+      let b0 = uint8(s[i])
+      if b0 < 0x80'u8:
+        result.add s[i]
+        inc i
+      elif b0 >= 0xC2'u8 and b0 <= 0xDF'u8 and i + 1 < s.len and
+          (uint8(s[i + 1]) and 0xC0'u8) == 0x80'u8:
+        result.add s[i]; result.add s[i + 1]
+        i += 2
+      elif b0 >= 0xE0'u8 and b0 <= 0xEF'u8 and i + 2 < s.len and
+          (uint8(s[i + 1]) and 0xC0'u8) == 0x80'u8 and
+          (uint8(s[i + 2]) and 0xC0'u8) == 0x80'u8:
+        let cp = (int32(b0 and 0x0F'u8) shl 12) or
+                 (int32(uint8(s[i + 1]) and 0x3F'u8) shl 6) or
+                 int32(uint8(s[i + 2]) and 0x3F'u8)
+        if cp >= 0x800 and not (cp >= 0xD800 and cp <= 0xDFFF):
+          result.add s[i]; result.add s[i + 1]; result.add s[i + 2]
+          i += 3
+        else:
+          result.add "\xEF\xBF\xBD"
+          inc i
+      elif b0 >= 0xF0'u8 and b0 <= 0xF4'u8 and i + 3 < s.len and
+          (uint8(s[i + 1]) and 0xC0'u8) == 0x80'u8 and
+          (uint8(s[i + 2]) and 0xC0'u8) == 0x80'u8 and
+          (uint8(s[i + 3]) and 0xC0'u8) == 0x80'u8:
+        let cp = (int32(b0 and 0x07'u8) shl 18) or
+                 (int32(uint8(s[i + 1]) and 0x3F'u8) shl 12) or
+                 (int32(uint8(s[i + 2]) and 0x3F'u8) shl 6) or
+                 int32(uint8(s[i + 3]) and 0x3F'u8)
+        if cp >= 0x10000 and cp <= 0x10FFFF:
+          result.add s[i]; result.add s[i + 1]; result.add s[i + 2]; result.add s[i + 3]
+          i += 4
+        else:
+          result.add "\xEF\xBF\xBD"
+          inc i
+      else:
+        result.add "\xEF\xBF\xBD"
+        inc i
+
   proc cfstr(s: string): CFRef =
-    CFStringCreateWithCString(nil, s.cstring, 0x08000100'u32)
+    result = CFStringCreateWithCString(nil, s.cstring, 0x08000100'u32)
+    if result == nil:
+      let clean = sanitizeUtf8(s)
+      result = CFStringCreateWithCString(nil, clean.cstring, 0x08000100'u32)
+      if result == nil:
+        result = CFStringCreateWithCString(nil, "".cstring, 0x08000100'u32)
 
   proc faceName(family: string, bold: bool): string =
     if family == "mono":
@@ -212,13 +259,17 @@ proc wrapParagraph(para: string, paraStart: int, size: float32, bold: bool,
       let chunk = para[curByte ..< endByte]
       let cut = chunk.rfind(' ')
       if cut > 0:
-        lines.add chunk[0 ..< cut]
-        lineStarts.add paraStart + curByte
         let nextByte = curByte + cut + 1
-        # Advance curIdx to the boundary matching nextByte (ASCII space is 1 byte).
-        while curIdx < bounds.high and bounds[curIdx] < nextByte:
-          inc curIdx
-        continue
+        # Only break at ASCII space if nextByte is a grapheme boundary
+        # (so combining marks attached to the space are never dropped).
+        var nextIdx = curIdx
+        while nextIdx < bounds.high and bounds[nextIdx] < nextByte:
+          inc nextIdx
+        if bounds[nextIdx] == nextByte:
+          lines.add chunk[0 ..< cut]
+          lineStarts.add paraStart + curByte
+          curIdx = nextIdx
+          continue
     lines.add para[curByte ..< endByte]
     lineStarts.add paraStart + curByte
     curIdx = fitIdx

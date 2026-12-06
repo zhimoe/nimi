@@ -59,7 +59,12 @@ proc sanitizeScheme*(scheme: string): string =
     result = "nimi"
 
 proc normalizePrefix(prefix: string): string =
-  prefix.replace('\\', '/').strip(chars = {'/'})
+  var parts: seq[string]
+  for seg in prefix.replace('\\', '/').split('/'):
+    if seg.len == 0 or seg == "." or seg == "..":
+      continue
+    parts.add seg
+  parts.join("/")
 
 proc notFound*(): FileResult =
   FileResult(data: "not found", mime: "text/plain", status: 404)
