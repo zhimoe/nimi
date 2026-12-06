@@ -5,7 +5,7 @@
   <p>系统 WebView + 类型化流式 IPC 与自绘原生 UI 双路径，编译为单一原生二进制，无需附带 Chromium 或 Node.js。</p>
 
   <p>
-    <a href="https://github.com/zhimoe/nimi/releases/tag/v0.7.0"><img src="https://img.shields.io/badge/release-v0.7.0-e07a3d?style=flat-square" alt="Release v0.7.0" /></a>
+    <a href="https://github.com/zhimoe/nimi/releases/tag/v0.7.1"><img src="https://img.shields.io/badge/release-v0.7.1-e07a3d?style=flat-square" alt="Release v0.7.1" /></a>
     <a href="https://github.com/zhimoe/nimi/actions/workflows/macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/macos.yml?branch=main&label=macOS&style=flat-square" alt="macOS CI" /></a>
     <a href="https://github.com/zhimoe/nimi/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/windows.yml?branch=main&label=Windows&style=flat-square" alt="Windows CI" /></a>
     <a href="https://github.com/zhimoe/nimi/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/linux.yml?branch=main&label=Linux&style=flat-square" alt="Linux CI" /></a>
@@ -29,7 +29,7 @@
 
 ---
 
-> **当前版本 v0.7.0**：macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能演进。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
+> **当前版本 v0.7.1**：macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能演进。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
 
 ## 为什么选择 Nimi
 
@@ -147,7 +147,7 @@ sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
 
 ### 方式一：使用预构建 CLI 发布包（推荐）
 
-从 [GitHub Releases](https://github.com/zhimoe/nimi/releases/tag/v0.7.0) 下载对应平台的 `nimi-cli-*` 压缩包并解压（已内置同版本 `src/`，保持 `nimi` 可执行文件与 `src/` 同目录）：
+从 [GitHub Releases](https://github.com/zhimoe/nimi/releases/tag/v0.7.1) 下载对应平台的 `nimi-cli-*` 压缩包并解压（已内置同版本 `src/`，保持 `nimi` 可执行文件与 `src/` 同目录）：
 
 ```sh
 ./nimi init my-app
@@ -160,7 +160,7 @@ sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
 ### 方式二：从源码构建
 
 ```sh
-git clone --branch v0.7.0 https://github.com/zhimoe/nimi.git
+git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -180,7 +180,7 @@ nim c -r --path:src examples/counter-native/main.nim
 <summary>Windows PowerShell 源码构建命令</summary>
 
 ```powershell
-git clone --branch v0.7.0 https://github.com/zhimoe/nimi.git
+git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
