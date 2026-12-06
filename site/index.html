@@ -59,7 +59,10 @@
         <div class="hero-code">
           <div class="code-window">
             <div class="code-bar">
-              <span>hello.nim</span>
+              <span class="code-title">
+                <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span>hello.nim</span>
+              </span>
               <button class="copy" type="button" data-copy="#hero-code" hidden>复制代码</button>
             </div>
             <pre id="hero-code" tabindex="0" aria-label="打开 WebView 窗口的 Nim 代码"><code><span class="kw">import</span> nimi
@@ -72,7 +75,7 @@ app.<span class="fn">whenReady</span>(<span class="kw">proc</span>() =
 )
 app.<span class="fn">run</span>()</code></pre>
             <div class="code-foot">
-              <span>系统 WebView 窗口</span>
+              <span class="code-status">系统 WebView 窗口</span>
               <a href="docs.html#ipc">WebView 指南 <span aria-hidden="true">→</span></a>
             </div>
           </div>
