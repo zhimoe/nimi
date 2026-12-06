@@ -57,26 +57,31 @@
         </div>
 
         <div class="hero-code">
-          <div class="code-window">
+          <div class="code-window code-window--dark code-window--numbered">
             <div class="code-bar">
               <span class="code-title">
                 <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span>hello.nim</span>
+                <span>counter.nim</span>
               </span>
               <button class="copy" type="button" data-copy="#hero-code" hidden>复制代码</button>
             </div>
-            <pre id="hero-code" tabindex="0" aria-label="打开 WebView 窗口的 Nim 代码"><code><span class="kw">import</span> nimi
-
-app.<span class="fn">whenReady</span>(<span class="kw">proc</span>() =
-  <span class="kw">discard</span> <span class="fn">newWindow</span>(<span class="ty">WindowOptions</span>(
-    title: <span class="st">"Hello Nimi"</span>,
-    html: <span class="st">"&lt;h1&gt;Hello, Nimi!&lt;/h1&gt;"</span>
-  ))
-)
-app.<span class="fn">run</span>()</code></pre>
+            <pre id="hero-code" tabindex="0" aria-label="用 Nimi 原生 UI 构建计数器窗口的 Nim 代码"><code><span class="line"><span class="kw">import</span> nimi, nimi/ui</span>
+<span class="line"></span>
+<span class="line"><span class="kw">var</span> count = <span class="ty">0</span></span>
+<span class="line"></span>
+<span class="line"><span class="kw">let</span> view = <span class="fn">uiView</span> <span class="kw">do</span> (c: <span class="ty">Context</span>):</span>
+<span class="line">  c.<span class="fn">column</span>.<span class="fn">fill</span>().<span class="fn">center</span>().<span class="fn">gap</span>(<span class="ty">16</span>).<span class="fn">children</span>(c) <span class="kw">do</span> ():</span>
+<span class="line">    c.<span class="fn">text</span>($count).<span class="fn">fontSize</span>(<span class="ty">56</span>).<span class="fn">bold</span>()</span>
+<span class="line">    c.<span class="fn">row</span>.<span class="fn">gap</span>(<span class="ty">8</span>).<span class="fn">children</span>(c) <span class="kw">do</span> ():</span>
+<span class="line">      c.<span class="fn">button</span>(<span class="st">"-"</span>, <span class="kw">proc</span>() = <span class="kw">dec</span> count)</span>
+<span class="line">      c.<span class="fn">button</span>(<span class="st">"+"</span>, <span class="kw">proc</span>() = <span class="kw">inc</span> count)</span>
+<span class="line"></span>
+<span class="line">app.<span class="fn">whenReady</span> <span class="kw">do</span> ():</span>
+<span class="line">  <span class="kw">discard</span> <span class="fn">newWindow</span>(<span class="ty">WindowOptions</span>(title: <span class="st">"Counter"</span>, content: view))</span>
+<span class="line">app.<span class="fn">run</span>()</span></code></pre>
             <div class="code-foot">
-              <span class="code-status">系统 WebView 窗口</span>
-              <a href="docs.html#ipc">WebView 指南 <span aria-hidden="true">→</span></a>
+              <span class="code-status">自绘原生 UI · 无需 WebView</span>
+              <a href="docs.html#native-ui">原生 UI 指南 <span aria-hidden="true">→</span></a>
             </div>
           </div>
         </div>
@@ -151,11 +156,9 @@ app.<span class="fn">run</span>()</code></pre>
           <a class="more-examples" href="docs.html#examples">浏览其他示例 <span aria-hidden="true">→</span></a>
         </div>
         <figure class="app-shot">
-          <div class="shot-frame">
-            <img src="assets/nimi-notes.png"
-                 alt="Nimi Notes 窗口，左侧是笔记列表，中间是 Markdown 编辑器，右侧是实时预览"
-                 width="1800" height="1202" loading="lazy">
-          </div>
+          <img src="assets/nimi-notes.png"
+               alt="Nimi Notes 窗口，左侧是笔记列表，中间是 Markdown 编辑器，右侧是实时预览"
+               width="1800" height="1202" loading="lazy">
           <figcaption>macOS 实机截图 · WKWebView + Nim IPC</figcaption>
         </figure>
       </div>
@@ -203,18 +206,21 @@ app.<span class="fn">run</span>()</code></pre>
       <div class="wrap quickstart-grid">
         <div class="section-head">
           <h2>运行第一个窗口</h2>
-          <p>准备 Nim 2.4+、C 工具链和对应平台的 WebView 依赖。下方从 v0.7.1 源码构建 CLI，运行自带的 <code>hello</code> 示例。</p>
+          <p>准备 Nim 2.4+、C 工具链和对应平台的桌面依赖。下方从 v0.7.1 源码构建 CLI，运行自带的 <code>counter-native</code> 示例。</p>
           <a class="text-link" href="docs.html#quickstart">查看 Windows、开发版和发布包命令 <span aria-hidden="true">→</span></a>
         </div>
-        <div class="code-window">
+        <div class="code-window code-window--dark code-window--terminal">
           <div class="code-bar">
-            <span>macOS / Linux</span>
+            <span class="code-title">
+              <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span>macOS / Linux</span>
+            </span>
             <button class="copy" type="button" data-copy="#quickstart-code" hidden>复制命令</button>
           </div>
-          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code>git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git
-cd nimi
-nim c -o:nimi src/nimi/cli.nim
-./nimi dev examples/hello</code></pre>
+          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code><span class="cmd">git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git</span>
+<span class="cmd">cd nimi</span>
+<span class="cmd">nim c -o:nimi src/nimi/cli.nim</span>
+<span class="cmd">./nimi dev examples/counter-native</span></code></pre>
         </div>
       </div>
     </section>
