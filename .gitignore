@@ -31,3 +31,6 @@ examples/*/main
 
 # OS/editor noise
 .DS_Store
+nimble.develop
+nimble.paths
+nimbledeps
