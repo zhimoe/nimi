@@ -71,111 +71,31 @@ when defined(windows):
 
   type
     WinInstance {.importc: "NimiWinInstance", header: winHeader, incompleteStruct.} = object
-    WinInstancePtr = ptr WinInstance
-  proc cWinAcquire(mutexName, pipeName: WideCString,
-                   outHandle: ptr WinInstancePtr): cint
-    {.cdecl, importc: "nimi_win_instance_acquire", header: winHeader.}
-  proc cWinListen(handle: WinInstancePtr, wake: proc() {.cdecl.})
-    {.cdecl, importc: "nimi_win_instance_listen", header: winHeader.}
-  proc cWinStop(handle: WinInstancePtr)
-    {.cdecl, importc: "nimi_win_instance_stop", header: winHeader.}
-  proc cWinPop(handle: WinInstancePtr, outBuf: cstring, cap: csize_t): cint
-    {.cdecl, importc: "nimi_win_instance_pop", header: winHeader.}
-  proc cWinForward(pipeName: WideCString, payload: cstring, len: csize_t): cint
-    {.cdecl, importc: "nimi_win_instance_forward", header: winHeader.}
-  proc cWinSession(): cuint
-    {.cdecl, importc: "nimi_win_instance_session", header: winHeader.}
-  proc cWinRelease(handle: WinInstancePtr)
-    {.cdecl, importc: "nimi_win_instance_release", header: winHeader.}
+    OsInstancePtr = ptr WinInstance
+    OsEndpoints = tuple[lockOrMutex, pipeOrSock: string]
 
-  var activeWinHandle: WinInstancePtr = nil
+  {.push cdecl, header: winHeader.}
+  proc cWinAcquire(mutexName, pipeName: WideCString, outHandle: ptr OsInstancePtr): cint {.importc: "nimi_win_instance_acquire".}
+  proc cWinListen(handle: OsInstancePtr, wake: proc() {.cdecl.}) {.importc: "nimi_win_instance_listen".}
+  proc cWinStop(handle: OsInstancePtr) {.importc: "nimi_win_instance_stop".}
+  proc cWinPop(handle: OsInstancePtr, outBuf: cstring, cap: csize_t): cint {.importc: "nimi_win_instance_pop".}
+  proc cWinForward(pipeName: WideCString, payload: cstring, len: csize_t): cint {.importc: "nimi_win_instance_forward".}
+  proc cWinSession(): cuint {.importc: "nimi_win_instance_session".}
+  proc cWinRelease(handle: OsInstancePtr) {.importc: "nimi_win_instance_release".}
+  {.pop.}
 
-  proc winWorkerMain(handle: pointer) {.thread.} =
-    cWinListen(cast[WinInstancePtr](handle), onInstanceWake)
-
-  proc deliverPendingInstanceMessages*() =
-    var lines: seq[string]
-    var handler: SecondInstanceHandler
-    acquire(instanceLock)
-    handler = activeHandler
-    if handler != nil and activeWinHandle != nil:
-      let buffer = cast[cstring](addr messageBuffer[0])
-      while cWinPop(activeWinHandle, buffer, csize_t(messageBuffer.len)) != 0:
-        lines.add($buffer)
-    release(instanceLock)
-    if handler == nil:
-      return
-    for raw in lines:
-      let (ok, decoded) = decodeInstancePayload(raw)
-      if ok:
-        handler(decoded)
-
-  proc setSecondInstanceHandler*(h: SecondInstanceHandler) =
-    acquire(instanceLock)
-    activeHandler = h
-    let hasHandle = activeWinHandle != nil
-    release(instanceLock)
-    if hasHandle and h != nil:
-      discard postMain(proc() = deliverPendingInstanceMessages())
-
-  proc acquireSingleInstance*(key: string, args: openArray[string],
-                              workingDir: string): bool =
-    let hash = instanceHash(key)
-    acquire(instanceLock)
-    if activeWinHandle != nil:
-      let sameKey = activeKeyHash == hash
-      release(instanceLock)
-      if sameKey:
-        return true
-      raise newException(BackendError, "This process already holds a single-instance lock")
-    release(instanceLock)
-
-    let mutexName = "Local\\NimiSingleInstanceMutex_" & hash
-    let pipeName = "\\\\.\\pipe\\NimiSingleInstancePipe_" & $cWinSession() & "_" & hash
-    let payload = encodeInstancePayload(args, workingDir)
-
-    for _ in 0 ..< 40:
-      var handle: WinInstancePtr = nil
-      let status = cWinAcquire(newWideCString(mutexName),
-                               newWideCString(pipeName),
-                               addr handle)
-      if status < 0:
-        raise newException(BackendError, "Cannot create the Windows single-instance lock")
-      if status > 0:
-        let thr = createShared(Thread[pointer], 1)
-        createThread(thr[], winWorkerMain, handle)
-        acquire(instanceLock)
-        activeWinHandle = handle
-        activeThread = thr
-        activeKeyHash = hash
-        release(instanceLock)
-        return true
-      if payload.len >= 65535:
-        raise newException(BackendError, "Single-instance launch arguments exceed 64 KiB")
-      if cWinForward(newWideCString(pipeName), payload.cstring,
-                     csize_t(payload.len)) != 0:
-        return false
-      sleep(25)
-    raise newException(BackendError, "The primary instance did not accept the launch arguments")
-
-  proc releaseSingleInstance*() =
-    var handle: WinInstancePtr = nil
-    var thr: ptr Thread[pointer] = nil
-    acquire(instanceLock)
-    handle = activeWinHandle
-    thr = activeThread
-    activeWinHandle = nil
-    activeThread = nil
-    activeKeyHash = ""
-    activeHandler = nil
-    release(instanceLock)
-    if handle != nil:
-      cWinStop(handle)
-    if thr != nil:
-      joinThread(thr[])
-      freeShared(thr)
-    if handle != nil:
-      cWinRelease(handle)
+  proc osEndpoints(hash: string): OsEndpoints =
+    ("Local\\NimiSingleInstanceMutex_" & hash,
+     "\\\\.\\pipe\\NimiSingleInstancePipe_" & $cWinSession() & "_" & hash)
+  proc osAcquire(ep: OsEndpoints, outH: ptr OsInstancePtr): cint =
+    cWinAcquire(newWideCString(ep.lockOrMutex), newWideCString(ep.pipeOrSock), outH)
+  proc osListen(h: OsInstancePtr) = cWinListen(h, onInstanceWake)
+  proc osStop(h: OsInstancePtr) = cWinStop(h)
+  proc osPop(h: OsInstancePtr, buf: cstring, cap: csize_t): cint = cWinPop(h, buf, cap)
+  proc osForward(ep: OsEndpoints, payload: string): cint =
+    cWinForward(newWideCString(ep.pipeOrSock), payload.cstring, csize_t(payload.len))
+  proc osRelease(h: OsInstancePtr) = cWinRelease(h)
+  const osLockErrMsg = "Cannot create the Windows single-instance lock"
 
 else:
   const posixHeader = (currentSourcePath.parentDir / "posix_instance.h").replace('\\', '/')
@@ -183,114 +103,116 @@ else:
 
   type
     PosixInstance {.importc: "NimiPosixInstance", header: posixHeader, incompleteStruct.} = object
-    PosixInstancePtr = ptr PosixInstance
-  proc cPosixAcquire(lockPath, sockPath: cstring,
-                     outHandle: ptr PosixInstancePtr): cint
-    {.cdecl, importc: "nimi_posix_instance_acquire", header: posixHeader.}
-  proc cPosixListen(handle: PosixInstancePtr, wake: proc() {.cdecl.})
-    {.cdecl, importc: "nimi_posix_instance_listen", header: posixHeader.}
-  proc cPosixStop(handle: PosixInstancePtr)
-    {.cdecl, importc: "nimi_posix_instance_stop", header: posixHeader.}
-  proc cPosixPop(handle: PosixInstancePtr, outBuf: cstring, cap: csize_t): cint
-    {.cdecl, importc: "nimi_posix_instance_pop", header: posixHeader.}
-  proc cPosixForward(sockPath, payload: cstring, len: csize_t): cint
-    {.cdecl, importc: "nimi_posix_instance_forward", header: posixHeader.}
-  proc cPosixRelease(handle: PosixInstancePtr)
-    {.cdecl, importc: "nimi_posix_instance_release", header: posixHeader.}
-  proc cPosixUid(): cuint
-    {.cdecl, importc: "nimi_posix_uid", header: posixHeader.}
-  proc cPosixInstanceDir(path: cstring): cint
-    {.cdecl, importc: "nimi_posix_instance_dir", header: posixHeader.}
+    OsInstancePtr = ptr PosixInstance
+    OsEndpoints = tuple[lockOrMutex, pipeOrSock: string]
 
-  var activePosixHandle: PosixInstancePtr = nil
+  {.push cdecl, header: posixHeader.}
+  proc cPosixAcquire(lockPath, sockPath: cstring, outHandle: ptr OsInstancePtr): cint {.importc: "nimi_posix_instance_acquire".}
+  proc cPosixListen(handle: OsInstancePtr, wake: proc() {.cdecl.}) {.importc: "nimi_posix_instance_listen".}
+  proc cPosixStop(handle: OsInstancePtr) {.importc: "nimi_posix_instance_stop".}
+  proc cPosixPop(handle: OsInstancePtr, outBuf: cstring, cap: csize_t): cint {.importc: "nimi_posix_instance_pop".}
+  proc cPosixForward(sockPath, payload: cstring, len: csize_t): cint {.importc: "nimi_posix_instance_forward".}
+  proc cPosixRelease(handle: OsInstancePtr) {.importc: "nimi_posix_instance_release".}
+  proc cPosixUid(): cuint {.importc: "nimi_posix_uid".}
+  proc cPosixInstanceDir(path: cstring): cint {.importc: "nimi_posix_instance_dir".}
+  {.pop.}
 
-  proc posixWorkerMain(handle: pointer) {.thread.} =
-    cPosixListen(cast[PosixInstancePtr](handle), onInstanceWake)
-
-  proc posixSocketBase(hash: string): tuple[lockPath, sockPath: string] =
+  proc osEndpoints(hash: string): OsEndpoints =
     let directory = "/tmp/nimi-instance-" & $cPosixUid()
     if cPosixInstanceDir(directory.cstring) == 0:
       raise newException(BackendError, "Cannot access the private single-instance directory")
     (directory / (hash & ".lock"), directory / (hash & ".sock"))
+  proc osAcquire(ep: OsEndpoints, outH: ptr OsInstancePtr): cint =
+    cPosixAcquire(ep.lockOrMutex.cstring, ep.pipeOrSock.cstring, outH)
+  proc osListen(h: OsInstancePtr) = cPosixListen(h, onInstanceWake)
+  proc osStop(h: OsInstancePtr) = cPosixStop(h)
+  proc osPop(h: OsInstancePtr, buf: cstring, cap: csize_t): cint = cPosixPop(h, buf, cap)
+  proc osForward(ep: OsEndpoints, payload: string): cint =
+    cPosixForward(ep.pipeOrSock.cstring, payload.cstring, csize_t(payload.len))
+  proc osRelease(h: OsInstancePtr) = cPosixRelease(h)
+  const osLockErrMsg = "Cannot create the single-instance lock"
 
-  proc deliverPendingInstanceMessages*() =
-    var lines: seq[string]
-    var handler: SecondInstanceHandler
-    acquire(instanceLock)
-    handler = activeHandler
-    if handler != nil and activePosixHandle != nil:
-      let buffer = cast[cstring](addr messageBuffer[0])
-      while cPosixPop(activePosixHandle, buffer, csize_t(messageBuffer.len)) != 0:
-        lines.add($buffer)
+var activeHandle: OsInstancePtr = nil
+
+proc instanceWorkerMain(handle: pointer) {.thread.} =
+  osListen(cast[OsInstancePtr](handle))
+
+proc deliverPendingInstanceMessages*() =
+  var lines: seq[string]
+  var handler: SecondInstanceHandler
+  acquire(instanceLock)
+  handler = activeHandler
+  if handler != nil and activeHandle != nil:
+    let buffer = cast[cstring](addr messageBuffer[0])
+    while osPop(activeHandle, buffer, csize_t(messageBuffer.len)) != 0:
+      lines.add($buffer)
+  release(instanceLock)
+  if handler == nil:
+    return
+  for raw in lines:
+    let (ok, decoded) = decodeInstancePayload(raw)
+    if ok:
+      handler(decoded)
+
+proc setSecondInstanceHandler*(h: SecondInstanceHandler) =
+  acquire(instanceLock)
+  activeHandler = h
+  let hasHandle = activeHandle != nil
+  release(instanceLock)
+  if hasHandle and h != nil:
+    discard postMain(proc() = deliverPendingInstanceMessages())
+
+proc acquireSingleInstance*(key: string, args: openArray[string],
+                            workingDir: string): bool =
+  let hash = instanceHash(key)
+  acquire(instanceLock)
+  if activeHandle != nil:
+    let sameKey = activeKeyHash == hash
     release(instanceLock)
-    if handler == nil:
-      return
-    for raw in lines:
-      let (ok, decoded) = decodeInstancePayload(raw)
-      if ok:
-        handler(decoded)
+    if sameKey:
+      return true
+    raise newException(BackendError, "This process already holds a single-instance lock")
+  release(instanceLock)
 
-  proc setSecondInstanceHandler*(h: SecondInstanceHandler) =
-    acquire(instanceLock)
-    activeHandler = h
-    let hasHandle = activePosixHandle != nil
-    release(instanceLock)
-    if hasHandle and h != nil:
-      discard postMain(proc() = deliverPendingInstanceMessages())
+  let ep = osEndpoints(hash)
+  let payload = encodeInstancePayload(args, workingDir)
 
-  proc acquireSingleInstance*(key: string, args: openArray[string],
-                              workingDir: string): bool =
-    let hash = instanceHash(key)
-    acquire(instanceLock)
-    if activePosixHandle != nil:
-      let sameKey = activeKeyHash == hash
+  for _ in 0 ..< 40:
+    var handle: OsInstancePtr = nil
+    let status = osAcquire(ep, addr handle)
+    if status < 0:
+      raise newException(BackendError, osLockErrMsg)
+    if status > 0:
+      let thr = createShared(Thread[pointer], 1)
+      createThread(thr[], instanceWorkerMain, handle)
+      acquire(instanceLock)
+      activeHandle = handle
+      activeThread = thr
+      activeKeyHash = hash
       release(instanceLock)
-      if sameKey:
-        return true
-      raise newException(BackendError, "This process already holds a single-instance lock")
-    release(instanceLock)
+      return true
+    if payload.len >= 65535:
+      raise newException(BackendError, "Single-instance launch arguments exceed 64 KiB")
+    if osForward(ep, payload) != 0:
+      return false
+    sleep(25)
+  raise newException(BackendError, "The primary instance did not accept the launch arguments")
 
-    let paths = posixSocketBase(hash)
-    let payload = encodeInstancePayload(args, workingDir)
-
-    for _ in 0 ..< 40:
-      var handle: PosixInstancePtr = nil
-      let status = cPosixAcquire(paths.lockPath.cstring, paths.sockPath.cstring,
-                                 addr handle)
-      if status < 0:
-        raise newException(BackendError, "Cannot create the single-instance lock")
-      if status > 0:
-        let thr = createShared(Thread[pointer], 1)
-        createThread(thr[], posixWorkerMain, handle)
-        acquire(instanceLock)
-        activePosixHandle = handle
-        activeThread = thr
-        activeKeyHash = hash
-        release(instanceLock)
-        return true
-      if payload.len >= 65535:
-        raise newException(BackendError, "Single-instance launch arguments exceed 64 KiB")
-      if cPosixForward(paths.sockPath.cstring, payload.cstring,
-                       csize_t(payload.len)) != 0:
-        return false
-      sleep(25)
-    raise newException(BackendError, "The primary instance did not accept the launch arguments")
-
-  proc releaseSingleInstance*() =
-    var handle: PosixInstancePtr = nil
-    var thr: ptr Thread[pointer] = nil
-    acquire(instanceLock)
-    handle = activePosixHandle
-    thr = activeThread
-    activePosixHandle = nil
-    activeThread = nil
-    activeKeyHash = ""
-    activeHandler = nil
-    release(instanceLock)
-    if handle != nil:
-      cPosixStop(handle)
-    if thr != nil:
-      joinThread(thr[])
-      freeShared(thr)
-    if handle != nil:
-      cPosixRelease(handle)
+proc releaseSingleInstance*() =
+  var handle: OsInstancePtr = nil
+  var thr: ptr Thread[pointer] = nil
+  acquire(instanceLock)
+  handle = activeHandle
+  thr = activeThread
+  activeHandle = nil
+  activeThread = nil
+  activeKeyHash = ""
+  activeHandler = nil
+  release(instanceLock)
+  if handle != nil:
+    osStop(handle)
+  if thr != nil:
+    joinThread(thr[])
+    freeShared(thr)
+  if handle != nil:
+    osRelease(handle)

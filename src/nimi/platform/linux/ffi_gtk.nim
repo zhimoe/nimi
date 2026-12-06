@@ -224,257 +224,98 @@ proc ensureGtk*() =
   if gtkLib.handle == nil:
     raise loadFailed("libgtk-3.so.0")
 
-  mustBind(g_free, glibLib.handle, "g_free")
-  mustBind(g_malloc0, glibLib.handle, "g_malloc0")
-  mustBind(g_list_free, glibLib.handle, "g_list_free")
-  mustBind(g_slist_free, glibLib.handle, "g_slist_free")
-  mustBind(g_idle_add, glibLib.handle, "g_idle_add")
-  mustBind(g_source_remove, glibLib.handle, "g_source_remove")
-  mustBind(g_timeout_add, glibLib.handle, "g_timeout_add")
-  mustBind(g_main_context_default, glibLib.handle, "g_main_context_default")
-  mustBind(g_main_context_iteration, glibLib.handle, "g_main_context_iteration")
-  mustBind(g_main_context_wakeup, glibLib.handle, "g_main_context_wakeup")
-  mustBind(g_unix_fd_add, glibLib.handle, "g_unix_fd_add")
+  bindAll(glibLib.handle,
+    g_free, g_malloc0, g_list_free, g_slist_free, g_idle_add, g_source_remove,
+    g_timeout_add, g_main_context_default, g_main_context_iteration,
+    g_main_context_wakeup, g_unix_fd_add, g_bytes_new, g_bytes_unref,
+    g_variant_type_new, g_variant_type_free, g_variant_builder_new,
+    g_variant_builder_unref, g_variant_builder_end, g_variant_builder_add,
+    g_variant_new_string, g_variant_new_object_path, g_variant_new_int64,
+    g_variant_new_uint64, g_variant_new_int32, g_variant_new_uint32,
+    g_variant_new_boolean, g_variant_new_double, g_variant_new_tuple,
+    g_variant_get_child_value, g_variant_get_string, g_variant_get_int64,
+    g_variant_get_uint64, g_variant_get_uint32, g_variant_get_type_string,
+    g_variant_unref)
   bindOptional(g_utf8_validate, glibLib.handle, "g_utf8_validate")
-  mustBind(g_bytes_new, glibLib.handle, "g_bytes_new")
-  mustBind(g_bytes_unref, glibLib.handle, "g_bytes_unref")
 
-  mustBind(g_object_unref, gobjectLib.handle, "g_object_unref")
-  mustBind(g_object_ref, gobjectLib.handle, "g_object_ref")
-  mustBind(g_object_set, gobjectLib.handle, "g_object_set")
-  mustBind(g_signal_connect_data, gobjectLib.handle, "g_signal_connect_data")
-  mustBind(g_signal_handlers_disconnect_matched, gobjectLib.handle,
-           "g_signal_handlers_disconnect_matched")
-  mustBind(g_type_check_instance_is_a, gobjectLib.handle,
-           "g_type_check_instance_is_a")
-  mustBind(g_unix_input_stream_new, gioLib.handle, "g_unix_input_stream_new")
-  mustBind(g_memory_input_stream_new_from_bytes, gioLib.handle,
-           "g_memory_input_stream_new_from_bytes")
-  mustBind(g_bus_get_sync, gioLib.handle, "g_bus_get_sync")
-  mustBind(g_bus_own_name_on_connection, gioLib.handle,
-           "g_bus_own_name_on_connection")
-  mustBind(g_bus_unown_name, gioLib.handle, "g_bus_unown_name")
-  mustBind(g_dbus_node_info_new_for_xml, gioLib.handle,
-           "g_dbus_node_info_new_for_xml")
-  mustBind(g_dbus_node_info_lookup_interface, gioLib.handle,
-           "g_dbus_node_info_lookup_interface")
-  mustBind(g_dbus_node_info_unref, gioLib.handle, "g_dbus_node_info_unref")
-  mustBind(g_dbus_connection_register_object, gioLib.handle,
-           "g_dbus_connection_register_object")
-  mustBind(g_dbus_connection_unregister_object, gioLib.handle,
-           "g_dbus_connection_unregister_object")
-  mustBind(g_dbus_connection_emit_signal, gioLib.handle,
-           "g_dbus_connection_emit_signal")
-  mustBind(g_dbus_connection_call_sync, gioLib.handle,
-           "g_dbus_connection_call_sync")
-  mustBind(g_dbus_method_invocation_return_value, gioLib.handle,
-           "g_dbus_method_invocation_return_value")
-  mustBind(g_dbus_method_invocation_return_dbus_error, gioLib.handle,
-           "g_dbus_method_invocation_return_dbus_error")
-  mustBind(g_dbus_method_invocation_get_parameters, gioLib.handle,
-           "g_dbus_method_invocation_get_parameters")
-  mustBind(g_variant_type_new, glibLib.handle, "g_variant_type_new")
-  mustBind(g_variant_type_free, glibLib.handle, "g_variant_type_free")
-  mustBind(g_variant_builder_new, glibLib.handle, "g_variant_builder_new")
-  mustBind(g_variant_builder_unref, glibLib.handle, "g_variant_builder_unref")
-  mustBind(g_variant_builder_end, glibLib.handle, "g_variant_builder_end")
-  mustBind(g_variant_builder_add, glibLib.handle, "g_variant_builder_add")
-  mustBind(g_variant_new_string, glibLib.handle, "g_variant_new_string")
-  mustBind(g_variant_new_object_path, glibLib.handle, "g_variant_new_object_path")
-  mustBind(g_variant_new_int64, glibLib.handle, "g_variant_new_int64")
-  mustBind(g_variant_new_uint64, glibLib.handle, "g_variant_new_uint64")
-  mustBind(g_variant_new_int32, glibLib.handle, "g_variant_new_int32")
-  mustBind(g_variant_new_uint32, glibLib.handle, "g_variant_new_uint32")
-  mustBind(g_variant_new_boolean, glibLib.handle, "g_variant_new_boolean")
-  mustBind(g_variant_new_double, glibLib.handle, "g_variant_new_double")
-  mustBind(g_variant_new_tuple, glibLib.handle, "g_variant_new_tuple")
-  mustBind(g_variant_get_child_value, glibLib.handle, "g_variant_get_child_value")
-  mustBind(g_variant_get_string, glibLib.handle, "g_variant_get_string")
-  mustBind(g_variant_get_int64, glibLib.handle, "g_variant_get_int64")
-  mustBind(g_variant_get_uint64, glibLib.handle, "g_variant_get_uint64")
-  mustBind(g_variant_get_uint32, glibLib.handle, "g_variant_get_uint32")
-  mustBind(g_variant_get_type_string, glibLib.handle,
-           "g_variant_get_type_string")
-  mustBind(g_variant_unref, glibLib.handle, "g_variant_unref")
+  bindAll(gobjectLib.handle,
+    g_object_unref, g_object_ref, g_object_set, g_signal_connect_data,
+    g_signal_handlers_disconnect_matched, g_type_check_instance_is_a)
 
-  mustBind(gdk_screen_get_default, gdkLib.handle, "gdk_screen_get_default")
-  mustBind(gdk_screen_get_n_monitors, gdkLib.handle, "gdk_screen_get_n_monitors")
-  mustBind(gdk_screen_get_monitor_geometry, gdkLib.handle, "gdk_screen_get_monitor_geometry")
-  mustBind(gdk_screen_get_monitor_workarea, gdkLib.handle, "gdk_screen_get_monitor_workarea")
-  mustBind(gdk_screen_get_monitor_scale_factor, gdkLib.handle, "gdk_screen_get_monitor_scale_factor")
-  mustBind(gdk_screen_get_primary_monitor, gdkLib.handle, "gdk_screen_get_primary_monitor")
-  bindOptional(gdk_screen_get_monitor_model, gdkLib.handle, "gdk_screen_get_monitor_model")
-  bindOptional(gdk_screen_get_monitor_plug_name, gdkLib.handle, "gdk_screen_get_monitor_plug_name")
-  mustBind(gdk_screen_get_display, gdkLib.handle, "gdk_screen_get_display")
-  mustBind(gdk_display_get_default, gdkLib.handle, "gdk_display_get_default")
-  mustBind(gdk_display_get_default_seat, gdkLib.handle, "gdk_display_get_default_seat")
-  mustBind(gdk_seat_get_pointer, gdkLib.handle, "gdk_seat_get_pointer")
-  mustBind(gdk_device_get_position, gdkLib.handle, "gdk_device_get_position")
-  mustBind(gdk_event_get_event_type, gdkLib.handle, "gdk_event_get_event_type")
-  mustBind(gdk_event_get_coords, gdkLib.handle, "gdk_event_get_coords")
-  mustBind(gdk_event_get_keyval, gdkLib.handle, "gdk_event_get_keyval")
-  mustBind(gdk_event_get_state, gdkLib.handle, "gdk_event_get_state")
-  mustBind(gdk_event_get_scroll_deltas, gdkLib.handle, "gdk_event_get_scroll_deltas")
-  mustBind(gdk_event_get_scroll_direction, gdkLib.handle, "gdk_event_get_scroll_direction")
-  mustBind(gdk_event_get_button, gdkLib.handle, "gdk_event_get_button")
-  mustBind(gdk_keyval_name, gdkLib.handle, "gdk_keyval_name")
-  mustBind(gdk_keyval_to_unicode, gdkLib.handle, "gdk_keyval_to_unicode")
-  mustBind(gdk_unicode_to_keyval, gdkLib.handle, "gdk_unicode_to_keyval")
-  mustBind(gdk_atom_intern, gdkLib.handle, "gdk_atom_intern")
-  mustBind(gdk_window_get_state, gdkLib.handle, "gdk_window_get_state")
-  mustBind(gdk_window_get_scale_factor, gdkLib.handle, "gdk_window_get_scale_factor")
-  mustBind(gdk_window_is_visible, gdkLib.handle, "gdk_window_is_visible")
-  mustBind(gdk_get_default_root_window, gdkLib.handle,
-           "gdk_get_default_root_window")
-  mustBind(gdk_window_add_filter, gdkLib.handle, "gdk_window_add_filter")
-  mustBind(gdk_window_remove_filter, gdkLib.handle, "gdk_window_remove_filter")
-  bindOptional(gdk_x11_display_get_type, gdkLib.handle,
-               "gdk_x11_display_get_type")
-  bindOptional(gdk_x11_display_get_xdisplay, gdkLib.handle,
-               "gdk_x11_display_get_xdisplay")
-  bindOptional(gdk_x11_get_default_root_xwindow, gdkLib.handle,
-               "gdk_x11_get_default_root_xwindow")
+  bindAll(gioLib.handle,
+    g_unix_input_stream_new, g_memory_input_stream_new_from_bytes,
+    g_bus_get_sync, g_bus_own_name_on_connection, g_bus_unown_name,
+    g_dbus_node_info_new_for_xml, g_dbus_node_info_lookup_interface,
+    g_dbus_node_info_unref, g_dbus_connection_register_object,
+    g_dbus_connection_unregister_object, g_dbus_connection_emit_signal,
+    g_dbus_connection_call_sync, g_dbus_method_invocation_return_value,
+    g_dbus_method_invocation_return_dbus_error, g_dbus_method_invocation_get_parameters)
 
-  mustBind(gtk_init_check, gtkLib.handle, "gtk_init_check")
-  mustBind(gtk_main, gtkLib.handle, "gtk_main")
-  mustBind(gtk_main_quit, gtkLib.handle, "gtk_main_quit")
-  mustBind(gtk_main_level, gtkLib.handle, "gtk_main_level")
-  mustBind(gtk_get_current_event_time, gtkLib.handle,
-           "gtk_get_current_event_time")
-  mustBind(gtk_window_new, gtkLib.handle, "gtk_window_new")
-  mustBind(gtk_window_set_title, gtkLib.handle, "gtk_window_set_title")
-  bindOptional(gtk_window_set_default_icon_from_file, gtkLib.handle,
-               "gtk_window_set_default_icon_from_file")
-  mustBind(gtk_window_set_default_size, gtkLib.handle, "gtk_window_set_default_size")
-  mustBind(gtk_window_resize, gtkLib.handle, "gtk_window_resize")
-  mustBind(gtk_window_move, gtkLib.handle, "gtk_window_move")
-  mustBind(gtk_window_get_size, gtkLib.handle, "gtk_window_get_size")
-  mustBind(gtk_window_get_position, gtkLib.handle, "gtk_window_get_position")
-  mustBind(gtk_window_present, gtkLib.handle, "gtk_window_present")
-  mustBind(gtk_window_iconify, gtkLib.handle, "gtk_window_iconify")
-  mustBind(gtk_window_deiconify, gtkLib.handle, "gtk_window_deiconify")
-  mustBind(gtk_window_maximize, gtkLib.handle, "gtk_window_maximize")
-  mustBind(gtk_window_unmaximize, gtkLib.handle, "gtk_window_unmaximize")
-  mustBind(gtk_window_fullscreen, gtkLib.handle, "gtk_window_fullscreen")
-  mustBind(gtk_window_unfullscreen, gtkLib.handle, "gtk_window_unfullscreen")
-  mustBind(gtk_window_is_maximized, gtkLib.handle, "gtk_window_is_maximized")
-  mustBind(gtk_window_is_active, gtkLib.handle, "gtk_window_is_active")
-  mustBind(gtk_window_set_keep_above, gtkLib.handle, "gtk_window_set_keep_above")
-  mustBind(gtk_window_set_resizable, gtkLib.handle, "gtk_window_set_resizable")
-  mustBind(gtk_window_set_decorated, gtkLib.handle, "gtk_window_set_decorated")
-  mustBind(gtk_window_set_position, gtkLib.handle, "gtk_window_set_position")
-  mustBind(gtk_window_close, gtkLib.handle, "gtk_window_close")
-  mustBind(gtk_window_set_transient_for, gtkLib.handle, "gtk_window_set_transient_for")
-  mustBind(gtk_window_set_modal, gtkLib.handle, "gtk_window_set_modal")
-  mustBind(gtk_window_add_accel_group, gtkLib.handle, "gtk_window_add_accel_group")
-  mustBind(gtk_window_remove_accel_group, gtkLib.handle,
-           "gtk_window_remove_accel_group")
-  mustBind(gtk_widget_show_all, gtkLib.handle, "gtk_widget_show_all")
-  mustBind(gtk_widget_show, gtkLib.handle, "gtk_widget_show")
-  mustBind(gtk_widget_hide, gtkLib.handle, "gtk_widget_hide")
-  mustBind(gtk_widget_destroy, gtkLib.handle, "gtk_widget_destroy")
-  mustBind(gtk_widget_queue_draw, gtkLib.handle, "gtk_widget_queue_draw")
-  mustBind(gtk_widget_grab_focus, gtkLib.handle, "gtk_widget_grab_focus")
-  mustBind(gtk_widget_has_focus, gtkLib.handle, "gtk_widget_has_focus")
-  mustBind(gtk_widget_get_window, gtkLib.handle, "gtk_widget_get_window")
-  mustBind(gtk_widget_get_allocated_width, gtkLib.handle, "gtk_widget_get_allocated_width")
-  mustBind(gtk_widget_get_allocated_height, gtkLib.handle, "gtk_widget_get_allocated_height")
-  mustBind(gtk_widget_add_events, gtkLib.handle, "gtk_widget_add_events")
-  mustBind(gtk_widget_set_can_focus, gtkLib.handle, "gtk_widget_set_can_focus")
-  mustBind(gtk_widget_set_sensitive, gtkLib.handle, "gtk_widget_set_sensitive")
-  mustBind(gtk_widget_get_sensitive, gtkLib.handle, "gtk_widget_get_sensitive")
-  mustBind(gtk_widget_get_visible, gtkLib.handle, "gtk_widget_get_visible")
-  mustBind(gtk_widget_get_style_context, gtkLib.handle, "gtk_widget_get_style_context")
-  mustBind(gtk_widget_add_accelerator, gtkLib.handle, "gtk_widget_add_accelerator")
-  mustBind(gtk_drawing_area_new, gtkLib.handle, "gtk_drawing_area_new")
-  mustBind(gtk_container_add, gtkLib.handle, "gtk_container_add")
-  mustBind(gtk_box_new, gtkLib.handle, "gtk_box_new")
-  mustBind(gtk_box_pack_start, gtkLib.handle, "gtk_box_pack_start")
-  mustBind(gtk_box_reorder_child, gtkLib.handle, "gtk_box_reorder_child")
-  mustBind(gtk_menu_bar_new, gtkLib.handle, "gtk_menu_bar_new")
-  mustBind(gtk_menu_new, gtkLib.handle, "gtk_menu_new")
-  mustBind(gtk_menu_item_new_with_label, gtkLib.handle, "gtk_menu_item_new_with_label")
-  mustBind(gtk_check_menu_item_new_with_label, gtkLib.handle, "gtk_check_menu_item_new_with_label")
-  mustBind(gtk_separator_menu_item_new, gtkLib.handle, "gtk_separator_menu_item_new")
-  mustBind(gtk_menu_item_set_submenu, gtkLib.handle, "gtk_menu_item_set_submenu")
-  mustBind(gtk_menu_shell_append, gtkLib.handle, "gtk_menu_shell_append")
-  mustBind(gtk_check_menu_item_set_active, gtkLib.handle, "gtk_check_menu_item_set_active")
-  mustBind(gtk_check_menu_item_get_active, gtkLib.handle, "gtk_check_menu_item_get_active")
-  mustBind(gtk_menu_item_activate, gtkLib.handle, "gtk_menu_item_activate")
-  mustBind(gtk_status_icon_new, gtkLib.handle, "gtk_status_icon_new")
-  bindOptional(gtk_status_icon_new_from_file, gtkLib.handle,
-               "gtk_status_icon_new_from_file")
-  mustBind(gtk_status_icon_set_from_icon_name, gtkLib.handle,
-           "gtk_status_icon_set_from_icon_name")
-  bindOptional(gtk_status_icon_set_title, gtkLib.handle,
-               "gtk_status_icon_set_title")
-  mustBind(gtk_status_icon_set_tooltip_text, gtkLib.handle,
-           "gtk_status_icon_set_tooltip_text")
-  mustBind(gtk_status_icon_set_visible, gtkLib.handle,
-           "gtk_status_icon_set_visible")
-  mustBind(gtk_menu_popup, gtkLib.handle, "gtk_menu_popup")
-  bindOptional(gtk_menu_popup_at_pointer, gtkLib.handle,
-               "gtk_menu_popup_at_pointer")
-  mustBind(gtk_accel_group_new, gtkLib.handle, "gtk_accel_group_new")
-  mustBind(gtk_im_multicontext_new, gtkLib.handle, "gtk_im_multicontext_new")
-  mustBind(gtk_im_context_set_client_window, gtkLib.handle,
-           "gtk_im_context_set_client_window")
-  mustBind(gtk_im_context_focus_in, gtkLib.handle, "gtk_im_context_focus_in")
-  mustBind(gtk_im_context_focus_out, gtkLib.handle, "gtk_im_context_focus_out")
-  mustBind(gtk_im_context_reset, gtkLib.handle, "gtk_im_context_reset")
-  mustBind(gtk_im_context_filter_keypress, gtkLib.handle,
-           "gtk_im_context_filter_keypress")
-  mustBind(gtk_im_context_get_preedit_string, gtkLib.handle,
-           "gtk_im_context_get_preedit_string")
-  mustBind(gtk_im_context_set_surrounding, gtkLib.handle,
-           "gtk_im_context_set_surrounding")
-  bindOptional(gdk_window_set_cursor, gdkLib.handle, "gdk_window_set_cursor")
-  bindOptional(gdk_cursor_new_from_name, gdkLib.handle, "gdk_cursor_new_from_name")
-  mustBind(gtk_im_context_set_cursor_location, gtkLib.handle,
-           "gtk_im_context_set_cursor_location")
-  mustBind(gtk_im_context_set_use_preedit, gtkLib.handle,
-           "gtk_im_context_set_use_preedit")
-  mustBind(gtk_settings_get_default, gtkLib.handle, "gtk_settings_get_default")
-  bindOptional(gtk_style_context_get_color, gtkLib.handle, "gtk_style_context_get_color")
-  bindOptional(gtk_style_context_get_background_color, gtkLib.handle,
-               "gtk_style_context_get_background_color")
-  mustBind(gtk_file_chooser_native_new, gtkLib.handle, "gtk_file_chooser_native_new")
-  mustBind(gtk_native_dialog_run, gtkLib.handle, "gtk_native_dialog_run")
-  mustBind(gtk_native_dialog_destroy, gtkLib.handle, "gtk_native_dialog_destroy")
-  mustBind(gtk_file_chooser_set_current_folder, gtkLib.handle, "gtk_file_chooser_set_current_folder")
-  mustBind(gtk_file_chooser_set_current_name, gtkLib.handle, "gtk_file_chooser_set_current_name")
-  mustBind(gtk_file_chooser_set_select_multiple, gtkLib.handle, "gtk_file_chooser_set_select_multiple")
-  mustBind(gtk_file_chooser_get_filename, gtkLib.handle, "gtk_file_chooser_get_filename")
-  mustBind(gtk_file_chooser_get_filenames, gtkLib.handle, "gtk_file_chooser_get_filenames")
-  mustBind(gtk_file_chooser_add_filter, gtkLib.handle, "gtk_file_chooser_add_filter")
-  mustBind(gtk_file_filter_new, gtkLib.handle, "gtk_file_filter_new")
-  mustBind(gtk_file_filter_set_name, gtkLib.handle, "gtk_file_filter_set_name")
-  mustBind(gtk_file_filter_add_pattern, gtkLib.handle, "gtk_file_filter_add_pattern")
-  mustBind(gtk_dialog_new, gtkLib.handle, "gtk_dialog_new")
-  mustBind(gtk_dialog_add_button, gtkLib.handle, "gtk_dialog_add_button")
-  mustBind(gtk_dialog_run, gtkLib.handle, "gtk_dialog_run")
-  gtk_dialog_get_content_area.mustBind(gtkLib.handle, "gtk_dialog_get_content_area")
-  mustBind(gtk_label_new, gtkLib.handle, "gtk_label_new")
-  mustBind(gtk_label_set_line_wrap, gtkLib.handle, "gtk_label_set_line_wrap")
-  mustBind(gtk_label_set_max_width_chars, gtkLib.handle, "gtk_label_set_max_width_chars")
-  mustBind(gtk_clipboard_get, gtkLib.handle, "gtk_clipboard_get")
-  mustBind(gtk_clipboard_set_text, gtkLib.handle, "gtk_clipboard_set_text")
-  mustBind(gtk_clipboard_wait_for_text, gtkLib.handle, "gtk_clipboard_wait_for_text")
-  mustBind(gtk_clipboard_wait_for_image, gtkLib.handle, "gtk_clipboard_wait_for_image")
-  mustBind(gtk_clipboard_set_image, gtkLib.handle, "gtk_clipboard_set_image")
-  mustBind(gtk_clipboard_clear, gtkLib.handle, "gtk_clipboard_clear")
-  mustBind(gtk_clipboard_wait_for_contents, gtkLib.handle, "gtk_clipboard_wait_for_contents")
-  mustBind(gtk_clipboard_set_with_data, gtkLib.handle, "gtk_clipboard_set_with_data")
-  mustBind(gtk_selection_data_set, gtkLib.handle, "gtk_selection_data_set")
-  mustBind(gtk_selection_data_get_data, gtkLib.handle, "gtk_selection_data_get_data")
-  mustBind(gtk_selection_data_get_length, gtkLib.handle, "gtk_selection_data_get_length")
-  mustBind(gtk_selection_data_free, gtkLib.handle, "gtk_selection_data_free")
-  mustBind(gtk_selection_data_get_uris, gtkLib.handle, "gtk_selection_data_get_uris")
-  mustBind(gtk_selection_data_get_text, gtkLib.handle, "gtk_selection_data_get_text")
-  mustBind(gtk_drag_dest_set, gtkLib.handle, "gtk_drag_dest_set")
-  mustBind(gtk_drag_dest_find_target, gtkLib.handle, "gtk_drag_dest_find_target")
-  mustBind(gtk_drag_get_data, gtkLib.handle, "gtk_drag_get_data")
-  mustBind(gtk_drag_finish, gtkLib.handle, "gtk_drag_finish")
+  bindAll(gdkLib.handle,
+    gdk_screen_get_default, gdk_screen_get_n_monitors, gdk_screen_get_monitor_geometry,
+    gdk_screen_get_monitor_workarea, gdk_screen_get_monitor_scale_factor,
+    gdk_screen_get_primary_monitor, gdk_screen_get_display, gdk_display_get_default,
+    gdk_display_get_default_seat, gdk_seat_get_pointer, gdk_device_get_position,
+    gdk_event_get_event_type, gdk_event_get_coords, gdk_event_get_keyval,
+    gdk_event_get_state, gdk_event_get_scroll_deltas, gdk_event_get_scroll_direction,
+    gdk_event_get_button, gdk_keyval_name, gdk_keyval_to_unicode,
+    gdk_unicode_to_keyval, gdk_atom_intern, gdk_window_get_state,
+    gdk_window_get_scale_factor, gdk_window_is_visible,
+    gdk_get_default_root_window, gdk_window_add_filter, gdk_window_remove_filter)
+  bindAllOptional(gdkLib.handle,
+    gdk_screen_get_monitor_model, gdk_screen_get_monitor_plug_name,
+    gdk_x11_display_get_type, gdk_x11_display_get_xdisplay,
+    gdk_x11_get_default_root_xwindow, gdk_window_set_cursor,
+    gdk_cursor_new_from_name)
+
+  bindAll(gtkLib.handle,
+    gtk_init_check, gtk_main, gtk_main_quit, gtk_main_level,
+    gtk_get_current_event_time, gtk_window_new, gtk_window_set_title,
+    gtk_window_set_default_size, gtk_window_resize, gtk_window_move,
+    gtk_window_get_size, gtk_window_get_position, gtk_window_present,
+    gtk_window_iconify, gtk_window_deiconify, gtk_window_maximize,
+    gtk_window_unmaximize, gtk_window_fullscreen, gtk_window_unfullscreen,
+    gtk_window_is_maximized, gtk_window_is_active, gtk_window_set_keep_above,
+    gtk_window_set_resizable, gtk_window_set_decorated, gtk_window_set_position,
+    gtk_window_close, gtk_window_set_transient_for, gtk_window_set_modal,
+    gtk_window_add_accel_group, gtk_window_remove_accel_group,
+    gtk_widget_show_all, gtk_widget_show, gtk_widget_hide, gtk_widget_destroy,
+    gtk_widget_queue_draw, gtk_widget_grab_focus, gtk_widget_has_focus,
+    gtk_widget_get_window, gtk_widget_get_allocated_width,
+    gtk_widget_get_allocated_height, gtk_widget_add_events,
+    gtk_widget_set_can_focus, gtk_widget_set_sensitive, gtk_widget_get_sensitive,
+    gtk_widget_get_visible, gtk_widget_get_style_context,
+    gtk_widget_add_accelerator, gtk_drawing_area_new, gtk_container_add,
+    gtk_box_new, gtk_box_pack_start, gtk_box_reorder_child, gtk_menu_bar_new,
+    gtk_menu_new, gtk_menu_item_new_with_label, gtk_check_menu_item_new_with_label,
+    gtk_separator_menu_item_new, gtk_menu_item_set_submenu, gtk_menu_shell_append,
+    gtk_check_menu_item_set_active, gtk_check_menu_item_get_active,
+    gtk_menu_item_activate, gtk_status_icon_new, gtk_status_icon_set_from_icon_name,
+    gtk_status_icon_set_tooltip_text, gtk_status_icon_set_visible, gtk_menu_popup,
+    gtk_accel_group_new, gtk_im_multicontext_new, gtk_im_context_set_client_window,
+    gtk_im_context_focus_in, gtk_im_context_focus_out, gtk_im_context_reset,
+    gtk_im_context_filter_keypress, gtk_im_context_get_preedit_string,
+    gtk_im_context_set_surrounding, gtk_im_context_set_cursor_location,
+    gtk_im_context_set_use_preedit, gtk_settings_get_default,
+    gtk_file_chooser_native_new, gtk_native_dialog_run, gtk_native_dialog_destroy,
+    gtk_file_chooser_set_current_folder, gtk_file_chooser_set_current_name,
+    gtk_file_chooser_set_select_multiple, gtk_file_chooser_get_filename,
+    gtk_file_chooser_get_filenames, gtk_file_chooser_add_filter,
+    gtk_file_filter_new, gtk_file_filter_set_name, gtk_file_filter_add_pattern,
+    gtk_dialog_new, gtk_dialog_add_button, gtk_dialog_run,
+    gtk_dialog_get_content_area, gtk_label_new, gtk_label_set_line_wrap,
+    gtk_label_set_max_width_chars, gtk_clipboard_get, gtk_clipboard_set_text,
+    gtk_clipboard_wait_for_text, gtk_clipboard_wait_for_image,
+    gtk_clipboard_set_image, gtk_clipboard_clear, gtk_clipboard_wait_for_contents,
+    gtk_clipboard_set_with_data, gtk_selection_data_set,
+    gtk_selection_data_get_data, gtk_selection_data_get_length,
+    gtk_selection_data_free, gtk_selection_data_get_uris,
+    gtk_selection_data_get_text, gtk_drag_dest_set, gtk_drag_dest_find_target,
+    gtk_drag_get_data, gtk_drag_finish)
+  bindAllOptional(gtkLib.handle,
+    gtk_window_set_default_icon_from_file, gtk_status_icon_new_from_file,
+    gtk_status_icon_set_title, gtk_menu_popup_at_pointer,
+    gtk_style_context_get_color, gtk_style_context_get_background_color)
 
   gtkLoaded = true
 
@@ -489,11 +330,8 @@ proc ensureX11*(): bool =
   if x11Lib.handle == nil:
     return false
   try:
-    mustBind(XKeysymToKeycode, x11Lib.handle, "XKeysymToKeycode")
-    mustBind(XGrabKey, x11Lib.handle, "XGrabKey")
-    mustBind(XUngrabKey, x11Lib.handle, "XUngrabKey")
-    mustBind(XSync, x11Lib.handle, "XSync")
-    mustBind(XSetErrorHandler, x11Lib.handle, "XSetErrorHandler")
+    bindAll(x11Lib.handle,
+      XKeysymToKeycode, XGrabKey, XUngrabKey, XSync, XSetErrorHandler)
   except BackendError:
     return false
   xtstLib = openGroup("libXtst.so.6|libXtst.so")

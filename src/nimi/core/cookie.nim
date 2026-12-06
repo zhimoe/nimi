@@ -5,21 +5,13 @@
 
 import ../platform/contract
 
-type
-  Cookie* = object
-    name*, value*, domain*, path*: string
-    secure*, httpOnly*: bool
+type Cookie* = PlatformCookie
 
 proc cookies*(cb: proc(cookies: seq[Cookie])) =
   if currentBackend == nil or currentBackend.getCookies == nil:
     cb(@[])
     return
-  currentBackend.getCookies(proc(list: seq[PlatformCookie]) =
-    var resultList: seq[Cookie]
-    for c in list:
-      resultList.add Cookie(name: c.name, value: c.value, domain: c.domain,
-                            path: c.path, secure: c.secure, httpOnly: c.httpOnly)
-    cb(resultList))
+  currentBackend.getCookies(cb)
 
 proc clearCookies*(cb: proc() = nil) =
   if currentBackend != nil and currentBackend.clearCookies != nil:

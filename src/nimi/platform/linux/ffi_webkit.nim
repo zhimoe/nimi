@@ -129,123 +129,58 @@ proc ensureWebKit*(): bool =
   if soupLib.handle == nil:
     return false
   try:
-    mustBind(webkit_user_content_manager_new, webkitLib.handle,
-             "webkit_user_content_manager_new")
-    mustBind(webkit_user_content_manager_register_script_message_handler,
-             webkitLib.handle, "webkit_user_content_manager_register_script_message_handler")
-    mustBind(webkit_user_script_new, webkitLib.handle, "webkit_user_script_new")
-    mustBind(webkit_user_script_unref, webkitLib.handle, "webkit_user_script_unref")
-    mustBind(webkit_user_content_manager_add_script, webkitLib.handle,
-             "webkit_user_content_manager_add_script")
-    mustBind(webkit_web_view_new_with_user_content_manager, webkitLib.handle,
-             "webkit_web_view_new_with_user_content_manager")
-    mustBind(webkit_web_view_new_with_context, webkitLib.handle,
-             "webkit_web_view_new_with_context")
-    mustBind(webkit_web_view_get_user_content_manager, webkitLib.handle,
-             "webkit_web_view_get_user_content_manager")
-    mustBind(webkit_web_context_new_ephemeral, webkitLib.handle,
-             "webkit_web_context_new_ephemeral")
-    mustBind(webkit_web_view_load_html, webkitLib.handle, "webkit_web_view_load_html")
-    mustBind(webkit_web_view_load_uri, webkitLib.handle, "webkit_web_view_load_uri")
-    mustBind(webkit_web_view_evaluate_javascript, webkitLib.handle,
-             "webkit_web_view_evaluate_javascript")
-    mustBind(webkit_web_view_evaluate_javascript_finish, webkitLib.handle,
-             "webkit_web_view_evaluate_javascript_finish")
-    mustBind(webkit_web_view_call_async_javascript_function, webkitLib.handle,
-                 "webkit_web_view_call_async_javascript_function")
-    mustBind(webkit_web_view_call_async_javascript_function_finish,
-                 webkitLib.handle,
-                 "webkit_web_view_call_async_javascript_function_finish")
-    mustBind(webkit_web_view_get_title, webkitLib.handle, "webkit_web_view_get_title")
-    mustBind(webkit_web_view_get_uri, webkitLib.handle, "webkit_web_view_get_uri")
-    mustBind(webkit_navigation_policy_decision_get_navigation_action, webkitLib.handle,
-             "webkit_navigation_policy_decision_get_navigation_action")
-    mustBind(webkit_navigation_action_get_request, webkitLib.handle,
-             "webkit_navigation_action_get_request")
-    mustBind(webkit_navigation_action_is_user_gesture, webkitLib.handle,
-             "webkit_navigation_action_is_user_gesture")
-    mustBind(webkit_uri_request_get_uri, webkitLib.handle, "webkit_uri_request_get_uri")
-    mustBind(webkit_policy_decision_ignore, webkitLib.handle, "webkit_policy_decision_ignore")
-    mustBind(webkit_policy_decision_download, webkitLib.handle, "webkit_policy_decision_download")
-    mustBind(webkit_response_policy_decision_is_mime_type_supported, webkitLib.handle,
-             "webkit_response_policy_decision_is_mime_type_supported")
-    bindOptional(webkit_response_policy_decision_is_main_frame_main_resource,
-                 webkitLib.handle, "webkit_response_policy_decision_is_main_frame_main_resource")
-    mustBind(webkit_permission_request_allow, webkitLib.handle, "webkit_permission_request_allow")
-    mustBind(webkit_permission_request_deny, webkitLib.handle, "webkit_permission_request_deny")
-    mustBind(webkit_user_media_permission_request_get_type, webkitLib.handle,
-             "webkit_user_media_permission_request_get_type")
-    mustBind(webkit_geolocation_permission_request_get_type, webkitLib.handle,
-             "webkit_geolocation_permission_request_get_type")
-    mustBind(webkit_notification_permission_request_get_type, webkitLib.handle,
-             "webkit_notification_permission_request_get_type")
-    mustBind(webkit_user_media_permission_is_for_audio_device, webkitLib.handle,
-             "webkit_user_media_permission_is_for_audio_device")
-    mustBind(webkit_user_media_permission_is_for_video_device, webkitLib.handle,
-             "webkit_user_media_permission_is_for_video_device")
-    mustBind(webkit_download_get_web_view, webkitLib.handle, "webkit_download_get_web_view")
-    mustBind(webkit_download_get_request, webkitLib.handle, "webkit_download_get_request")
-    mustBind(webkit_download_set_destination, webkitLib.handle, "webkit_download_set_destination")
-    mustBind(webkit_download_cancel, webkitLib.handle, "webkit_download_cancel")
-    mustBind(webkit_web_context_get_default, webkitLib.handle,
-             "webkit_web_context_get_default")
-    mustBind(webkit_web_context_register_uri_scheme, webkitLib.handle,
-             "webkit_web_context_register_uri_scheme")
-    mustBind(webkit_web_context_get_security_manager, webkitLib.handle,
-             "webkit_web_context_get_security_manager")
-    mustBind(webkit_security_manager_register_uri_scheme_as_secure, webkitLib.handle,
-             "webkit_security_manager_register_uri_scheme_as_secure")
-    mustBind(webkit_security_manager_register_uri_scheme_as_cors_enabled,
-             webkitLib.handle,
-             "webkit_security_manager_register_uri_scheme_as_cors_enabled")
-    mustBind(webkit_uri_scheme_request_get_web_view, webkitLib.handle,
-             "webkit_uri_scheme_request_get_web_view")
-    mustBind(webkit_uri_scheme_request_get_uri, webkitLib.handle,
-             "webkit_uri_scheme_request_get_uri")
-    bindOptional(webkit_uri_scheme_request_get_http_method, webkitLib.handle,
-                 "webkit_uri_scheme_request_get_http_method")
-    bindOptional(webkit_uri_scheme_request_get_http_headers, webkitLib.handle,
-                 "webkit_uri_scheme_request_get_http_headers")
-    mustBind(webkit_uri_scheme_request_finish, webkitLib.handle,
-             "webkit_uri_scheme_request_finish")
-    bindOptional(webkit_uri_scheme_request_finish_with_response, webkitLib.handle,
-                 "webkit_uri_scheme_request_finish_with_response")
-    bindOptional(webkit_uri_scheme_response_new, webkitLib.handle,
-                 "webkit_uri_scheme_response_new")
-    bindOptional(webkit_uri_scheme_response_set_status, webkitLib.handle,
-                 "webkit_uri_scheme_response_set_status")
-    bindOptional(webkit_uri_scheme_response_set_content_type, webkitLib.handle,
-                 "webkit_uri_scheme_response_set_content_type")
-    bindOptional(webkit_uri_scheme_response_set_http_headers, webkitLib.handle,
-                 "webkit_uri_scheme_response_set_http_headers")
-    bindOptional(soup_message_headers_new, soupLib.handle,
-                 "soup_message_headers_new")
-    bindOptional(soup_message_headers_append, soupLib.handle,
-                 "soup_message_headers_append")
-    bindOptional(soup_message_headers_get_one, soupLib.handle,
-                 "soup_message_headers_get_one")
-    mustBind(webkit_javascript_result_get_js_value, webkitLib.handle,
-             "webkit_javascript_result_get_js_value")
+    bindAll(webkitLib.handle,
+      webkit_user_content_manager_new,
+      webkit_user_content_manager_register_script_message_handler,
+      webkit_user_script_new, webkit_user_script_unref,
+      webkit_user_content_manager_add_script,
+      webkit_web_view_new_with_user_content_manager,
+      webkit_web_view_new_with_context, webkit_web_view_get_user_content_manager,
+      webkit_web_context_new_ephemeral, webkit_web_view_load_html,
+      webkit_web_view_load_uri, webkit_web_view_evaluate_javascript,
+      webkit_web_view_evaluate_javascript_finish,
+      webkit_web_view_call_async_javascript_function,
+      webkit_web_view_call_async_javascript_function_finish,
+      webkit_web_view_get_title, webkit_web_view_get_uri,
+      webkit_navigation_policy_decision_get_navigation_action,
+      webkit_navigation_action_get_request, webkit_navigation_action_is_user_gesture,
+      webkit_uri_request_get_uri, webkit_policy_decision_ignore,
+      webkit_policy_decision_download,
+      webkit_response_policy_decision_is_mime_type_supported,
+      webkit_permission_request_allow, webkit_permission_request_deny,
+      webkit_user_media_permission_request_get_type,
+      webkit_geolocation_permission_request_get_type,
+      webkit_notification_permission_request_get_type,
+      webkit_user_media_permission_is_for_audio_device,
+      webkit_user_media_permission_is_for_video_device,
+      webkit_download_get_web_view, webkit_download_get_request,
+      webkit_download_set_destination, webkit_download_cancel,
+      webkit_web_context_get_default, webkit_web_context_register_uri_scheme,
+      webkit_web_context_get_security_manager,
+      webkit_security_manager_register_uri_scheme_as_secure,
+      webkit_security_manager_register_uri_scheme_as_cors_enabled,
+      webkit_uri_scheme_request_get_web_view, webkit_uri_scheme_request_get_uri,
+      webkit_uri_scheme_request_finish, webkit_javascript_result_get_js_value,
+      webkit_web_context_get_cookie_manager,
+      webkit_cookie_manager_delete_all_cookies, webkit_cookie_manager_add_cookie)
+    bindAllOptional(webkitLib.handle,
+      webkit_response_policy_decision_is_main_frame_main_resource,
+      webkit_uri_scheme_request_get_http_method,
+      webkit_uri_scheme_request_get_http_headers,
+      webkit_uri_scheme_request_finish_with_response,
+      webkit_uri_scheme_response_new, webkit_uri_scheme_response_set_status,
+      webkit_uri_scheme_response_set_content_type,
+      webkit_uri_scheme_response_set_http_headers,
+      webkit_cookie_manager_get_all_cookies,
+      webkit_cookie_manager_get_all_cookies_finish)
     mustBind(jsc_value_to_string, jscLib.handle, "jsc_value_to_string")
-    mustBind(webkit_web_context_get_cookie_manager, webkitLib.handle,
-             "webkit_web_context_get_cookie_manager")
-    mustBind(webkit_cookie_manager_delete_all_cookies, webkitLib.handle,
-             "webkit_cookie_manager_delete_all_cookies")
-    mustBind(webkit_cookie_manager_add_cookie, webkitLib.handle,
-             "webkit_cookie_manager_add_cookie")
-    bindOptional(webkit_cookie_manager_get_all_cookies, webkitLib.handle,
-                 "webkit_cookie_manager_get_all_cookies")
-    bindOptional(webkit_cookie_manager_get_all_cookies_finish, webkitLib.handle,
-                 "webkit_cookie_manager_get_all_cookies_finish")
-    mustBind(soup_cookie_new, soupLib.handle, "soup_cookie_new")
-    mustBind(soup_cookie_get_name, soupLib.handle, "soup_cookie_get_name")
-    mustBind(soup_cookie_get_value, soupLib.handle, "soup_cookie_get_value")
-    mustBind(soup_cookie_get_domain, soupLib.handle, "soup_cookie_get_domain")
-    mustBind(soup_cookie_get_path, soupLib.handle, "soup_cookie_get_path")
-    mustBind(soup_cookie_get_secure, soupLib.handle, "soup_cookie_get_secure")
-    mustBind(soup_cookie_get_http_only, soupLib.handle,
-             "soup_cookie_get_http_only")
-    mustBind(soup_cookie_free, soupLib.handle, "soup_cookie_free")
+    bindAll(soupLib.handle,
+      soup_cookie_new, soup_cookie_get_name, soup_cookie_get_value,
+      soup_cookie_get_domain, soup_cookie_get_path, soup_cookie_get_secure,
+      soup_cookie_get_http_only, soup_cookie_free)
+    bindAllOptional(soupLib.handle,
+      soup_message_headers_new, soup_message_headers_append,
+      soup_message_headers_get_one)
   except BackendError:
     return false
   webkitAvailable = true

@@ -182,86 +182,38 @@ proc setTitle*(w: Window, title: string) =
 proc title*(w: Window): string =
   w.options.title
 
-proc show*(w: Window) =
-  if not w.closed and w.native != nil:
-    w.native.show()
+template nativeCall(w: Window, field: untyped, args: varargs[untyped]) =
+  if w != nil and not w.closed and w.native != nil and w.native.field != nil:
+    w.native.field(args)
 
-proc hide*(w: Window) =
-  if not w.closed and w.native != nil and w.native.hide != nil:
-    w.native.hide()
+template nativeQuery(w: Window, field: untyped): bool =
+  w != nil and not w.closed and w.native != nil and w.native.field != nil and w.native.field()
 
-proc focus*(w: Window) =
-  if w != nil and not w.closed and w.native != nil and w.native.focus != nil:
-    w.native.focus()
-
-proc center*(w: Window) =
-  if w != nil and not w.closed and w.native != nil and w.native.center != nil:
-    w.native.center()
-
-proc minimize*(w: Window) =
-  if w != nil and not w.closed and w.native != nil and w.native.minimize != nil:
-    w.native.minimize()
-
-proc deminimize*(w: Window) =
-  if w != nil and not w.closed and w.native != nil and w.native.deminimize != nil:
-    w.native.deminimize()
-
-proc zoom*(w: Window) =
-  if w != nil and not w.closed and w.native != nil and w.native.zoom != nil:
-    w.native.zoom()
-
-proc toggleFullScreen*(w: Window) =
-  if w != nil and not w.closed and w.native != nil and w.native.toggleFullScreen != nil:
-    w.native.toggleFullScreen()
-
-proc isFullScreen*(w: Window): bool =
-  if w != nil and not w.closed and w.native != nil and w.native.isFullScreen != nil:
-    result = w.native.isFullScreen()
-
-proc isFocused*(w: Window): bool =
-  if w != nil and not w.closed and w.native != nil and w.native.isFocused != nil:
-    result = w.native.isFocused()
-
-proc isVisible*(w: Window): bool =
-  not w.isClosed() and w.native != nil and w.native.isVisible != nil and w.native.isVisible()
-
-proc isMinimized*(w: Window): bool =
-  not w.isClosed() and w.native != nil and w.native.isMinimized != nil and w.native.isMinimized()
-
-proc isMaximized*(w: Window): bool =
-  not w.isClosed() and w.native != nil and w.native.isMaximized != nil and w.native.isMaximized()
-
-proc setSize*(w: Window, width, height: int) =
-  if w != nil and not w.closed and w.native != nil and w.native.setSize != nil:
-    w.native.setSize(width, height)
-
-proc setPosition*(w: Window, x, y: int) =
-  if w != nil and not w.closed and w.native != nil and w.native.setPosition != nil:
-    w.native.setPosition(x, y)
-
-proc setResizable*(w: Window, resizable: bool) =
-  if w != nil and not w.closed and w.native != nil and w.native.setResizable != nil:
-    w.native.setResizable(resizable)
+proc show*(w: Window) = nativeCall(w, show)
+proc hide*(w: Window) = nativeCall(w, hide)
+proc focus*(w: Window) = nativeCall(w, focus)
+proc center*(w: Window) = nativeCall(w, center)
+proc minimize*(w: Window) = nativeCall(w, minimize)
+proc deminimize*(w: Window) = nativeCall(w, deminimize)
+proc zoom*(w: Window) = nativeCall(w, zoom)
+proc toggleFullScreen*(w: Window) = nativeCall(w, toggleFullScreen)
+proc isFullScreen*(w: Window): bool = nativeQuery(w, isFullScreen)
+proc isFocused*(w: Window): bool = nativeQuery(w, isFocused)
+proc isVisible*(w: Window): bool = nativeQuery(w, isVisible)
+proc isMinimized*(w: Window): bool = nativeQuery(w, isMinimized)
+proc isMaximized*(w: Window): bool = nativeQuery(w, isMaximized)
+proc setSize*(w: Window, width, height: int) = nativeCall(w, setSize, width, height)
+proc setPosition*(w: Window, x, y: int) = nativeCall(w, setPosition, x, y)
+proc setResizable*(w: Window, resizable: bool) = nativeCall(w, setResizable, resizable)
+proc setDarkAppearance*(w: Window, dark: bool) = nativeCall(w, setAppearance, dark)
+proc setAlwaysOnTop*(w: Window, always: bool) = nativeCall(w, setAlwaysOnTop, always)
+proc setCursor*(w: Window, cursor: CursorShape) = nativeCall(w, setCursor, cursor)
 
 proc getSize*(w: Window): tuple[width, height: int] =
-  if w != nil and not w.closed and w.native != nil and w.native.getSize != nil:
-    w.native.getSize(result.width, result.height)
+  nativeCall(w, getSize, result.width, result.height)
 
 proc getPosition*(w: Window): tuple[x, y: int] =
-  if w != nil and not w.closed and w.native != nil and w.native.getPosition != nil:
-    w.native.getPosition(result.x, result.y)
-
-proc setDarkAppearance*(w: Window, dark: bool) =
-  if w != nil and not w.closed and w.native != nil and w.native.setAppearance != nil:
-    w.native.setAppearance(dark)
-
-proc setAlwaysOnTop*(w: Window, always: bool) =
-  if w != nil and not w.closed and w.native != nil and w.native.setAlwaysOnTop != nil:
-    w.native.setAlwaysOnTop(always)
-
-proc setCursor*(w: Window, cursor: CursorShape) =
-  if w != nil and not w.closed and w.native != nil and w.native.setCursor != nil:
-    w.native.setCursor(cursor)
+  nativeCall(w, getPosition, result.x, result.y)
 
 proc popupMenu*(w: Window, m: Menu, x: int = -1, y: int = -1) =
   ## Open a native context menu anchored at `(x, y)` in logical client coordinates

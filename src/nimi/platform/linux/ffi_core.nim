@@ -1,6 +1,6 @@
 ## Dynamic bindings for GLib, GObject, GIO, Cairo, Pango, GdkPixbuf, and libnotify.
 
-import std/[dynlib, strutils]
+import std/[dynlib, macros, strutils]
 
 import ../contract
 
@@ -76,6 +76,20 @@ template mustBind*(dst: untyped, lib: LibHandle, symbol: string) =
 
 template bindOptional*(dst: untyped, lib: LibHandle, symbol: string) =
   dst = cast[typeof(dst)](symAddr(lib, symbol.cstring))
+
+macro bindAll*(lib: typed, syms: varargs[untyped]): untyped =
+  result = newStmtList()
+  for s in syms:
+    let nameLit = newLit(s.strVal)
+    result.add quote do:
+      mustBind(`s`, `lib`, `nameLit`)
+
+macro bindAllOptional*(lib: typed, syms: varargs[untyped]): untyped =
+  result = newStmtList()
+  for s in syms:
+    let nameLit = newLit(s.strVal)
+    result.add quote do:
+      bindOptional(`s`, `lib`, `nameLit`)
 
 # --- GLib / GObject / GIO --------------------------------------------------
 
@@ -262,15 +276,12 @@ proc ensureCore*() =
   glibLib = openGroup("libglib-2.0.so.0|libglib-2.0.so")
   if glibLib.handle == nil:
     raise loadFailed("libglib-2.0.so.0")
-  mustBind(g_free, glibLib.handle, "g_free")
-  mustBind(g_strfreev, glibLib.handle, "g_strfreev")
+  bindAll(glibLib.handle, g_free, g_strfreev, g_malloc0)
   bindOptional(g_error_free, glibLib.handle, "g_error_free")
-  mustBind(g_malloc0, glibLib.handle, "g_malloc0")
   gobjectLib = openGroup("libgobject-2.0.so.0|libgobject-2.0.so")
   if gobjectLib.handle == nil:
     raise loadFailed("libgobject-2.0.so.0")
-  mustBind(g_object_unref, gobjectLib.handle, "g_object_unref")
-  mustBind(g_object_ref, gobjectLib.handle, "g_object_ref")
+  bindAll(gobjectLib.handle, g_object_unref, g_object_ref)
   cairoLib = openGroup("libcairo.so.2|libcairo.so")
   if cairoLib.handle == nil:
     raise loadFailed("libcairo.so.2")
@@ -284,79 +295,36 @@ proc ensureCore*() =
   if pixbufLib.handle == nil:
     raise loadFailed("libgdk_pixbuf-2.0.so.0")
 
-  mustBind(cairo_image_surface_create, cairoLib.handle, "cairo_image_surface_create")
-  mustBind(cairo_create, cairoLib.handle, "cairo_create")
-  mustBind(cairo_destroy, cairoLib.handle, "cairo_destroy")
-  mustBind(cairo_surface_destroy, cairoLib.handle, "cairo_surface_destroy")
-  mustBind(cairo_surface_write_to_png, cairoLib.handle, "cairo_surface_write_to_png")
-  mustBind(cairo_surface_flush, cairoLib.handle, "cairo_surface_flush")
-  mustBind(cairo_surface_mark_dirty, cairoLib.handle, "cairo_surface_mark_dirty")
-  mustBind(cairo_surface_status, cairoLib.handle, "cairo_surface_status")
-  mustBind(cairo_image_surface_get_data, cairoLib.handle, "cairo_image_surface_get_data")
-  mustBind(cairo_image_surface_get_stride, cairoLib.handle, "cairo_image_surface_get_stride")
-  mustBind(cairo_image_surface_get_width, cairoLib.handle, "cairo_image_surface_get_width")
-  mustBind(cairo_image_surface_get_height, cairoLib.handle, "cairo_image_surface_get_height")
-  mustBind(cairo_set_source_rgba, cairoLib.handle, "cairo_set_source_rgba")
-  mustBind(cairo_rectangle, cairoLib.handle, "cairo_rectangle")
-  mustBind(cairo_fill, cairoLib.handle, "cairo_fill")
-  mustBind(cairo_paint, cairoLib.handle, "cairo_paint")
-  mustBind(cairo_save, cairoLib.handle, "cairo_save")
-  mustBind(cairo_restore, cairoLib.handle, "cairo_restore")
-  mustBind(cairo_clip, cairoLib.handle, "cairo_clip")
-  mustBind(cairo_new_path, cairoLib.handle, "cairo_new_path")
-  mustBind(cairo_new_sub_path, cairoLib.handle, "cairo_new_sub_path")
-  mustBind(cairo_move_to, cairoLib.handle, "cairo_move_to")
-  mustBind(cairo_line_to, cairoLib.handle, "cairo_line_to")
-  mustBind(cairo_close_path, cairoLib.handle, "cairo_close_path")
-  mustBind(cairo_arc, cairoLib.handle, "cairo_arc")
-  mustBind(cairo_translate, cairoLib.handle, "cairo_translate")
-  mustBind(cairo_scale, cairoLib.handle, "cairo_scale")
-  mustBind(cairo_transform, cairoLib.handle, "cairo_transform")
-  mustBind(cairo_set_matrix, cairoLib.handle, "cairo_set_matrix")
-  mustBind(cairo_identity_matrix, cairoLib.handle, "cairo_identity_matrix")
-  mustBind(cairo_set_source_surface, cairoLib.handle, "cairo_set_source_surface")
-  mustBind(cairo_pattern_create_for_surface, cairoLib.handle, "cairo_pattern_create_for_surface")
-  mustBind(cairo_pattern_set_matrix, cairoLib.handle, "cairo_pattern_set_matrix")
-  mustBind(cairo_pattern_set_filter, cairoLib.handle, "cairo_pattern_set_filter")
-  mustBind(cairo_set_source, cairoLib.handle, "cairo_set_source")
-  mustBind(cairo_pattern_destroy, cairoLib.handle, "cairo_pattern_destroy")
-  mustBind(cairo_paint_with_alpha, cairoLib.handle, "cairo_paint_with_alpha")
+  bindAll(cairoLib.handle,
+    cairo_image_surface_create, cairo_create, cairo_destroy, cairo_surface_destroy,
+    cairo_surface_write_to_png, cairo_surface_flush, cairo_surface_mark_dirty,
+    cairo_surface_status, cairo_image_surface_get_data, cairo_image_surface_get_stride,
+    cairo_image_surface_get_width, cairo_image_surface_get_height, cairo_set_source_rgba,
+    cairo_rectangle, cairo_fill, cairo_paint, cairo_save, cairo_restore, cairo_clip,
+    cairo_new_path, cairo_new_sub_path, cairo_move_to, cairo_line_to, cairo_close_path,
+    cairo_arc, cairo_translate, cairo_scale, cairo_transform, cairo_set_matrix,
+    cairo_identity_matrix, cairo_set_source_surface, cairo_pattern_create_for_surface,
+    cairo_pattern_set_matrix, cairo_pattern_set_filter, cairo_set_source,
+    cairo_pattern_destroy, cairo_paint_with_alpha)
 
-  mustBind(pango_font_description_new, pangoLib.handle, "pango_font_description_new")
-  mustBind(pango_font_description_free, pangoLib.handle, "pango_font_description_free")
-  mustBind(pango_font_description_set_family, pangoLib.handle, "pango_font_description_set_family")
-  mustBind(pango_font_description_set_absolute_size, pangoLib.handle, "pango_font_description_set_absolute_size")
-  mustBind(pango_font_description_set_weight, pangoLib.handle, "pango_font_description_set_weight")
-  mustBind(pango_layout_set_text, pangoLib.handle, "pango_layout_set_text")
-  mustBind(pango_layout_set_font_description, pangoLib.handle, "pango_layout_set_font_description")
-  mustBind(pango_layout_set_single_paragraph_mode, pangoLib.handle, "pango_layout_set_single_paragraph_mode")
-  mustBind(pango_layout_set_width, pangoLib.handle, "pango_layout_set_width")
-  mustBind(pango_layout_get_extents, pangoLib.handle, "pango_layout_get_extents")
-  mustBind(pango_layout_get_baseline, pangoLib.handle, "pango_layout_get_baseline")
-  mustBind(pango_layout_get_context, pangoLib.handle, "pango_layout_get_context")
-  mustBind(pango_context_get_metrics, pangoLib.handle, "pango_context_get_metrics")
-  mustBind(pango_font_metrics_get_ascent, pangoLib.handle, "pango_font_metrics_get_ascent")
-  mustBind(pango_font_metrics_get_descent, pangoLib.handle, "pango_font_metrics_get_descent")
+  bindAll(pangoLib.handle,
+    pango_font_description_new, pango_font_description_free, pango_font_description_set_family,
+    pango_font_description_set_absolute_size, pango_font_description_set_weight,
+    pango_layout_set_text, pango_layout_set_font_description,
+    pango_layout_set_single_paragraph_mode, pango_layout_set_width, pango_layout_get_extents,
+    pango_layout_get_baseline, pango_layout_get_context, pango_context_get_metrics,
+    pango_font_metrics_get_ascent, pango_font_metrics_get_descent, pango_font_metrics_unref)
   bindOptional(pango_font_metrics_get_height, pangoLib.handle, "pango_font_metrics_get_height")
-  mustBind(pango_font_metrics_unref, pangoLib.handle, "pango_font_metrics_unref")
 
-  mustBind(pango_cairo_create_layout, pangocairoLib.handle, "pango_cairo_create_layout")
-  mustBind(pango_cairo_update_layout, pangocairoLib.handle, "pango_cairo_update_layout")
-  mustBind(pango_cairo_show_layout, pangocairoLib.handle, "pango_cairo_show_layout")
+  bindAll(pangocairoLib.handle,
+    pango_cairo_create_layout, pango_cairo_update_layout, pango_cairo_show_layout)
 
-  mustBind(gdk_pixbuf_new_from_file, pixbufLib.handle, "gdk_pixbuf_new_from_file")
-  mustBind(gdk_pixbuf_loader_new_with_type, pixbufLib.handle, "gdk_pixbuf_loader_new_with_type")
-  mustBind(gdk_pixbuf_loader_write, pixbufLib.handle, "gdk_pixbuf_loader_write")
-  mustBind(gdk_pixbuf_loader_close, pixbufLib.handle, "gdk_pixbuf_loader_close")
-  mustBind(gdk_pixbuf_loader_get_pixbuf, pixbufLib.handle, "gdk_pixbuf_loader_get_pixbuf")
-  mustBind(gdk_pixbuf_save_to_buffer, pixbufLib.handle, "gdk_pixbuf_save_to_buffer")
-  mustBind(gdk_pixbuf_new_subpixbuf, pixbufLib.handle, "gdk_pixbuf_new_subpixbuf")
-  mustBind(gdk_pixbuf_get_width, pixbufLib.handle, "gdk_pixbuf_get_width")
-  mustBind(gdk_pixbuf_get_height, pixbufLib.handle, "gdk_pixbuf_get_height")
-  mustBind(gdk_pixbuf_get_n_channels, pixbufLib.handle, "gdk_pixbuf_get_n_channels")
-  mustBind(gdk_pixbuf_get_rowstride, pixbufLib.handle, "gdk_pixbuf_get_rowstride")
-  mustBind(gdk_pixbuf_get_pixels, pixbufLib.handle, "gdk_pixbuf_get_pixels")
-  mustBind(gdk_pixbuf_get_has_alpha, pixbufLib.handle, "gdk_pixbuf_get_has_alpha")
+  bindAll(pixbufLib.handle,
+    gdk_pixbuf_new_from_file, gdk_pixbuf_loader_new_with_type, gdk_pixbuf_loader_write,
+    gdk_pixbuf_loader_close, gdk_pixbuf_loader_get_pixbuf, gdk_pixbuf_save_to_buffer,
+    gdk_pixbuf_new_subpixbuf, gdk_pixbuf_get_width, gdk_pixbuf_get_height,
+    gdk_pixbuf_get_n_channels, gdk_pixbuf_get_rowstride, gdk_pixbuf_get_pixels,
+    gdk_pixbuf_get_has_alpha)
   bindOptional(gdk_pixbuf_unref, pixbufLib.handle, "gdk_pixbuf_unref")
 
   coreLoaded = true
@@ -371,11 +339,9 @@ proc ensureNotify*(): bool =
   if notifyLib.handle == nil:
     return false
   try:
-    mustBind(notify_init, notifyLib.handle, "notify_init")
-    mustBind(notify_uninit, notifyLib.handle, "notify_uninit")
-    mustBind(notify_notification_new, notifyLib.handle, "notify_notification_new")
-    mustBind(notify_notification_show, notifyLib.handle, "notify_notification_show")
-    mustBind(notify_notification_add_action, notifyLib.handle, "notify_notification_add_action")
+    bindAll(notifyLib.handle,
+      notify_init, notify_uninit, notify_notification_new,
+      notify_notification_show, notify_notification_add_action)
   except BackendError:
     return false
   notifyAvailable = true
