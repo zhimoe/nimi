@@ -84,9 +84,11 @@ proc evictTail[K, V](c: var LruCache[K, V],
   c.freeSlots.add slot
 
 proc get*[K, V](c: var LruCache[K, V], key: K, outVal: var V): bool =
-  if not c.initialized or not c.index.hasKey(key):
+  if not c.initialized:
     return false
-  let slot = c.index[key]
+  let slot = c.index.getOrDefault(key, -1)
+  if slot < 0:
+    return false
   if slot != c.head:
     c.unlink(slot)
     c.linkHead(slot)
@@ -107,8 +109,9 @@ proc put*[K, V](c: var LruCache[K, V], key: K, val: V, sizeBytes: int64 = 0,
                 onEvict: proc(v: var V) {.closure.} = nil) =
   c.ensureInit()
   let itemBytes = max(0'i64, sizeBytes)
-  if c.index.hasKey(key):
-    let slot = c.index[key]
+  let existingSlot = c.index.getOrDefault(key, -1)
+  if existingSlot >= 0:
+    let slot = existingSlot
     c.totalBytes = max(0'i64, c.totalBytes - c.nodes[slot].sizeBytes)
     if onEvict != nil:
       onEvict(c.nodes[slot].val)

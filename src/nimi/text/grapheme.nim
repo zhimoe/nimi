@@ -49,6 +49,8 @@ proc between(value: int32, low, high: int32): bool {.inline.} =
 
 proc isExtend(cp: int32): bool =
   ## Extend + ZWNJ + emoji modifiers + variation selectors.
+  if cp < 0x0300:
+    return false
   between(cp, 0x0300, 0x036F) or between(cp, 0x0483, 0x0489) or
   between(cp, 0x0591, 0x05BD) or cp == 0x05BF or between(cp, 0x05C1, 0x05C2) or
   between(cp, 0x05C4, 0x05C5) or cp == 0x05C7 or
@@ -199,14 +201,25 @@ proc isControl(cp: int32): bool =
 proc graphemeBoundaries*(text: string): seq[int] =
   ## Byte offsets where a new grapheme cluster starts, always including 0 and
   ## text.len. Invalid UTF-8 bytes each form their own cluster.
-  result = @[0]
   if text.len == 0:
-    return
+    return @[0]
+  result = newSeqOfCap[int](text.len + 1)
+  result.add 0
   var index = 0
   var previous: DecodedRune
   var hasPrevious = false
   var regionalRun = 0
   while index < text.len:
+    let b0 = uint8(text[index])
+    if b0 < 0x80'u8:
+      if hasPrevious:
+        if not (previous.code == 0x0D and b0 == 0x0A'u8):
+          result.add index
+      regionalRun = 0
+      previous = DecodedRune(code: int32(b0), size: 1)
+      hasPrevious = true
+      inc index
+      continue
     let current = decodeRune(text, index)
     var boundary = true
     if hasPrevious:
@@ -262,6 +275,12 @@ proc localLineSlice(text: string, offset: int): tuple[start, finish: int] =
 proc graphemeStartAt*(text: string, offset: int): int =
   ## Largest cluster boundary at or before `offset`.
   let limit = max(0, min(offset, text.len))
+  if limit == 0 or limit == text.len:
+    return limit
+  let cur = uint8(text[limit])
+  let prev = uint8(text[limit - 1])
+  if cur < 0x80'u8 and prev < 0x80'u8 and not (prev == 0x0D'u8 and cur == 0x0A'u8):
+    return limit
   let (lineStart, lineEnd) = localLineSlice(text, limit)
   let localLimit = limit - lineStart
   result = lineStart
@@ -274,6 +293,11 @@ proc graphemeStartBefore*(text: string, offset: int): int =
   let limit = max(0, min(offset, text.len))
   if limit == 0:
     return 0
+  let prev = uint8(text[limit - 1])
+  if prev < 0x80'u8:
+    if prev == 0x0A'u8 and limit >= 2 and uint8(text[limit - 2]) == 0x0D'u8:
+      return limit - 2
+    return limit - 1
   let (lineStart, lineEnd) = localLineSlice(text, limit)
   let localLimit = limit - lineStart
   result = lineStart
@@ -286,6 +310,12 @@ proc graphemeEndAfter*(text: string, offset: int): int =
   let limit = max(0, min(offset, text.len))
   if limit >= text.len:
     return text.len
+  let cur = uint8(text[limit])
+  if cur < 0x80'u8:
+    if cur == 0x0D'u8 and limit + 1 < text.len and uint8(text[limit + 1]) == 0x0A'u8:
+      return limit + 2
+    if limit + 1 == text.len or uint8(text[limit + 1]) < 0x80'u8:
+      return limit + 1
   let (lineStart, lineEnd) = localLineSlice(text, limit)
   let localLimit = limit - lineStart
   for boundary in graphemeBoundaries(text[lineStart ..< lineEnd]):
@@ -296,6 +326,12 @@ proc graphemeEndAfter*(text: string, offset: int): int =
 proc graphemeCeil*(text: string, offset: int): int =
   ## Smallest cluster boundary at or after `offset`.
   let limit = max(0, min(offset, text.len))
+  if limit == 0 or limit == text.len:
+    return limit
+  let cur = uint8(text[limit])
+  let prev = uint8(text[limit - 1])
+  if cur < 0x80'u8 and prev < 0x80'u8 and not (prev == 0x0D'u8 and cur == 0x0A'u8):
+    return limit
   let (lineStart, lineEnd) = localLineSlice(text, limit)
   let localLimit = limit - lineStart
   for boundary in graphemeBoundaries(text[lineStart ..< lineEnd]):

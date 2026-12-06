@@ -27,6 +27,9 @@ proc richMetrics*(n: Node): tuple[width, height: float32] =
     result.height = m.height
 
 proc measure*(n: Node, availW, availH: float32) =
+  if n.hasMeasured and abs(n.measuredAvailW - availW) < 0.01 and
+      abs(n.measuredAvailH - availH) < 0.01:
+    return
   case n.kind
   of nkText:
     let pad = leftPad(n) + rightPad(n)
@@ -151,12 +154,16 @@ proc measure*(n: Node, availW, availH: float32) =
   n.applySizeLimits()
   n.prefW = n.w
   n.prefH = n.h
+  n.measuredAvailW = availW
+  n.measuredAvailH = availH
+  n.hasMeasured = true
 
 proc remeasureAllocated*(n: Node, w, h: float32) =
   if abs(n.w - w) < 0.01 and abs(n.h - h) < 0.01:
     return
   let prefW = n.prefW
   let prefH = n.prefH
+  let widthChanged = abs(n.w - w) >= 0.01
   defer:
     n.prefW = prefW
     n.prefH = prefH
@@ -164,7 +171,8 @@ proc remeasureAllocated*(n: Node, w, h: float32) =
   of nkText:
     n.w = w
     n.h = h
-    n.textLayoutFor(w)
+    if widthChanged and (n.wrap or n.singleLine):
+      n.textLayoutFor(w)
   of nkRichText, nkCustom, nkImage, nkDivider, nkButton, nkCheckbox,
      nkSwitch, nkSlider, nkProgress:
     n.w = w
@@ -172,7 +180,7 @@ proc remeasureAllocated*(n: Node, w, h: float32) =
   of nkInput:
     n.w = w
     n.h = h
-    if n.multiline:
+    if widthChanged and n.multiline:
       n.layoutInput()
   else:
     measure(n, w, h)
@@ -276,7 +284,8 @@ proc arrangeScroll*(n: Node, x, y, w, h: float32) =
   var sumH, maxW: float32
   for ch in n.children:
     let cw = max(1.0'f32, contentW - ch.marginL - ch.marginR)
-    measure(ch, cw, 1_000_000'f32)
+    if not ch.hasMeasured or abs(ch.measuredAvailW - cw) >= 0.01:
+      measure(ch, cw, 1_000_000'f32)
     sumH += ch.h + ch.marginT + ch.marginB
     maxW = max(maxW, ch.w + ch.marginL + ch.marginR)
   if n.children.len > 1:
@@ -299,18 +308,20 @@ proc arrange*(n: Node, x, y, slotW, slotH: float32) =
   if n.maxW > 0: w = min(w, n.maxW)
   if n.minH > 0: h = max(h, n.minH)
   if n.maxH > 0: h = min(h, n.maxH)
+  let prevW = n.w
   n.x = x
   n.y = y
   n.w = w
   n.h = h
   case n.kind
   of nkText:
-    n.textLayoutFor(w)
+    if (n.wrap or n.singleLine) and abs(prevW - w) >= 0.01:
+      n.textLayoutFor(w)
   of nkRichText, nkImage, nkCustom, nkDivider, nkButton, nkCheckbox,
      nkSwitch, nkSlider, nkProgress:
     discard
   of nkInput:
-    if n.multiline:
+    if n.multiline and (abs(prevW - w) >= 0.01 or n.lines.len == 0):
       n.layoutInput()
   of nkScroll:
     n.arrangeScroll(x, y, w, h)

@@ -120,6 +120,8 @@ proc placeholderPaintColor(n: Node): Color =
   else: rgb(0.55, 0.55, 0.60)
 
 proc textLineX(n: Node, line: string): float32 =
+  if n.textAlign == taStart:
+    return n.x + leftPad(n)
   let inner = n.w - leftPad(n) - rightPad(n)
   let lineW = measureText(line, n.fontSize, n.bold, n.family).width
   case n.textAlign

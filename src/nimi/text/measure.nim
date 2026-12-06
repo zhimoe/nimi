@@ -6,7 +6,7 @@
 ## Bounded caches keep per-frame table rendering from repeating expensive
 ## platform measurement calls.
 
-import std/strutils
+import std/[hashes, strutils, tables]
 
 import ../cache
 import ./grapheme
@@ -37,18 +37,45 @@ proc monoFamily*(): string =
   elif defined(linux): "Monospace"
   else: "Menlo"
 
+type
+  MeasureKey = object
+    text: string
+    sizeBits: uint32
+    bold: bool
+    family: string
+
+  FontKey = object
+    sizeBits: uint32
+    bold: bool
+    family: string
+
+proc hash(k: MeasureKey): Hash {.inline.} =
+  var h: Hash = 0
+  h = h !& hash(k.text)
+  h = h !& hash(k.sizeBits)
+  h = h !& hash(k.bold)
+  h = h !& hash(k.family)
+  !$h
+
+proc hash(k: FontKey): Hash {.inline.} =
+  var h: Hash = 0
+  h = h !& hash(k.sizeBits)
+  h = h !& hash(k.bold)
+  h = h !& hash(k.family)
+  !$h
+
+proc makeMeasureKey(text: string, size: float32, bold: bool,
+                    family: string): MeasureKey {.inline.} =
+  MeasureKey(text: text, sizeBits: cast[uint32](size), bold: bold, family: family)
+
+var measureCache = initLruCache[MeasureKey, TextMetrics](measureCacheLimit)
+
 when defined(windows):
   import ../platform/windows/graphics
 
-  var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
-
-  proc measureKey(text: string, size: float32, bold: bool,
-                  family: string): string =
-    text & "\x00" & $size & "\x00" & $bold & "\x00" & family
-
   proc measureText*(text: string, size: float32, bold: bool,
                     family: string = ""): TextMetrics =
-    let key = measureKey(text, size, bold, family)
+    let key = makeMeasureKey(text, size, bold, family)
     if measureCache.get(key, result):
       return
     let wide = newWideCString(text)
@@ -94,8 +121,6 @@ elif defined(macosx):
       symAddr(cf, "kCFTypeDictionaryKeyCallBacks"))
     kCFTypeDictionaryValueCallBacks = cast[pointer](
       symAddr(cf, "kCFTypeDictionaryValueCallBacks"))
-
-  var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
 
   proc sanitizeUtf8(s: string): string =
     result = newStringOfCap(s.len)
@@ -155,27 +180,35 @@ elif defined(macosx):
     else:
       if bold: "Helvetica-Bold" else: "Helvetica"
 
-  proc measureKey(text: string, size: float32, bold: bool,
-                  family: string): string =
-    text & "\x00" & $size & "\x00" & $bold & "\x00" & family
+  var ctAttrsCache: Table[FontKey, CFRef]
 
-  proc measureText*(text: string, size: float32, bold: bool,
-                    family: string = ""): TextMetrics =
-    ## Advance width and line metrics for one line.
-    let key = measureKey(text, size, bold, family)
-    if measureCache.get(key, result):
-      return
-
+  proc cachedFontAttrs(size: float32, bold: bool, family: string): CFRef =
+    let fk = FontKey(sizeBits: cast[uint32](max(size, 1.0'f32)), bold: bold, family: family)
+    let existing = ctAttrsCache.getOrDefault(fk, nil)
+    if existing != nil:
+      return existing
     let fontName = cfstr(faceName(family, bold))
     defer: CFRelease(fontName)
     let font = CTFontCreateWithName(fontName, float64(max(size, 1.0'f32)), nil)
     defer: CFRelease(font)
-
     let attrs = CFDictionaryCreateMutable(nil, 1,
       kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks)
-    defer: CFRelease(attrs)
     CFDictionaryAddValue(attrs, kCTFontAttributeName, font)
+    if ctAttrsCache.len >= 128:
+      for v in ctAttrsCache.values:
+        CFRelease(v)
+      ctAttrsCache.clear()
+    ctAttrsCache[fk] = attrs
+    attrs
 
+  proc measureText*(text: string, size: float32, bold: bool,
+                    family: string = ""): TextMetrics =
+    ## Advance width and line metrics for one line.
+    let key = makeMeasureKey(text, size, bold, family)
+    if measureCache.get(key, result):
+      return
+
+    let attrs = cachedFontAttrs(size, bold, family)
     let str = cfstr(text)
     defer: CFRelease(str)
     let attrStr = CFAttributedStringCreate(nil, str, attrs)
@@ -197,16 +230,10 @@ elif defined(macosx):
 else:
   import ../platform/linux/pangohelper
 
-  var measureCache = initLruCache[string, TextMetrics](measureCacheLimit)
-
-  proc measureKey(text: string, size: float32, bold: bool,
-                  family: string): string =
-    text & "\x00" & $size & "\x00" & $bold & "\x00" & family
-
   proc measureText*(text: string, size: float32, bold: bool,
                     family: string = ""): TextMetrics =
     ## Advance width and line metrics for one line.
-    let key = measureKey(text, size, bold, family)
+    let key = makeMeasureKey(text, size, bold, family)
     if measureCache.get(key, result):
       return
     let metrics = measurePango(text, size, bold, family)
@@ -234,18 +261,40 @@ proc wrapParagraph(para: string, paraStart: int, size: float32, bold: bool,
     return
   let bounds = graphemeBoundaries(para)
   var curIdx = 0
+  var estStep = max(8, int(maxWidth / max(4.0'f32, size * 0.55'f32)))
   while curIdx < bounds.high:
     let curByte = bounds[curIdx]
-    # Fast path: remainder of paragraph already fits on one line.
-    if curIdx > 0 and
-        measureText(para[curByte .. ^1], size, bold, family).width <= maxWidth:
-      lines.add para[curByte .. ^1]
-      lineStarts.add paraStart + curByte
-      break
-    # Binary search for the largest grapheme boundary that fits in maxWidth.
+    # Exponential/galloping bracket starting near estimated line length so we
+    # never measure the full O(N) remaining tail on long paragraphs.
     var lo = curIdx + 1
-    var hi = bounds.high
+    var hi = min(bounds.high, curIdx + estStep)
     var fitIdx = curIdx + 1
+    if measureText(para[curByte ..< bounds[hi]], size, bold, family).width <= maxWidth:
+      fitIdx = hi
+      if hi == bounds.high:
+        lines.add para[curByte .. ^1]
+        lineStarts.add paraStart + curByte
+        break
+      lo = hi + 1
+      var step = max(4, estStep shr 1)
+      while hi < bounds.high:
+        let nextHi = min(bounds.high, hi + step)
+        if measureText(para[curByte ..< bounds[nextHi]], size, bold, family).width <= maxWidth:
+          fitIdx = nextHi
+          lo = nextHi + 1
+          hi = nextHi
+          if hi == bounds.high:
+            break
+          step = step shl 1
+        else:
+          hi = nextHi - 1
+          break
+      if fitIdx == bounds.high:
+        lines.add para[curByte .. ^1]
+        lineStarts.add paraStart + curByte
+        break
+    else:
+      hi = hi - 1
     while lo <= hi:
       let mid = (lo + hi) shr 1
       let w = measureText(para[curByte ..< bounds[mid]], size, bold, family).width
@@ -254,6 +303,7 @@ proc wrapParagraph(para: string, paraStart: int, size: float32, bold: bool,
         lo = mid + 1
       else:
         hi = mid - 1
+    estStep = max(4, fitIdx - curIdx)
     let endByte = bounds[fitIdx]
     if fitIdx < bounds.high:
       let chunk = para[curByte ..< endByte]

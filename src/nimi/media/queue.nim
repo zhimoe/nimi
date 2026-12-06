@@ -1,5 +1,5 @@
 ## Playback order is independent of audio output and UI.
-import std/[os, random]
+import std/[os, random, sets]
 
 type
   Track* = object
@@ -22,6 +22,7 @@ type
     repeatMode*: RepeatMode
     shuffle*: bool
     history: seq[int]
+    identities: HashSet[string]
     random: Rand
     randomInit: bool
 
@@ -57,9 +58,14 @@ proc add*(q: var PlaybackQueue, track: Track) =
   let key = track.identity
   if key.len == 0:
     return
-  for existing in q.tracks:
-    if existing.identity == key:
-      return
+  if q.identities.len < q.tracks.len:
+    for existing in q.tracks:
+      let ek = existing.identity
+      if ek.len > 0:
+        q.identities.incl(ek)
+  if key in q.identities:
+    return
+  q.identities.incl(key)
   q.tracks.add track
 
 proc add*(q: var PlaybackQueue, path: string) =

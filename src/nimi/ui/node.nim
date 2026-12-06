@@ -79,6 +79,8 @@ type
     padL*, padT*, padR*, padB*: float32   # additive to padX/padY
     marginL*, marginT*, marginR*, marginB*: float32
     minW*, minH*, maxW*, maxH*: float32  # <= 0 means unset
+    measuredAvailW*, measuredAvailH*: float32
+    hasMeasured*: bool
     grow*, basis*: float32
     basisSet*: bool
     alignItems*: AlignItem
@@ -396,14 +398,20 @@ proc inputThumb*(track: Rect, viewport, maximum, offset: float32,
 
 proc caretLineCol*(lines: seq[string], starts: seq[int],
                    pos: int): tuple[line, col: int] =
-  if lines.len == 0:
+  let n = min(lines.len, starts.len)
+  if n == 0:
     return (0, 0)
-  result = (0, max(0, min(pos, lines[0].len)))
-  for i in 0 ..< min(lines.len, starts.len):
-    if starts[i] <= pos:
-      result = (i, max(0, min(pos - starts[i], lines[i].len)))
+  var lo = 0
+  var hi = n - 1
+  var idx = 0
+  while lo <= hi:
+    let mid = (lo + hi) shr 1
+    if starts[mid] <= pos:
+      idx = mid
+      lo = mid + 1
     else:
-      break
+      hi = mid - 1
+  (idx, max(0, min(pos - starts[idx], lines[idx].len)))
 
 proc lineOffset*(starts: seq[int], index: int): int =
   if starts.len == 0:

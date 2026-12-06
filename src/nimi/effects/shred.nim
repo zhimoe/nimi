@@ -68,26 +68,27 @@ proc windAt*(x, y, t: float32): tuple[x, y: float32] =
     58.0 * sin(x * 0.23 + t * 4.6)
   result.y = 85.0 * sin(x * 0.018 + y * 0.009 + t * 2.2)
 
-proc constrainAnchor(n: var ShredPoint, x, length: float32) =
+proc constrainAnchor(n: var ShredPoint, x, length: float32) {.inline.} =
   let dx = n.x - x
   let dy = n.y
-  let d = hypot(dx, dy)
-  if d < 0.0001:
+  let d = sqrt(dx * dx + dy * dy)
+  if d < 0.0001'f32:
     n.x = x
     n.y = length
   else:
-    n.x = x + dx * length / d
-    n.y = dy * length / d
+    let scale = length / d
+    n.x = x + dx * scale
+    n.y = dy * scale
 
-proc constrainPair(a, b: var ShredPoint, length: float32) =
+proc constrainPair(a, b: var ShredPoint, length: float32) {.inline.} =
   var dx = b.x - a.x
   var dy = b.y - a.y
-  var d = hypot(dx, dy)
-  if d < 0.0001:
+  var d = sqrt(dx * dx + dy * dy)
+  if d < 0.0001'f32:
     dx = 0
     dy = 1
     d = 1
-  let correction = (d - length) / (2 * d)
+  let correction = (d - length) / (2.0'f32 * d)
   a.x += dx * correction
   a.y += dy * correction
   b.x -= dx * correction
@@ -99,6 +100,14 @@ proc step*(sim: ShredSim, dt: float32) =
   if c.count <= 0 or c.segments <= 0 or dt <= 0:
     return
   sim.elapsed += dt
+  let t = sim.elapsed
+  let dt2 = dt * dt
+  let baseWindX = 280.0'f32 * sin(t * 1.8'f32)
+  let t24 = t * 2.4'f32
+  let t31 = t * 3.1'f32
+  let t46 = t * 4.6'f32
+  let t22 = t * 2.2'f32
+  let t77 = t * 7.7'f32
   let top = sim.top()
   let attached = top < 0
   let segH = c.height / float32(c.segments)
@@ -107,28 +116,35 @@ proc step*(sim: ShredSim, dt: float32) =
     let center = strip.center
     while strip.nodes.len < c.segments + 1 and
         top + c.height - float32(strip.nodes.len) * segH >= 0:
-      let flutter = sin(float32(i) * 1.71 +
-                        float32(strip.nodes.len) * 0.53) * 30.0
+      let flutter = sin(float32(i) * 1.71'f32 +
+                        float32(strip.nodes.len) * 0.53'f32) * 30.0'f32
       strip.nodes.add ShredPoint(
         x: center,
         y: 0,
         px: center - flutter * dt,
         py: -c.speed * dt,
       )
+    let stripWindX =
+      if not attached:
+        baseWindX + sin(t31 + float32(i) * 0.9'f32) * 160.0'f32 +
+          sin(t77 + float32(i) * 2.3'f32) * 55.0'f32
+      else:
+        baseWindX
     for n in strip.nodes.mitems:
       let vx = (n.x - n.px) * c.damping
       let vy = (n.y - n.py) * c.damping
       n.px = n.x
       n.py = n.y
-      var wind = windAt(n.x, n.y, sim.elapsed)
-      if not attached:
-        wind.x += sin(sim.elapsed * 3.1 + float32(i) * 0.9) * 160.0 +
-          sin(sim.elapsed * 7.7 + float32(i) * 2.3) * 55.0
-      n.x += vx + wind.x * dt * dt
-      n.y += vy + (c.gravity + wind.y) * dt * dt
+      let wx = stripWindX +
+        180.0'f32 * sin(n.y * 0.018'f32 - t24) +
+        70.0'f32 * sin(n.x * 0.025'f32 + t31) +
+        58.0'f32 * sin(n.x * 0.23'f32 + t46)
+      let wy = 85.0'f32 * sin(n.x * 0.018'f32 + n.y * 0.009'f32 + t22)
+      n.x += vx + wx * dt2
+      n.y += vy + (c.gravity + wy) * dt2
     for pass in 0 ..< 7:
       if attached and strip.nodes.len > 0:
-        let tail = min(segH, max(0.0,
+        let tail = min(segH, max(0.0'f32,
           top + c.height - float32(strip.nodes.len - 1) * segH))
         constrainAnchor(strip.nodes[^1], center, tail)
       for k in countdown(strip.nodes.len - 1, 1):
@@ -178,6 +194,9 @@ proc shredMaskVertices*(sim: ShredSim, sourceW, sourceH, maskW, maskH: int,
   let stripW = c.width / float32(c.count)
   let segH = c.height / float32(c.segments)
 
+  let stripCount = min(c.count, sim.strips.len)
+  result = newSeqOfCap[float32](24 + stripCount * c.segments * 24)
+  var left, right: seq[tuple[x, y: float32]]
   if cardTop < slot:
     let visibleH = min(float32(sourceH), slot - cardTop)
     if visibleH > 0.5:
@@ -189,31 +208,35 @@ proc shredMaskVertices*(sim: ShredSim, sourceW, sourceH, maskW, maskH: int,
                    paperX * sxScale, (cardTop + visibleH) * syScale,
                    0, 0, 1, v1)
 
-  for i in 0 ..< min(c.count, sim.strips.len):
-    let nodes = sim.strips[i].nodes
-    if nodes.len < 2:
+  let half = stripW * 0.46'f32
+  let invCount = 1.0'f32 / float32(c.count)
+  let invSourceH = 1.0'f32 / float32(sourceH)
+  for i in 0 ..< stripCount:
+    let nodes = addr sim.strips[i].nodes
+    let nlen = nodes[].len
+    if nlen < 2:
       continue
-    let half = stripW * 0.46
-    var left = newSeq[tuple[x, y: float32]](nodes.len)
-    var right = newSeq[tuple[x, y: float32]](nodes.len)
-    for k in 0 ..< nodes.len:
-      let before = nodes[max(0, k - 1)]
-      let after = nodes[min(nodes.len - 1, k + 1)]
+    left.setLen(nlen)
+    right.setLen(nlen)
+    for k in 0 ..< nlen:
+      let before = nodes[][max(0, k - 1)]
+      let after = nodes[][min(nlen - 1, k + 1)]
       var tx = after.x - before.x
       var ty = after.y - before.y
-      let tl = max(0.0001'f32, hypot(tx, ty))
-      tx /= tl
-      ty /= tl
-      left[k] = (x: paperX + nodes[k].x - ty * half,
-                 y: slot + nodes[k].y + tx * half)
-      right[k] = (x: paperX + nodes[k].x + ty * half,
-                  y: slot + nodes[k].y - tx * half)
-    let u0 = float32(i) / float32(c.count)
-    let u1 = float32(i + 1) / float32(c.count)
-    for k in 0 ..< nodes.len - 1:
+      let tl = max(0.0001'f32, sqrt(tx * tx + ty * ty))
+      let invTl = half / tl
+      let dx = ty * invTl
+      let dy = tx * invTl
+      let nx = paperX + nodes[][k].x
+      let ny = slot + nodes[][k].y
+      left[k] = (x: nx - dx, y: ny + dy)
+      right[k] = (x: nx + dx, y: ny - dy)
+    let u0 = float32(i) * invCount
+    let u1 = float32(i + 1) * invCount
+    for k in 0 ..< nlen - 1:
       let sy = float32(c.segments - 1 - k) * segH
-      let v0 = sy / float32(sourceH)
-      let v1 = (sy + segH) / float32(sourceH)
+      let v0 = sy * invSourceH
+      let v1 = (sy + segH) * invSourceH
       pushMaskQuad(result,
                    left[k + 1].x * sxScale, left[k + 1].y * syScale,
                    right[k + 1].x * sxScale, right[k + 1].y * syScale,

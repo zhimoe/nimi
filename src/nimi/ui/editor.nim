@@ -115,12 +115,11 @@ proc focusedInputIndex*(engine: Engine): int =
   result = -1
 
 proc snapshot*(engine: Engine, key, text: string, caret, anchor: int) =
-  var stack = engine.undoStacks.getOrDefault(key)
-  stack.add EditSnapshot(text: text, caret: caret, anchor: anchor)
-  if stack.len > 100:
-    stack.delete(0)
-  engine.undoStacks[key] = stack
-  engine.redoStacks[key] = @[]
+  let stack = addr engine.undoStacks.mgetOrPut(key, @[])
+  stack[].add EditSnapshot(text: text, caret: caret, anchor: anchor)
+  if stack[].len > 100:
+    stack[].delete(0)
+  engine.redoStacks.mgetOrPut(key, @[]).setLen(0)
 
 proc ensureCaretVisible*(engine: Engine, index: int) =
   let hit = engine.hits[index]
@@ -165,15 +164,14 @@ proc undo*(engine: Engine) =
   if index < 0:
     return
   let hit = engine.hits[index]
-  var stack = engine.undoStacks.getOrDefault(hit.key)
-  if stack.len == 0:
+  if not engine.undoStacks.hasKey(hit.key):
     return
-  let s = stack.pop()
-  engine.undoStacks[hit.key] = stack
-  var redo = engine.redoStacks.getOrDefault(hit.key)
-  redo.add EditSnapshot(text: hit.text, caret: engine.caretPos,
-                        anchor: engine.selectionAnchor)
-  engine.redoStacks[hit.key] = redo
+  let stack = addr engine.undoStacks[hit.key]
+  if stack[].len == 0:
+    return
+  let s = stack[].pop()
+  engine.redoStacks.mgetOrPut(hit.key, @[]).add EditSnapshot(
+    text: hit.text, caret: engine.caretPos, anchor: engine.selectionAnchor)
   engine.applySnapshot(index, s)
 
 proc redo*(engine: Engine) =
@@ -181,15 +179,14 @@ proc redo*(engine: Engine) =
   if index < 0:
     return
   let hit = engine.hits[index]
-  var stack = engine.redoStacks.getOrDefault(hit.key)
-  if stack.len == 0:
+  if not engine.redoStacks.hasKey(hit.key):
     return
-  let s = stack.pop()
-  engine.redoStacks[hit.key] = stack
-  var undoStack = engine.undoStacks.getOrDefault(hit.key)
-  undoStack.add EditSnapshot(text: hit.text, caret: engine.caretPos,
-                             anchor: engine.selectionAnchor)
-  engine.undoStacks[hit.key] = undoStack
+  let stack = addr engine.redoStacks[hit.key]
+  if stack[].len == 0:
+    return
+  let s = stack[].pop()
+  engine.undoStacks.mgetOrPut(hit.key, @[]).add EditSnapshot(
+    text: hit.text, caret: engine.caretPos, anchor: engine.selectionAnchor)
   engine.applySnapshot(index, s)
 
 proc applyInput*(engine: Engine, index: int, text: string,
