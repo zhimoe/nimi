@@ -5,12 +5,15 @@ import ../keys
 import ../platform/contract
 import ../scene/scene
 import ./context
+import ./retained
 
 export content
 
 type
   UiContent* = ref object of Content
     view*: proc(c: Context) {.closure.}
+    retainedView*: proc() {.closure.}
+    retainedTree*: RetainedTree
     engine*: Engine
 
 proc asUi(c: Content): UiContent {.inline.} =
@@ -24,7 +27,10 @@ proc view*(content: Content): (proc(c: Context) {.closure.}) {.inline.} =
 
 proc renderContent*(content: Content, width, height: float32): Scene =
   let u = asUi(content)
-  result = u.engine.render(u.view, width, height)
+  if u.retainedView != nil:
+    result = u.retainedTree.render(u.retainedView, width, height)
+  else:
+    result = u.engine.render(u.view, width, height)
 
 proc drawContent*(content: Content, ctx: pointer, width,
                   height: float32): bool =
@@ -36,7 +42,11 @@ proc drawContent*(content: Content, ctx: pointer, width,
   if renderer == nil:
     return false
   let u = asUi(content)
-  renderer(ctx, u.engine.render(u.view, width, height))
+  if u.retainedView != nil:
+    discard u.retainedTree.renderInPlace(u.retainedView, width, height)
+    renderer(ctx, u.retainedTree.cachedScene)
+  else:
+    renderer(ctx, u.engine.render(u.view, width, height))
   result = true
 
 proc handleMouseDown*(content: Content, x, y: float32, clicks: int = 1,
@@ -157,8 +167,7 @@ proc handleCommand*(content: Content, selector: string): bool =
   of "redo:": eng.redo(); true
   else: false
 
-proc uiView*(view: proc(c: Context)): UiContent =
-  let u = UiContent(view: view, engine: Engine())
+proc wireUiContent(u: UiContent): UiContent =
   let uc {.cursor.} = u
   u.attachSurface = proc(windowId: uint64): SurfaceHandler =
     SurfaceHandler(
@@ -217,3 +226,13 @@ proc uiView*(view: proc(c: Context)): UiContent =
   u.bindCursor = proc(setCursor: proc(cursor: CursorShape)) =
     uc.engine.setCursor = setCursor
   result = u
+
+proc uiView*(view: proc(c: Context)): UiContent =
+  ## Legacy immediate-mode view (runs every frame).
+  wireUiContent(UiContent(view: view, engine: Engine()))
+
+proc uiView*(view: proc() {.closure.}): UiContent =
+  ## Retained signal-driven view (runs once on mount; updates only dirty nodes).
+  let eng = Engine()
+  let tree = newRetainedTree(eng)
+  wireUiContent(UiContent(retainedView: view, retainedTree: tree, engine: eng))

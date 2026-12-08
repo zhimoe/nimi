@@ -15,29 +15,29 @@ const WarningFlags =
 const TargetUmbrellas = [
   (label: "darwin", flags: "--os:macosx --cpu:arm64", imports: """
 import nimi
-import nimi/[ui, cli, audio, effects, log, media, paths, shell, tasks, env, version]
+import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
 import nimi/render/[cg, metal]
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/darwin/app as darwinBackendApp
-export nimi, ui, cli, audio, effects, log, media, paths, shell, tasks, env, version
+export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
 export cg, metal, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, darwinBackendApp
 """),
   (label: "linux", flags: "--os:linux --cpu:amd64", imports: """
 import nimi
-import nimi/[ui, cli, audio, effects, log, media, paths, shell, tasks, env, version]
+import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
 import nimi/render/cairo
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/linux/app as linuxBackendApp
-export nimi, ui, cli, audio, effects, log, media, paths, shell, tasks, env, version
+export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
 export cairo, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, linuxBackendApp
 """),
   (label: "windows", flags: "--os:windows --cpu:amd64", imports: """
 import nimi
-import nimi/[ui, cli, audio, effects, log, media, paths, shell, tasks, env, version]
+import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
 import nimi/render/gdi
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/windows/app as windowsBackendApp
-export nimi, ui, cli, audio, effects, log, media, paths, shell, tasks, env, version
+export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
 export gdi, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, windowsBackendApp
 """),
 ]

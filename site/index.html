@@ -45,7 +45,7 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <a class="version-link" href="docs.html#platforms">v0.7.1 已发布 <span aria-hidden="true">→</span></a>
+          <a class="version-link" href="docs.html#platforms">v0.8.0 已发布 <span aria-hidden="true">→</span></a>
           <h1>用 <em>Nim</em> 构建<br>原生桌面应用</h1>
           <p class="lede">
             用系统 WebView 加载你的前端，或用 Nim 直接编写自绘界面。两种方式共享同一套窗口、菜单和打包工具。
@@ -65,22 +65,24 @@
               </span>
               <button class="copy" type="button" data-copy="#hero-code" hidden>复制代码</button>
             </div>
-            <pre id="hero-code" tabindex="0" aria-label="用 Nimi 原生 UI 构建计数器窗口的 Nim 代码"><code><span class="line"><span class="kw">import</span> nimi, nimi/ui</span>
+            <pre id="hero-code" tabindex="0" aria-label="用 Nimi 信号驱动原生 UI 构建计数器窗口的 Nim 代码"><code><span class="line"><span class="kw">import</span> nimi, nimi/ui</span>
 <span class="line"></span>
-<span class="line"><span class="kw">var</span> count = <span class="ty">0</span></span>
+<span class="line"><span class="kw">let</span> page = <span class="fn">styleOf</span>(<span class="fn">fill</span>(), <span class="fn">center</span>(), <span class="fn">gap</span>(<span class="ty">16</span>))</span>
+<span class="line"><span class="kw">let</span> big  = <span class="fn">styleOf</span>(<span class="fn">fontSize</span>(<span class="ty">56</span>), <span class="fn">bold</span>())</span>
 <span class="line"></span>
-<span class="line"><span class="kw">let</span> view = <span class="fn">uiView</span> <span class="kw">do</span> (c: <span class="ty">Context</span>):</span>
-<span class="line">  c.<span class="fn">column</span>.<span class="fn">fill</span>().<span class="fn">center</span>().<span class="fn">gap</span>(<span class="ty">16</span>).<span class="fn">children</span>(c) <span class="kw">do</span> ():</span>
-<span class="line">    c.<span class="fn">text</span>($count).<span class="fn">fontSize</span>(<span class="ty">56</span>).<span class="fn">bold</span>()</span>
-<span class="line">    c.<span class="fn">row</span>.<span class="fn">gap</span>(<span class="ty">8</span>).<span class="fn">children</span>(c) <span class="kw">do</span> ():</span>
-<span class="line">      c.<span class="fn">button</span>(<span class="st">"-"</span>, <span class="kw">proc</span>() = <span class="kw">dec</span> count)</span>
-<span class="line">      c.<span class="fn">button</span>(<span class="st">"+"</span>, <span class="kw">proc</span>() = <span class="kw">inc</span> count)</span>
+<span class="line"><span class="kw">let</span> view = <span class="fn">uiView</span> <span class="kw">do</span> ():</span>
+<span class="line">  <span class="kw">let</span> count = <span class="fn">newSignal</span>(<span class="ty">0</span>)</span>
+<span class="line">  <span class="fn">column</span>().<span class="fn">style</span>(page).<span class="fn">children</span> <span class="kw">do</span> ():</span>
+<span class="line">    <span class="fn">text</span>(count).<span class="fn">style</span>(big)</span>
+<span class="line">    <span class="fn">row</span>().<span class="fn">style</span>(<span class="fn">gap</span>(<span class="ty">8</span>)).<span class="fn">children</span> <span class="kw">do</span> ():</span>
+<span class="line">      <span class="fn">button</span>(<span class="st">"-"</span>).<span class="fn">onClick</span> <span class="kw">do</span> (): count.<span class="fn">update</span>(<span class="kw">proc</span>(n: <span class="ty">int</span>): <span class="ty">int</span> = n - <span class="ty">1</span>)</span>
+<span class="line">      <span class="fn">primaryButton</span>(<span class="st">"+"</span>).<span class="fn">onClick</span> <span class="kw">do</span> (): count.<span class="fn">update</span>(<span class="kw">proc</span>(n: <span class="ty">int</span>): <span class="ty">int</span> = n + <span class="ty">1</span>)</span>
 <span class="line"></span>
 <span class="line">app.<span class="fn">whenReady</span> <span class="kw">do</span> ():</span>
 <span class="line">  <span class="kw">discard</span> <span class="fn">newWindow</span>(<span class="ty">WindowOptions</span>(title: <span class="st">"Counter"</span>, content: view))</span>
 <span class="line">app.<span class="fn">run</span>()</span></code></pre>
             <div class="code-foot">
-              <span class="code-status">自绘原生 UI · 无需 WebView</span>
+              <span class="code-status">保留式信号 UI · 视图只运行一次</span>
               <a href="docs.html#native-ui">原生 UI 指南 <span aria-hidden="true">→</span></a>
             </div>
           </div>
@@ -206,7 +208,7 @@
       <div class="wrap quickstart-grid">
         <div class="section-head">
           <h2>运行第一个窗口</h2>
-          <p>准备 Nim 2.4+、C 工具链和对应平台的桌面依赖。下方从 v0.7.1 源码构建 CLI，运行自带的 <code>counter-native</code> 示例。</p>
+          <p>准备 Nim 2.4+、C 工具链和对应平台的桌面依赖。下方从 v0.8.0 源码构建 CLI，运行自带的 <code>counter-native</code> 示例。</p>
           <a class="text-link" href="docs.html#quickstart">查看 Windows、开发版和发布包命令 <span aria-hidden="true">→</span></a>
         </div>
         <div class="code-window code-window--dark code-window--terminal">
@@ -217,7 +219,7 @@
             </span>
             <button class="copy" type="button" data-copy="#quickstart-code" hidden>复制命令</button>
           </div>
-          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code><span class="cmd">git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git</span>
+          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code><span class="cmd">git clone --branch v0.8.0 https://github.com/zhimoe/nimi.git</span>
 <span class="cmd">cd nimi</span>
 <span class="cmd">nim c -o:nimi src/nimi/cli.nim</span>
 <span class="cmd">./nimi dev examples/counter-native</span></code></pre>

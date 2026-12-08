@@ -31,22 +31,24 @@ proc runInit*(dir: string, native: bool) =
     writeFile(root / "src" / "main.nim", """import nimi
 import nimi/ui
 
-var count = 0
+let page = styleOf(fill(), padding(24, 24), gap(12))
+let head = styleOf(fontSize(18), bold())
 
-proc view(c: Context) =
-  c.column().fill().padding(24, 24).gap(12).children(c, proc() =
-    c.text("Hello from Nimi Native UI", size = 18, bold = true)
-    c.button("Count: " & $count, proc() = inc count)
-  )
+let content = uiView do ():
+  let count = newSignal(0, "count")
+  column().style(page).children do ():
+    text("Hello from Nimi Native UI").style(head)
+    text(proc(): string = "Count: " & $count.get())
+    primaryButton("Increment").onClick do ():
+      count.update(proc(n: int): int = n + 1)
 
-app.whenReady(proc() =
+app.whenReady do ():
   discard newWindow(WindowOptions(
     title: "My App",
     width: 480,
     height: 320,
-    content: uiView(view)
+    content: content
   ))
-)
 app.run()
 """)
   else:

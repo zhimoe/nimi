@@ -1,4 +1,5 @@
-## Counter in native UI: no HTML, no webview. Click +/- or Reset.
+## Counter in retained signal-driven native UI: no HTML, no webview.
+## View runs once; signal updates only the text and reset button.
 ##
 ##   nim c -r --path:src examples/counter-native/main.nim
 
@@ -7,32 +8,32 @@ import std/os
 import nimi
 import nimi/ui
 
-type
-  Counter = ref object
-    n: int
+let page = styleOf(fill(), center(), gap(16))
+let big  = styleOf(fontSize(56), bold())
+let hint = styleOf(fontSize(12), textColor(ptTextMuted))
 
-proc decValue(s: Counter) = dec s.n
-proc incValue(s: Counter) = inc s.n
-proc resetValue(s: Counter) = s.n = 0
+var countSig: Signal[int]
 
-proc view(s: Counter, c: Context) =
-  while c.keyPressed("up"): inc s.n
-  while c.keyPressed("down"): dec s.n
-  let muted = rgb(0.55, 0.55, 0.60)
-  column(c).fill().center().gap(16).children(c, proc() =
-    text(c, $s.n).fontSize(56).bold()
-    row(c).gap(8).children(c, proc() =
-      button(c, "-", (proc() = decValue(s)), key = "dec")
-      button(c, "Reset", (proc() = resetValue(s)), key = "reset")
-      button(c, "+", (proc() = incValue(s)), key = "inc")
-    )
-    text(c, "click, ↑/↓, or Tab + Enter").fontSize(12).color(muted)
-  )
+let content = uiView do ():
+  let count = newSignal(0, "count")
+  countSig = count
+  shortcut("up", 0, proc() = count.update(proc(n: int): int = n + 1))
+  shortcut("down", 0, proc() = count.update(proc(n: int): int = n - 1))
 
-let counter = Counter()
-let content = uiView(proc(c: Context) = view(counter, c))
+  column().style(page).children do ():
+    text(count).style(big)
+    row().style(gap(8)).children do ():
+      button("-", key = "dec").onClick do ():
+        count.update(proc(n: int): int = n - 1)
+      button("Reset", key = "reset")
+        .disabled(proc(): bool = count.get() == 0)
+        .onClick do ():
+          count.set(0)
+      primaryButton("+", key = "inc").onClick do ():
+        count.update(proc(n: int): int = n + 1)
+    text("click, ↑/↓, or Tab + Enter").style(hint)
 
-app.whenReady(proc() =
+app.whenReady do ():
   let w = newWindow(WindowOptions(
     title: "Counter",
     width: 360,
@@ -41,41 +42,37 @@ app.whenReady(proc() =
   ))
   w.invalidate()
   if existsEnv("NIMI_SMOKE"):
-    # Build hit regions without waiting for the first present, then click.
     discard renderContent(content, 360, 260)
     for _ in 0 ..< 3:
       discard content.clickKey("inc")
-    echo "counter after clicks: ", counter.n
+    echo "counter after clicks: ", countSig.peek()
     let mode = getEnv("NIMI_SMOKE")
     if mode == "mouse":
-      # Coordinates of the + button in the 360x260 scene.
       content.handleMouseDown(235, 158)
       content.handleMouseUp(235, 158)
-      echo "counter after mouse: ", counter.n
+      echo "counter after mouse: ", countSig.peek()
     if mode == "appkit":
-      # Synthesize NSEvents through NSApp: validates the AppKit callback chain.
       w.native.testClick(235, 158)
-      echo "counter after appkit click: ", counter.n
+      echo "counter after appkit click: ", countSig.peek()
     if mode == "keys":
       content.handleKeyDown("up")
       content.handleKeyDown("up")
       content.handleKeyDown("down")
       discard renderContent(content, 360, 260)
-      echo "counter after keys: ", counter.n
+      echo "counter after keys: ", countSig.peek()
     if mode == "appkitkey":
       w.native.testKey(126) # up
       w.native.testKey(126)
       w.native.testKey(125) # down
       discard renderContent(content, 360, 260)
-      echo "counter after appkit keys: ", counter.n
+      echo "counter after appkit keys: ", countSig.peek()
     if mode == "appkitfocus":
-      # Three Tabs: dec -> reset -> inc; Enter activates the focused button.
       w.native.testKey(48)
       w.native.testKey(48)
       w.native.testKey(48)
       w.native.testKey(36)
       discard renderContent(content, 360, 260)
-      echo "counter after appkit focus: ", counter.n
+      echo "counter after appkit focus: ", countSig.peek()
     if mode == "clipboard":
       let previous = clipboard.readText()
       clipboard.writeText("nimi clipboard test")
@@ -85,5 +82,4 @@ app.whenReady(proc() =
     if mode in ["check", "mouse", "appkit", "keys", "appkitkey",
                 "appkitfocus", "clipboard"]:
       app.quit()
-)
 app.run()

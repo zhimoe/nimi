@@ -1,8 +1,11 @@
-## Headless UI driver for tests and screenshots. It wraps the same Engine the
-## window uses, so layout, hit testing and painting are identical.
+## Headless UI driver for tests and screenshots. It wraps the same Engine
+## (and RetainedTree for signal-driven views) the window uses, so layout,
+## hit testing, painting, and reactive diagnostics are identical.
 
 import std/unicode
 import ./context
+import ./retained
+import ../reactive
 import ../scene/scene
 import ../text/range
 
@@ -10,6 +13,8 @@ type
   Tester* = ref object
     engine*: Engine
     view*: proc(c: Context) {.closure.}
+    retainedView*: proc() {.closure.}
+    retainedTree*: RetainedTree
     width*, height*: float32
     scene*: Scene
 
@@ -17,14 +22,60 @@ proc newTester*(view: proc(c: Context),
                 width: float32 = 640, height: float32 = 480): Tester =
   Tester(engine: Engine(), view: view, width: width, height: height)
 
+proc newTester*(view: proc() {.closure.},
+                width: float32 = 640, height: float32 = 480): Tester =
+  let eng = Engine()
+  let tree = newRetainedTree(eng)
+  tree.runtime.trackDiagnostics = true
+  Tester(engine: eng, retainedView: view, retainedTree: tree,
+         width: width, height: height)
+
 proc render*(t: Tester): Scene =
-  t.scene = t.engine.render(t.view, t.width, t.height)
+  if t.retainedView != nil:
+    if t.retainedTree.renderInPlace(t.retainedView, t.width, t.height):
+      t.scene = t.retainedTree.cachedScene
+  else:
+    t.scene = t.engine.render(t.view, t.width, t.height)
   result = t.scene
+
+proc step*(t: Tester) =
+  ## Advance one frame in-place without copying the Scene (zero-copy idle fast path).
+  if t.retainedView != nil:
+    if t.retainedTree.renderInPlace(t.retainedView, t.width, t.height):
+      t.scene = t.retainedTree.cachedScene
+  else:
+    t.scene = t.engine.render(t.view, t.width, t.height)
+
+proc dispose*(t: Tester) =
+  if t.retainedTree != nil:
+    t.retainedTree.dispose()
+
+proc frameStats*(t: Tester): FrameStats =
+  if t.retainedTree != nil: t.retainedTree.stats else: FrameStats()
+
+proc untrackedReads*(t: Tester): seq[DiagnosticEntry] =
+  if t.retainedTree != nil: t.retainedTree.runtime.untrackedReads else: @[]
+
+proc staticEffects*(t: Tester): seq[DiagnosticEntry] =
+  if t.retainedTree != nil: t.retainedTree.runtime.staticEffects else: @[]
+
+proc ownedWrites*(t: Tester): seq[DiagnosticEntry] =
+  if t.retainedTree != nil: t.retainedTree.runtime.ownedWrites else: @[]
+
+proc nowMs*(t: Tester): int64 =
+  if t.retainedTree != nil: t.retainedTree.virtualClockMs else: 0
+
+proc advance*(t: Tester, ms: int64) =
+  if t.retainedTree != nil:
+    t.retainedTree.virtualClockMs += ms
+  discard t.render()
 
 proc click*(t: Tester, key: string): bool =
   if t.engine.hits.len == 0:
     discard t.render()
   result = t.engine.clickKey(key)
+  if t.retainedTree != nil:
+    t.retainedTree.virtualClockMs += 16
   discard t.render()
 
 proc clickAt*(t: Tester, x, y: float32, clicks: int = 1) =
@@ -32,15 +83,21 @@ proc clickAt*(t: Tester, x, y: float32, clicks: int = 1) =
     discard t.render()
   t.engine.handleMouseDown(x, y, clicks)
   t.engine.handleMouseUp(x, y)
+  if t.retainedTree != nil:
+    t.retainedTree.virtualClockMs += 16
   discard t.render()
 
 proc key*(t: Tester, key: string, modifiers: uint32 = 0) =
   t.engine.handleKeyDown(key, modifiers)
+  if t.retainedTree != nil:
+    t.retainedTree.virtualClockMs += 16
   discard t.render()
 
 proc typeText*(t: Tester, text: string) =
   for ch in text.runes:
     t.engine.handleKeyDown($ch)
+  if t.retainedTree != nil:
+    t.retainedTree.virtualClockMs += 16
   discard t.render()
 
 proc imeInsertText*(t: Tester, text: string,

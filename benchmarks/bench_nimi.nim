@@ -8,6 +8,7 @@ import nimi/effects/shred
 import nimi/media/queue
 import nimi/scene/scene
 import nimi/text/[grapheme, measure]
+import nimi/ui
 import nimi/ui/[context, editor, node, widgets]
 
 proc bench(name: string, body: proc()) =
@@ -114,3 +115,42 @@ bench("7. effects/shred step+vertices (500 frames)", proc() =
     sim.step(1.0'f32 / 120.0'f32)
     count += sim.shredMaskVertices(300, 400, 600, 800, 600, 800, 200, 50).len
   doAssert count > 0)
+
+# 8a. Immediate-mode 1,000 labels idle (100 frames)
+bench("8a. immediate 1,000 labels idle (100 frames)", proc() =
+  let eng = Engine()
+  let view = proc(c: Context) =
+    column(c).fill().gap(2).children(c, proc() =
+      for i in 0 ..< 1000:
+        discard text(c, "Label #" & $i))
+  for _ in 0 ..< 100:
+    discard eng.render(view, 800, 600))
+
+# 8b. Retained-signal 1,000 labels idle (100 frames)
+bench("8b. retained 1,000 labels idle (100 frames)", proc() =
+  let t = newTester(proc() =
+    column().style(fill(), gap(2)).children do ():
+      for i in 0 ..< 1000:
+        text("Label #" & $i)
+  , 800, 600)
+  t.step()
+  for _ in 0 ..< 100:
+    t.step()
+  doAssert t.frameStats().idleHits == 100
+  t.dispose())
+
+# 8c. Retained-signal 1,000 labels, 1 changes (100 frames)
+bench("8c. retained 1,000 labels 1-dirty (100 frames)", proc() =
+  let liveVal = newSignal(0, "liveVal")
+  let t = newTester(proc() =
+    column().style(fill(), gap(2)).children do ():
+      for i in 0 ..< 999:
+        text("Static #" & $i)
+      text(liveVal)
+  , 800, 600)
+  t.step()
+  for i in 1 .. 100:
+    liveVal.set(i)
+    t.step()
+  doAssert t.frameStats().viewBuilds == 1
+  t.dispose())

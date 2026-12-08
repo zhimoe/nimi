@@ -42,7 +42,7 @@
         <h1>Nimi 文档</h1>
         <p class="lede">
           学习如何运行第一个窗口、接入 WebView IPC、编写原生 UI，以及为三平台打包。
-          当前版本 <a href="https://github.com/zhimoe/nimi/releases/tag/v0.7.1">v0.7.1</a> 提供三平台下载，1.0 前部分 API 仍可能调整。
+          当前版本 <a href="https://github.com/zhimoe/nimi/releases/tag/v0.8.0">v0.8.0</a> 提供三平台下载，1.0 前部分 API 仍可能调整。
         </p>
       </div>
     </section>
@@ -77,11 +77,11 @@
         <section id="quickstart">
           <h2>快速开始</h2>
           <p><code>hello</code> 运行系统 WebView 和 IPC，<code>counter-native</code> 运行自绘原生 UI。</p>
-          <p>下面从 <code>v0.7.1</code> 发布标签构建。试用 <code>main</code> 分支的后续开发提交时，
-            将克隆命令里的 <code>--branch v0.7.1</code> 改为 <code>--branch main</code>。</p>
+          <p>下面从 <code>v0.8.0</code> 发布标签构建。试用 <code>main</code> 分支的后续开发提交时，
+            将克隆命令里的 <code>--branch v0.8.0</code> 改为 <code>--branch main</code>。</p>
 
           <h3>macOS / Linux</h3>
-          <pre><code>git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git
+          <pre><code>git clone --branch v0.8.0 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -93,7 +93,7 @@ nim c -r --path:src examples/counter-native/main.nim
 ./nimi build examples/hello</code></pre>
 
           <h3>Windows PowerShell</h3>
-          <pre><code>git clone --branch v0.7.1 https://github.com/zhimoe/nimi.git
+          <pre><code>git clone --branch v0.8.0 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -106,7 +106,7 @@ nim c -r --path:src examples/counter-native/main.nim
 
           <h3>使用 CLI 发布包</h3>
           <p>从 <a href="https://github.com/zhimoe/nimi/releases">GitHub Releases</a> 下载目标平台的 CLI 压缩包。
-            v0.7.1 的 CLI 发布包已内置同版本框架源码（<code>src/</code>），解压后保持二进制与 <code>src/</code> 同目录，
+            v0.8.0 的 CLI 发布包已内置同版本框架源码（<code>src/</code>），解压后保持二进制与 <code>src/</code> 同目录，
             装好 Nim 和 C 工具链后即可直接运行 <code>./nimi init demo</code>、<code>./nimi generate demo</code> 和 <code>./nimi dev demo</code>。
             Windows PowerShell 下将 <code>./nimi</code> 换成 <code>.\nimi.exe</code>。</p>
 
@@ -243,7 +243,7 @@ app.run()</code></pre>
               <tr><td>Linux</td><td>GTK3、WebKitGTK、Cairo/Pango、X11/MPRIS/GStreamer</td></tr>
             </tbody>
           </table>
-          <p><strong>v0.7.1</strong> 覆盖三平台 WebView 异步 JavaScript 求值（<code>evalFuture</code>）、可信来源与 Origin CORS 隔离、
+          <p><strong>v0.8.0</strong> 覆盖三平台 WebView 异步 JavaScript 求值（<code>evalFuture</code>）、可信来源与 Origin CORS 隔离、
             磁盘单段 HTTP Range、文档级流式 IPC 与结构化错误、三端本地音频与系统媒体控制（Now Playing / SMTC / MPRIS2）、
             三端登录项与显式单实例锁、原生拖放、文件/PNG 剪贴板、通知点击、O(1) 字节预算 LRU 缓存以及 Inno 安装器与 <code>zig rc</code> 交叉资源嵌入。
             测试环境和实机验收状态见平台能力矩阵。</p>
