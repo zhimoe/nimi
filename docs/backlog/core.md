@@ -20,7 +20,9 @@
 
 - 内核深化（已落地 `nimi/reactive` 细粒度信号图、`nimi/style` 样式即数据、`nimi/ui/retained` 扁平保留树 + Scene 子树重放 + `Tester` 诊断）：后续补齐 tight-dirty 固定尺寸局部布局截断、Flexbox `flex-shrink`/`flex-wrap`/`zIndex` 与锚点定位，并逐步将 `examples/environment` 迁移到保留式信号 API。
 - 文本管线：Rope / Piece Table 缓冲、平台原生段落命中（CoreText/DirectWrite/Pango `xy_to_index`）、Undo 合并与基础 Bidi/RTL。
-- 通用 GPU 合成器（Metal / D3D11+DirectComposition / Linux GTK 4 + Vulkan + DMA-BUF，跳过 OpenGL）与 VSync 帧循环；扩展 `Scene` 原语（圆角描边、阴影、渐变、图层透明度、变换矩阵）与跨渲染器 golden 测试。
+- 通用 GPU 合成器与 Linux 图形栈分阶段演进（跳过 OpenGL）：
+  - **Phase A**：Linux 窗口 / 事件 / WebView 从 GTK 3 + WebKitGTK 4.1 迁移至 GTK 4 + WebKitGTK 6.0（先保留 Cairo 渲染可用，靠 Ubuntu 24.04 CI 验收，详见 [Linux Backlog](linux.md)）。
+  - **Phase B**：建立跨平台 GPU 合成器抽象与 VSync 帧循环，补齐 **Metal / D3D11+DirectComposition / Vulkan + DMA-BUF**；扩展 `Scene` 原语（圆角描边、阴影、渐变、图层透明度、变换矩阵）与跨渲染器 golden 测试。
 - 高频控件：List/Table/Tree/Grid/Tabs/Select/Radio、日期/时间/颜色选择、Combobox/Autocomplete、Tooltip/Popover/Modal/Toast、SplitPane、可变行高虚拟列表、属性过渡动画。
 - 富文本/代码编辑器、Markdown 渲染、图表与视频组件（长线）。
 - 无障碍（`NSAccessibility` / `UIAutomation` / `AT-SPI`）。
