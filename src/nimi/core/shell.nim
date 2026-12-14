@@ -2,6 +2,24 @@
 ## associated application, open external URLs safely, and launch editors.
 
 import std/[locks, os, osproc, strutils, uri]
+when defined(windows):
+  import std/widestrs
+
+  proc winShellExecuteW(hwnd: pointer, lpOperation, lpFile, lpParameters, lpDirectory: WideCString,
+                        nShowCmd: int32): int
+    {.stdcall, dynlib: "shell32.dll", importc: "ShellExecuteW".}
+
+  proc winShellOpen(target: string, params = ""): bool =
+    let op = newWideCString("open")
+    let file = newWideCString(target)
+    if params.len > 0:
+      let p = newWideCString(params)
+      winShellExecuteW(nil, op, file, p, nil, 1) > 32
+    else:
+      winShellExecuteW(nil, op, file, nil, nil, 1) > 32
+
+  proc quoteCmdArg(s: string): string =
+    "\"" & s.replace("\"", "\"\"") & "\""
 
 var
   procLock: Lock
@@ -50,9 +68,9 @@ proc revealInFolder*(path: string): bool =
   elif defined(windows):
     let winPath = full.replace('/', '\\')
     if dirExists(full):
-      trackSpawn("explorer.exe", @[winPath])
+      winShellOpen(winPath)
     else:
-      trackSpawn("explorer.exe", @["/select," & winPath])
+      winShellOpen("explorer.exe", "/select,\"" & winPath & "\"")
   else:
     let target = if dirExists(full): full else: full.parentDir
     trackSpawn("xdg-open", @[target])
@@ -66,7 +84,7 @@ proc openPath*(path: string): bool =
   when defined(macosx):
     trackSpawn("open", @[full])
   elif defined(windows):
-    trackSpawn("rundll32", @["url.dll,FileProtocolHandler", full.replace('/', '\\')])
+    winShellOpen(full.replace('/', '\\'))
   else:
     trackSpawn("xdg-open", @[full])
 
@@ -102,7 +120,7 @@ proc openExternal*(url: string,
   when defined(macosx):
     trackSpawn("open", @[clean])
   elif defined(windows):
-    trackSpawn("rundll32", @["url.dll,FileProtocolHandler", clean])
+    winShellOpen(clean)
   else:
     trackSpawn("xdg-open", @[clean])
 
@@ -128,6 +146,23 @@ proc openInEditor*(path: string, line: int = 1, col: int = 1,
         args.add raw
     if not replaced:
       args.add path
+    when defined(windows):
+      let resolved = if fileExists(cmd): cmd else: findExe(cmd)
+      let low = resolved.toLowerAscii()
+      if low.endsWith(".cmd") or low.endsWith(".bat"):
+        var parts = @[quoteCmdArg(resolved)]
+        for a in args:
+          parts.add quoteCmdArg(a)
+        let cmdLine = "\"" & parts.join(" ") & "\""
+        try:
+          let p = startProcess(getEnv("COMSPEC", "cmd.exe") & " /d /s /c " & cmdLine,
+                               options = {poUsePath, poEvalCommand, poDaemon})
+          acquire(procLock)
+          spawnedProcs.add p
+          release(procLock)
+          return true
+        except CatchableError:
+          discard
     if trackSpawn(cmd, args):
       return true
   openPath(path)

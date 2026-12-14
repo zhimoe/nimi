@@ -163,8 +163,10 @@ int32_t nimi_file_dialog(int save,int multiple,int directory,
     const wchar_t *extension,const wchar_t *pattern,NimiPaths *result) {
     result->paths=NULL; result->count=0;
     if(!nimi_host_main_thread()) return RPC_E_WRONG_THREAD;
-    HRESULT hr=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
-    if(FAILED(hr)) return hr;
+    HRESULT coHr=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED|COINIT_DISABLE_OLE1DDE);
+    int comInit=SUCCEEDED(coHr);
+    if(FAILED(coHr) && coHr!=RPC_E_CHANGED_MODE) return coHr;
+    HRESULT hr=S_OK;
     IFileDialog *dialog=NULL; IShellItem *item=NULL; IShellItemArray *items=NULL;
     IFileOpenDialog *open=NULL;
     DWORD cookie=0;
@@ -184,10 +186,10 @@ int32_t nimi_file_dialog(int save,int multiple,int directory,
     hr=IFileDialog_SetOptions(dialog,options); if(FAILED(hr)) goto done;
     if(title && *title) { hr=IFileDialog_SetTitle(dialog,title); if(FAILED(hr)) goto done; }
     if(folder && *folder) {
-        hr=SHCreateItemFromParsingName(folder,NULL,&IID_IShellItem,(void **)&item);
-        if(FAILED(hr)) goto done;
-        hr=IFileDialog_SetFolder(dialog,item); IShellItem_Release(item); item=NULL;
-        if(FAILED(hr)) goto done;
+        if(SUCCEEDED(SHCreateItemFromParsingName(folder,NULL,&IID_IShellItem,(void **)&item))) {
+            (void)IFileDialog_SetFolder(dialog,item);
+            IShellItem_Release(item); item=NULL;
+        }
     }
     if(name && *name) { hr=IFileDialog_SetFileName(dialog,name); if(FAILED(hr)) goto done; }
     if(save && extension && *extension) {
@@ -207,7 +209,9 @@ int32_t nimi_file_dialog(int save,int multiple,int directory,
         if(FAILED(hr)) goto done;
         advised=1;
     }
-    hr=IFileDialog_Show(dialog,GetActiveWindow()); if(FAILED(hr)) goto done;
+    HWND owner=GetActiveWindow();
+    if(owner) owner=GetAncestor(owner,GA_ROOT);
+    hr=IFileDialog_Show(dialog,owner); if(FAILED(hr)) goto done;
     DWORD count=1;
     if(!save) {
         hr=IFileDialog_QueryInterface(dialog,&IID_IFileOpenDialog,(void **)&open);
@@ -238,6 +242,6 @@ done:
     if(advised) IFileDialog_Unadvise(dialog,cookie);
     if(dialog) IFileDialog_Release(dialog);
     if(FAILED(hr)) nimi_paths_free(result);
-    CoUninitialize();
+    if(comInit) CoUninitialize();
     return hr;
 }

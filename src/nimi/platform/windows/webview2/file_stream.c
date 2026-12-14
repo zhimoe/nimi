@@ -143,7 +143,7 @@ static HRESULT STDMETHODCALLTYPE file_clone(IStream *self, IStream **out) {
     uint64_t position = stream->position;
     ReleaseSRWLockShared(&stream->lock);
     HANDLE copy = ReOpenFile(stream->file, GENERIC_READ,
-                             FILE_SHARE_READ | FILE_SHARE_DELETE, 0);
+                             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
     if (copy == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(GetLastError());
     *out = new_stream(copy, stream->begin, stream->length, position);
     return *out ? S_OK : E_OUTOFMEMORY;
@@ -173,7 +173,7 @@ static IStream *new_stream(HANDLE file, uint64_t offset, uint64_t length, uint64
 
 IStream *nimi_webview_file_stream(const wchar_t *path, int64_t offset, int64_t length) {
     if (!path || offset < 0 || length < 0 || offset > INT64_MAX - length) return NULL;
-    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                               NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     if (file == INVALID_HANDLE_VALUE) return NULL;
     LARGE_INTEGER size;

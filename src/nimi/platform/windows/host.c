@@ -661,6 +661,10 @@ int nimi_host_set_titlebar_dark(void *window, int dark) {
     BOOL value=dark?TRUE:FALSE;
     HRESULT hr=dwm_set((HWND)window,20,&value,sizeof(value));
     if (FAILED(hr)) hr=dwm_set((HWND)window,19,&value,sizeof(value));
+    if (SUCCEEDED(hr)) {
+        SetWindowPos((HWND)window, NULL, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
     return SUCCEEDED(hr)?1:0;
 }
 int nimi_host_titlebar_dark(void *window) {

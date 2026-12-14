@@ -47,20 +47,33 @@ proc customMessage*(title, text: string, buttons: seq[string]): int =
   int(answer)
 
 proc extension(value: string): string =
-  result = value.strip(chars = {'.', ' '})
+  var cleaned = value.strip()
+  if cleaned.startsWith("*."):
+    cleaned = cleaned[2 .. ^1]
+  result = cleaned.strip(chars = {'.', ' '})
   for ch in result:
     if ch in {';', '*', '?', '/', '\\', '\0', ':', '|', '<', '>', '"'}:
       raise newException(BackendError, "File filters must be extensions, such as txt or .json")
+
+proc nativeWinDir(path: string): string =
+  if path.len == 0:
+    return ""
+  result = absolutePath(path).normalizedPath().replace('/', '\\')
+  if result.len == 2 and result[1] == ':':
+    result.add '\\'
 
 proc choose(save, multiple, directory: bool, title, defaultPath, defaultExtension: string,
             filters: seq[string]): seq[string] =
   var folder, name, pattern: string
   if defaultPath.len > 0:
-    if dirExists(defaultPath): folder = defaultPath
+    if dirExists(defaultPath):
+      folder = nativeWinDir(defaultPath)
     else:
-      folder = parentDir(defaultPath)
-      name = lastPathPart(defaultPath)
-    if folder.len > 0: folder = absolutePath(folder)
+      let parent = parentDir(defaultPath)
+      if parent.len > 0 and dirExists(parent):
+        folder = nativeWinDir(parent)
+      if not directory:
+        name = lastPathPart(defaultPath)
   for filter in filters:
     let ext = extension(filter)
     if ext.len > 0:
