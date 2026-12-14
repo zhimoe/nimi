@@ -2,7 +2,7 @@ name: Linux framework
 
 on:
   push:
-    branches: [main]
+    branches: [main, "0.9"]
     paths:
       - "src/**"
       - "tests/**"
@@ -72,3 +72,63 @@ jobs:
           path: examples/*/dist/linux-*/**
           if-no-files-found: error
           retention-days: 7
+
+  gtk4:
+    name: GTK4 + WebKitGTK 6.0 (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [x11, wayland]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install migration dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth weston dbus-x11
+      - name: Compile native smoke test
+        run: |
+          pkg-config --atleast-version=4.14 gtk4
+          pkg-config --modversion gtk4 webkitgtk-6.0
+          cc -Wall scripts/check-gtk4.c -o "$RUNNER_TEMP/check-gtk4" \
+            $(pkg-config --cflags --libs gtk4 webkitgtk-6.0)
+      - name: Map a WebView on the selected backend
+        env:
+          GDK_BACKEND: ${{ matrix.backend }}
+          GSK_RENDERER: cairo
+        run: |
+          export XDG_RUNTIME_DIR
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          if [[ "$GDK_BACKEND" == x11 ]]; then
+            exec xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/check-gtk4"
+          fi
+          unset DISPLAY
+          export WAYLAND_DISPLAY=nimi-ci
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          socket="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          for i in {1..100}; do
+            [[ -S "$socket" ]] && break
+            kill -0 "$compositor"
+            sleep 0.1
+          done
+          test -S "$socket"
+          dbus-run-session -- "$RUNNER_TEMP/check-gtk4"
+
+  vulkan:
+    name: Mesa software Vulkan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check Lavapipe device enumeration
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${drivers[0]}"
+          export VK_DRIVER_FILES="${drivers[0]}"
+          vulkaninfo --summary | tee "$RUNNER_TEMP/vulkan.txt"
+          grep -q PHYSICAL_DEVICE_TYPE_CPU "$RUNNER_TEMP/vulkan.txt"
