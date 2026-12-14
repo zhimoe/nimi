@@ -28,6 +28,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+      - name: Ensure unzip is available for Nim setup
+        run: |
+          if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+            choco install unzip --no-progress -y
+          }
       - uses: jiro4989/setup-nim-action@v2.3.1
         with:
           nim-version: '2.4.0'

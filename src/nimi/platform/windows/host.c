@@ -471,7 +471,7 @@ int nimi_host_clipboard_read_files(NimiFileItem item, void *context) {
     CloseClipboard();
     return handle ? 1 : 0;
 }
-int nimi_host_clipboard_write_files(const wchar_t **files, size_t count) {
+int nimi_host_clipboard_write_files(wchar_t *const *files, size_t count) {
     SIZE_T size = sizeof(DROPFILES) + sizeof(wchar_t);
     for (size_t i = 0; i < count; ++i)
         size += (wcslen(files[i]) + 1) * sizeof(wchar_t);

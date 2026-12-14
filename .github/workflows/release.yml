@@ -149,6 +149,11 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
 
+      - name: Ensure unzip is available for Nim setup
+        run: |
+          if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+            choco install unzip --no-progress -y
+          }
       - name: Setup Nim
         uses: jiro4989/setup-nim-action@v2.3.1
         with:
