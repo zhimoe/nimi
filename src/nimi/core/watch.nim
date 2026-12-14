@@ -41,11 +41,18 @@ proc defaultWatchOptions*(minIntervalMs: int = 0,
     ignoreDefaults: true,
     minIntervalMs: minIntervalMs)
 
-proc shouldIgnoreWatchPath*(rawPath: string, opts: WatchOptions): bool =
-  let p = rawPath.replace('\\', '/')
+proc shouldIgnoreWatchPath*(rawPath: string, opts: WatchOptions,
+                            rootPrefix = ""): bool =
+  let full = rawPath.replace('\\', '/')
+  var p = full
+  if rootPrefix.len > 0:
+    let normRoot = rootPrefix.replace('\\', '/').strip(leading = false, trailing = true, chars = {'/'})
+    if normRoot.len > 0 and full.startsWith(normRoot & "/"):
+      p = full[normRoot.len .. ^1]
   if opts.ignoreDefaults:
     for pat in DefaultWatchIgnores:
-      if pat in p or p.endsWith(pat.strip(chars = {'/'})):
+      let stripped = pat.strip(chars = {'/'})
+      if pat in p or p.endsWith("/" & stripped) or p == stripped:
         return true
   for pat in opts.ignoreSubstrings:
     if pat.len > 0:
@@ -60,8 +67,9 @@ proc watch*(path: string, opts: WatchOptions,
     return nil
   var lastSeen = initTable[string, MonoTime]()
   let minDur = initDuration(milliseconds = max(0, opts.minIntervalMs))
+  let watchRoot = path
   let native = currentBackend.watchFiles(path, proc(e: PlatformFileEvent) =
-    if shouldIgnoreWatchPath(e.path, opts):
+    if shouldIgnoreWatchPath(e.path, opts, watchRoot):
       return
     let normPath = e.path.replace('\\', '/')
     if opts.minIntervalMs > 0:
