@@ -53,7 +53,7 @@ int nimi_host_clipboard_write(const wchar_t *text);
 int nimi_host_clipboard_read_html(char **text, size_t *length);
 int nimi_host_clipboard_write_html(const char *text, size_t length);
 int nimi_host_clipboard_read_files(NimiFileItem item, void *context);
-int nimi_host_clipboard_write_files(const wchar_t **files, size_t count);
+int nimi_host_clipboard_write_files(wchar_t *const *files, size_t count);
 int nimi_host_clipboard_read_png(char **png, size_t *length);
 int nimi_host_clipboard_write_png(const char *png, size_t length);
 int nimi_host_clipboard_clear(void);
