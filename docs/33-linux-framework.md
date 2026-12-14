@@ -1,5 +1,7 @@
 # Linux 后端现状（GTK3 / Cairo / WebKitGTK）
 
+> 本文记录迁移前的实现。目标架构与验收见 [0.9 迁移计划](backlog/0.9.md)。
+>
 > 更新于 2026-12-02 · 对应 `src/nimi/platform/linux/` 与 `src/nimi/render/cairo.nim`。
 > 跨平台总览见 [开发基线](28-remediation-status.md)，未实现与实机验收见 [Linux Backlog](backlog/linux.md)，工程踩坑（Cairo 缓存/`g_error_free`/`g_malloc0`/GStreamer loopback 等）见 [踩坑记录](pitfalls.md)。
 

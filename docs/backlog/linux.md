@@ -2,10 +2,9 @@
 
 > Linux 后端尚未完成或仍需真实桌面验收的事项。已实现能力见 [开发基线](../28-remediation-status.md) 与 [Linux 后端](../33-linux-framework.md)。
 
-## GTK 4 与 Vulkan 分阶段迁移路线
+## 0.9 迁移
 
-- **Phase A（窗口 / 事件 / WebView 迁移）**：将 Linux 后端从 GTK 3 + WebKitGTK 4.1 迁移至 **GTK 4（≥4.14）+ WebKitGTK 6.0**；此阶段先保留 Cairo CPU 渲染路径保持可用，补齐 X11/Wayland 差异兼容并通过 Ubuntu 24.04 CI 验收。
-- **Phase B（跨平台 GPU 合成器与 Vulkan）**：建立跨平台 GPU 合成器抽象后，补齐 **Metal / D3D11 / Vulkan + DMA-BUF** 零拷贝直达合成器（跳过 OpenGL / `GtkGLArea` 路线），并同步关闭 GDK OpenGL 以避免单应用加载双 GPU 驱动。
+按 [0.9 迁移与验收计划](0.9.md) 执行。先迁移到 GTK 4.14+ 和 WebKitGTK 6.0，再接入 Vulkan 与 DMA-BUF。保留 Cairo 降级路径和 GTK 默认渲染器选择。以下事项包含长期待办，版本范围以验收计划为准。
 
 ## 桌面与渲染
 
@@ -18,7 +17,7 @@
 
 - WebView 上下文菜单、应用管理的多窗口体验与更多系统权限类型。
 - IME `delete-surrounding`（需共享引擎补齐按范围删除 API）与真实中日韩候选窗实机验收。
-- 独立会话 Cookie 读写/删除、自定义协议缓存策略及 WebKitGTK 4.0 媒体兼容性。
+- 独立会话 Cookie 读写/删除、自定义协议缓存策略及 WebKitGTK 6.0 媒体兼容性。
 
 ## 桌面 API 与打包
 
