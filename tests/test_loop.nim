@@ -1,7 +1,12 @@
-import std/unittest
+import std/[atomics, unittest]
 
 import nimi/core/[events, loop]
 import nimi/platform/contract
+
+var wakeCount: Atomic[int]
+
+proc testWakeHook() {.nimcall, gcsafe.} =
+  discard wakeCount.fetchAdd(1)
 
 suite "loop":
   test "postMain and drainMain":
@@ -14,6 +19,25 @@ suite "loop":
     var seen = 0
     onMain(proc() = inc seen)
     check seen == 1
+
+  test "wakeMainThread coalesces bursts until the main drain starts":
+    wakeCount.store(0)
+    setWakeHook(testWakeHook)
+    defer:
+      setWakeHook(nil)
+      drainMain()
+    wakeMainThread()
+    wakeMainThread()
+    wakeMainThread()
+    check wakeCount.load() == 1
+    drainMain()
+    wakeMainThread()
+    check wakeCount.load() == 2
+    # postMain also uses the coalesced wake path.
+    discard postMain(proc() = discard)
+    check wakeCount.load() == 2
+    drainMain()
+    check wakeCount.load() == 2
 
   test "postMain keeps FIFO order":
     var order: seq[int]

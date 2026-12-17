@@ -2,7 +2,7 @@
 
 import std/[json, strutils, tables]
 
-import ./[events, ipc, ipcpool, loop, pageevents, window_base]
+import ./[events, ipc, ipcpool, jsonfast, loop, pageevents, window_base]
 import ../platform/bridge
 
 proc evalBridge(w: Window, js: string) =
@@ -11,11 +11,12 @@ proc evalBridge(w: Window, js: string) =
 proc deliverEventToWindow(w: Window, name, payloadJson: string) =
   if w == nil or w.closed or w.native == nil or w.native.eval == nil:
     return
+  # Payloads are already serialized JSON from host code; validate syntax
+  # without allocating a JsonNode tree or re-serializing the payload.
   let body =
-    try:
-      if payloadJson.len > 0: $parseJson(payloadJson) else: "null"
-    except CatchableError:
-      return
+    if payloadJson.len == 0: "null"
+    elif isValidJsonFast(payloadJson): payloadJson
+    else: return
   w.evalBridge("window.__nimi?._event(" & $(%*name) & "," & body & ")")
 
 proc deliverPageEventMain(windowId: uint64, name, payloadJson: string) =
@@ -25,6 +26,36 @@ proc deliverPageEventMain(windowId: uint64, name, payloadJson: string) =
   else:
     let w = windows.getOrDefault(windowId)
     deliverEventToWindow(w, name, payloadJson)
+
+proc deliverEventBatchToWindow(w: Window, names, payloads: seq[string]) =
+  if w == nil or w.closed or w.native == nil or w.native.eval == nil:
+    return
+  var js = "(function(){"
+  var count = 0
+  for i in 0 ..< min(names.len, payloads.len):
+    let payload = payloads[i]
+    let body =
+      if payload.len == 0: "null"
+      elif isValidJsonFast(payload): payload
+      else: continue
+    js.add "window.__nimi?._event("
+    js.add $(%*names[i])
+    js.add ","
+    js.add body
+    js.add ");"
+    inc count
+  if count == 0:
+    return
+  js.add "})()"
+  w.evalBridge(js)
+
+proc deliverPageEventBatchMain(windowId: uint64, names, payloads: seq[string]) =
+  if windowId == 0:
+    for w in windows.values:
+      deliverEventBatchToWindow(w, names, payloads)
+  else:
+    let w = windows.getOrDefault(windowId)
+    deliverEventBatchToWindow(w, names, payloads)
 
 proc deliverStreamChunkMain(windowId: uint64, callId: int64,
                             requestId, chunkId: uint64, chunkJson: string) =
@@ -40,7 +71,8 @@ proc deliverStreamChunkMain(windowId: uint64, callId: int64,
       w.evalBridge("window.__nimi?._chunk(" & $callId & "," & body & "," &
                    $(%pageId) & "," & $requestId & "," & $chunkId & ")")
 
-setPageDeliveryHooks(deliverPageEventMain, deliverStreamChunkMain)
+setPageDeliveryHooks(deliverPageEventMain, deliverStreamChunkMain,
+                    deliverPageEventBatchMain)
 
 proc reply(w: Window, action: string, callId: int64, body, pageId: string) =
   if w == nil or w.closed or w.native == nil or w.native.eval == nil or

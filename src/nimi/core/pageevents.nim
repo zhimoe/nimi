@@ -23,6 +23,7 @@ type
     payload: SharedBytes
 
   EventDeliveryHook* = proc(windowId: uint64, name, payloadJson: string) {.closure.}
+  EventBatchDeliveryHook* = proc(windowId: uint64, names, payloads: seq[string]) {.closure.}
   ChunkDeliveryHook* = proc(windowId: uint64, callId: int64,
                             requestId, chunkId: uint64, chunkJson: string) {.closure.}
 
@@ -44,6 +45,7 @@ var
   pendingFrames: Atomic[int]
   droppedEvents: Atomic[int]
   deliverEventHook: EventDeliveryHook
+  deliverEventBatchHook: EventBatchDeliveryHook
   deliverChunkHook: ChunkDeliveryHook
 
 initLock(initOnceLock)
@@ -61,10 +63,14 @@ proc ensureFrameQueue() {.gcsafe.} =
   release(initOnceLock)
 
 proc setPageDeliveryHooks*(onEvent: EventDeliveryHook,
-                           onChunk: ChunkDeliveryHook) =
-  ## Installed by `core/window.nim` on the main thread.
+                           onChunk: ChunkDeliveryHook,
+                           onEventBatch: EventBatchDeliveryHook = nil) =
+  ## Installed by `core/window_bridge.nim` on the main thread. Passing only
+  ## `onEvent` disables batching (used by tests/embedders that want one
+  ## callback per event).
   ensureFrameQueue()
   deliverEventHook = onEvent
+  deliverEventBatchHook = onEventBatch
   deliverChunkHook = onChunk
 
 proc droppedPageEventCount*(): int =
@@ -180,6 +186,30 @@ proc sendStreamChunk*(flow: ptr IpcFlow, windowId: uint64, callId: int64,
 
 proc drainPageEvents*() =
   ## UI thread only. Drains queued events and streaming chunks in FIFO order.
+  ## Consecutive events for the same window are delivered as one batch when a
+  ## batch hook is installed, avoiding one WebView eval per event in bursts.
+  var batching = false
+  var batchWindowId = 0'u64
+  var batchNames: seq[string] = @[]
+  var batchPayloads: seq[string] = @[]
+  proc flushBatch() =
+    if not batching:
+      return
+    batching = false
+    if deliverEventBatchHook != nil and batchNames.len > 0:
+      try:
+        deliverEventBatchHook(batchWindowId, batchNames, batchPayloads)
+      except CatchableError:
+        discard
+    elif deliverEventHook != nil:
+      for i in 0 ..< batchNames.len:
+        try:
+          deliverEventHook(batchWindowId, batchNames[i], batchPayloads[i])
+        except CatchableError:
+          discard
+    batchNames.setLen(0)
+    batchPayloads.setLen(0)
+
   while true:
     var raw: RawPageFrame
     acquire(initOnceLock)
@@ -192,17 +222,28 @@ proc drainPageEvents*() =
     let payload = takeSharedString(raw.payload)
     case raw.kind
     of pfkEvent:
-      if deliverEventHook != nil:
+      if deliverEventBatchHook != nil:
+        if not batching or batchWindowId != raw.windowId:
+          flushBatch()
+          batching = true
+          batchWindowId = raw.windowId
+        batchNames.add name
+        batchPayloads.add payload
+        if batchNames.len >= 256:
+          flushBatch()
+      elif deliverEventHook != nil:
         try:
           deliverEventHook(raw.windowId, name, payload)
         except CatchableError:
           discard
     of pfkStreamChunk:
+      flushBatch()
       if deliverChunkHook != nil:
         try:
           deliverChunkHook(raw.windowId, raw.callId, raw.requestId, raw.chunkId, payload)
         except CatchableError:
           discard
+  flushBatch()
 
 proc shutdownPageEvents*() =
   ## UI thread only. Drains and frees any undelivered SharedBytes on shutdown.

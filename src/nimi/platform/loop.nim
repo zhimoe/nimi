@@ -5,7 +5,7 @@
 ## current thread is the UI thread. Everything that touches UI state goes
 ## through postMain/onMain; bound background IPC methods run on a worker pool.
 
-import std/[deques, locks]
+import std/[atomics, deques, locks]
 
 type
   QueueItem = object
@@ -18,6 +18,7 @@ var
   signalHook: proc() {.closure.}
   mainHook: proc(): bool {.closure.}
   wakeHook: proc() {.nimcall, gcsafe.}
+  wakePending: Atomic[bool]
   initialized = false
   shuttingDown = false
 
@@ -45,12 +46,17 @@ proc setWakeHook*(hook: proc() {.nimcall, gcsafe.}) =
 
 proc wakeMainThread*() {.gcsafe.} =
   ## Safe from worker threads: signals the native main queue without touching
-  ## the closure queue. The main dispatch drains IPC results on wake.
-  if wakeHook != nil:
-    try:
-      wakeHook()
-    except CatchableError:
-      discard
+  ## the closure queue. Repeated wakes before the main thread starts draining
+  ## are coalesced into one native wakeup (dispatch_async / PostMessage /
+  ## g_idle_add), preventing wake storms from worker results or page events.
+  if wakeHook == nil:
+    return
+  if wakePending.exchange(true):
+    return
+  try:
+    wakeHook()
+  except CatchableError:
+    wakePending.store(false)
 
 proc isMainThread*(): bool =
   if mainHook == nil:
@@ -65,7 +71,9 @@ proc postMainItem(fn: proc(), onCancel: proc() = nil): bool =
     return false
   queue.addLast(QueueItem(fn: fn, onCancel: onCancel))
   release(queueLock)
-  if signalHook != nil:
+  if wakeHook != nil:
+    wakeMainThread()
+  elif signalHook != nil:
     signalHook()
   true
 
@@ -73,11 +81,18 @@ proc postMain*(fn: proc()): bool =
   ## Queue fn and wake the native loop. Returns false after shutdown.
   postMainItem(fn, nil)
 
+proc resetMainWake*() {.gcsafe, inline.} =
+  ## Main thread only: clear the coalescing latch at the start of a dispatch
+  ## cycle, before any queue is drained, so work enqueued during or after the
+  ## drain schedules the next wakeup.
+  wakePending.store(false)
+
 proc drainMain*() =
   ## Run queued functions on the main thread. Re-entrant: a callback may post
   ## more work, and nested native loops must keep draining.
   if not initialized:
     initLoop()
+  resetMainWake()
   while initialized:
     var item: QueueItem
     acquire(queueLock)

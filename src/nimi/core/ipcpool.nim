@@ -4,9 +4,9 @@
 ## `allocShared` UTF-8 buffers) inside `SharedQueue`, completely avoiding
 ## GC/ARC heap sharing across threads.
 
-import std/[atomics, json, monotimes, os, tables, times]
+import std/[atomics, monotimes, os, osproc, tables, times]
 
-import ./[ipc_registry, loop, pageevents, sharedqueue]
+import ./[ipc_registry, jsonfast, loop, pageevents, sharedqueue]
 
 type
   RawIpcRequest = object
@@ -224,13 +224,11 @@ proc workerMain(arg: WorkerArg) {.thread.} =
         if value.len == 0:
           value = "null"
           validatedJson = true
+        elif isValidJsonFast(value):
+          validatedJson = true
         else:
-          try:
-            discard parseJson(value)
-            validatedJson = true
-          except CatchableError:
-            value = ""
-            error = "invalid background IPC response"
+          value = ""
+          error = "invalid background IPC response"
       except IpcAppError as e:
         error = e.msg
         errorKind = e.kind
@@ -249,11 +247,24 @@ proc workerMain(arg: WorkerArg) {.thread.} =
       discard shared.finished.fetchAdd(1)
       break
 
-proc startIpcPool*(workers = 4, maxInflight = 256, streamWorkers = 4) =
-  ## UI thread only. Safe to call repeatedly; later calls do not resize.
+proc defaultIpcWorkers(): int =
+  let cpus =
+    try:
+      countProcessors()
+    except CatchableError:
+      0
+  if cpus <= 0:
+    4
+  else:
+    max(4, min(12, cpus))
+
+proc startIpcPool*(workers = 0, maxInflight = 256, streamWorkers = 4) =
+  ## UI thread only. `workers = 0` (default) scales to the machine's CPU count
+  ## (4..12) so concurrent background requests do not queue behind slow ones.
+  ## Safe to call repeatedly; later calls do not resize.
   if pool != nil:
     return
-  let count = max(1, workers)
+  let count = max(1, if workers > 0: workers else: defaultIpcWorkers())
   let streamCount = max(1, streamWorkers)
   let instance = Pool(maxInflight: max(1, maxInflight))
   instance.shared = cast[ptr Shared](allocShared0(sizeof(Shared)))

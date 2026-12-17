@@ -1,7 +1,7 @@
 ## Standard application directories, portable mode, atomic persistence,
 ## bundled resource lookup, and GUI environment PATH normalization.
 
-import std/[json, monotimes, os, strutils]
+import std/[json, locks, monotimes, os, strutils, tables]
 
 import ../env
 
@@ -20,12 +20,33 @@ proc sanitizeSlug*(name: string, allowExtra: set[char] = {'_', '.'},
   if result.len == 0:
     result = fallback
 
+var
+  writeProbeLock: Lock
+  writeProbeCache: Table[string, bool]
+initLock(writeProbeLock)
+
 proc canWriteDirectory*(dir: string): bool =
+  ## Probe directory writability once per process for existing directories.
+  ## Repeated calls (e.g. `dataDir()` on hot paths) previously created and
+  ## deleted a probe file on every invocation.
+  if dir.len == 0:
+    return false
+  if dirExists(dir):
+    acquire(writeProbeLock)
+    let hit = writeProbeCache.getOrDefault(dir, false)
+    release(writeProbeLock)
+    if hit:
+      return true
   try:
     createDir(dir)
     let probe = dir / (".nimi-write-" & $getMonoTime().ticks)
     writeFile(probe, "1")
     removeFile(probe)
+    acquire(writeProbeLock)
+    if writeProbeCache.len > 1024:
+      writeProbeCache.clear()
+    writeProbeCache[dir] = true
+    release(writeProbeLock)
     true
   except CatchableError:
     false
