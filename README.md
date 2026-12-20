@@ -1,6 +1,8 @@
 <div align="center">
-  <img src="site/assets/icon.png" alt="Nimi Logo" width="84" height="84" />
-  <h1>Nimi</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/logo-dark.svg">
+    <img src="site/assets/logo.svg" alt="Nimi" width="174" height="64">
+  </picture>
   <p><strong>轻量、原生编译的 Nim 跨平台桌面应用框架</strong></p>
   <p>系统 WebView + 类型化流式 IPC 与自绘原生 UI 双路径，编译为单一原生二进制，无需附带 Chromium 或 Node.js。</p>
 

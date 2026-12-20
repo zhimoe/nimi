@@ -27,8 +27,10 @@ site/
 ├── sitemap.xml
 ├── 404.html
 └── assets/
-    ├── icon.png        # 应用图标
-    ├── icon.svg
+    ├── icon.png        # 应用图标(由 icon.svg 导出的 512px PNG)
+    ├── icon.svg        # 应用图标(N 为 Bricolage 轮廓路径,无字体依赖)
+    ├── logo.svg        # 横版 logo lockup(浅色背景)
+    ├── logo-dark.svg   # 横版 logo lockup(深色背景)
     ├── nimi-notes.png  # Nimi Notes 实际窗口截图
     └── fonts/          # Bricolage Grotesque(自托管,OFL)
 ```
@@ -46,6 +48,7 @@ site/
 | “为什么 Nim”独立章节 | 明确项目不是 Go 兼容层,而是选择 Nim 的执行模型与 FFI |
 | 首页聚焦核心能力 | 未完成项集中到 `docs/backlog/`，避免首页堆叠“待补/剩余”状态 |
 | 标题英文使用 Bricolage Grotesque | 品牌/标题更有辨识度;中文自动回退到系统中文字体 |
+| logo 图形与字标转为路径 | icon 的 N 与 `logo.svg` 字标基于 Bricolage 轮廓,不依赖系统字体;README 用 `<picture>` 切换深浅色版本 |
 | 字体自托管,不请求 Google Fonts | 无第三方请求、无隐私/可用性依赖;OFL 允许分发 |
 | 文档链接指向 GitHub markdown | 文档持续更新,不在站点重复维护全文 |
 | 自定义域名 + CNAME 文件 | Pages 设置与 artifact 都携带域名;便于迁移 |
@@ -114,6 +117,7 @@ curl -I https://zhimoe.github.io/nimi/
 - 首页的 WebView 代码与文档页的 IPC、原生 UI 代码均能独立编译。
 - 快速开始保留 Windows PowerShell 和 macOS/Linux 两套命令，Linux 依赖与分发说明可见。
 - 校验 HTML 锚点、CSS/图片/字体路径和仓库链接。
+- `icon.svg` 与 `logo.svg` / `logo-dark.svg` 不含 `<text>`，不依赖系统字体。
 - 移动端无横向溢出,导航可展开。
 - 文档页侧边栏在桌面端 sticky,移动端折叠为顶部目录。
 - 自定义域名 HTTPS 证书有效。
