@@ -92,6 +92,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth weston dbus-x11 fonts-dejavu-core
+          sh scripts/ci-webkit.sh
           nim c --hints:off -o:"$RUNNER_TEMP/check-gtk4" scripts/check_gtk4.nim
           nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/counter" examples/counter-native/main.nim
           nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/hello" examples/hello/main.nim
@@ -106,7 +107,7 @@ jobs:
           if [[ "$GDK_BACKEND" == x11 ]]; then
             NIMI_SMOKE=check xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
             NIMI_SMOKE=scroll xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/widgets" | grep -F "offset: 120"
-            NIMI_SMOKE=install xvfb-run -a timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | grep -F "Greeter.greet called from the page: world"
+            NIMI_SMOKE=install xvfb-run -a timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | tee /dev/stderr | grep -F "Greeter.greet called from the page: world"
             exec xvfb-run -a timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
           fi
           unset DISPLAY
@@ -123,7 +124,7 @@ jobs:
           test -S "$socket"
           NIMI_SMOKE=check timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
           NIMI_SMOKE=scroll timeout 30 dbus-run-session -- "$RUNNER_TEMP/widgets" | grep -F "offset: 120"
-          NIMI_SMOKE=install timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | grep -F "Greeter.greet called from the page: world"
+          NIMI_SMOKE=install timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | tee /dev/stderr | grep -F "Greeter.greet called from the page: world"
           timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
 
   vulkan:
@@ -146,3 +147,38 @@ jobs:
           vulkaninfo --summary | tee "$RUNNER_TEMP/vulkan.txt"
           grep -q PHYSICAL_DEVICE_TYPE_CPU "$RUNNER_TEMP/vulkan.txt"
           GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- nim r --hints:off scripts/check_vulkan.nim
+
+  gtk4-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: "2.4.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install GTK4 packages and verify native and WebKit startup
+        shell: bash
+        run: |
+          sh scripts/ci-webkit.sh
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth dbus-x11 fonts-dejavu-core
+          nim c --hints:off -o:nimi src/nimi/cli.nim
+          for app in counter-native hello; do
+            cfg=examples/$app/nimi.json
+            jq '.nimFlags = ["-d:nimiGtk4"]' "$cfg" > "$cfg.new"
+            mv "$cfg.new" "$cfg"
+            ./nimi build "examples/$app"
+            deb=(./examples/"$app"/dist/linux-*/*.deb)
+            dpkg-deb -f "${deb[0]}" Depends | grep -F 'libgtk-4-1'
+            if [[ $app == counter-native ]]; then
+              sudo apt-get install -y --no-install-recommends "${deb[0]}"
+              NIMI_SMOKE=check xvfb-run -a dbus-run-session -- timeout 45 /usr/bin/counter | grep -F 'counter after clicks: 3'
+            else
+              sudo apt-get install -y --install-recommends "${deb[0]}"
+              NIMI_SMOKE=install NIMI_SMOKE_OUT="$RUNNER_TEMP/paint" xvfb-run -a dbus-run-session -- timeout 60 /usr/bin/hello-nimi
+              grep -Fx 'first_paint hello_webview' "$RUNNER_TEMP/paint"
+            fi
+          done
+          sudo apt-get purge -y counter hello-nimi
+          test ! -e /usr/bin/counter && test ! -e /usr/bin/hello-nimi
