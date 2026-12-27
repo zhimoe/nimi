@@ -25,6 +25,7 @@
 ## 3. 渲染与帧驱动
 
 - `host.c` 维护每窗口持久化 `NimiBackbuffer`（`HDC` + `HBITMAP`），仅客户区尺寸变更时重建并于 `WM_NCDESTROY` 释放。
+- 默认 GPU 窗口通过 D3D11 和 DirectComposition 呈现，支持文字、图像和局部刷新，遇到不支持的场景回退 GDI。
 - GDI 完整支持矩形/圆角/边框/裁剪、`opText`（含半透明遮罩与 mono CJK `NSimSun` 回退）、`opPolygon`、`opImage`（WIC 解码 32bpp PBGRA + `AlphaBlend`）与 `opImageQuad`。
 - 图片缓存已升级为统一 O(1) 条目+字节预算 LRU（默认 64 MiB，经 `render/gdi.nim` 暴露 `setImageCacheBudget` / `imageCacheBytes` / `imageCacheStats`）。
 - 动画帧驱动基于 Win32 `SetTimer`（~15.6 ms 分辨率）+ 单调时钟 `dt`（钳制 250 ms）。
@@ -39,6 +40,6 @@
 
 - 静态门禁：`./scripts/check.sh`（覆盖 Windows 目标静态检查）。
 - 交叉构建：`./scripts/windows-cross-build.sh [amd64|arm64]`，以及本地 `tests/test_cli_windows.nim`（验证 ICO/Manifest 与 `zig rc` 编译 `.res`）。
-- Windows CI（`.github/workflows/windows.yml`）运行 46+ 原生测试文件（含 Win32 host、GDI、IME、WebView2 IPC/`nimi://`、桌面 API、环境变量集成与 CLI/Inno 构建）；Windows 11 ARM64 VM 已通过环境变量 GUI 与 Inno 安装/文件关联/卸载验收。
+- Windows CI（`.github/workflows/windows.yml`）运行 57 个测试文件（含 Win32 host、GDI、IME、WebView2 IPC/`nimi://`、桌面 API、环境变量集成与 CLI/Inno 构建）；Windows 11 ARM64 VM 已通过环境变量 GUI 与 Inno 安装/文件关联/卸载验收。
 
-未实现项（D3D11/DirectComposition、TSF/UIA、WinRT Toast、MSVC 适配、正式签名与混合 DPI 实机验收等）见 [Windows Backlog](backlog/windows.md)。
+未实现项（DirectComposition 硬件实测、TSF/UIA、WinRT Toast、MSVC 适配、正式签名与混合 DPI 实机验收等）见 [Windows Backlog](backlog/windows.md)。

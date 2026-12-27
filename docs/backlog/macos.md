@@ -10,7 +10,7 @@
 
 ## 原生 UI、渲染与输入
 
-- 通用 Metal scene 合成器与 VSync/CVDisplayLink 帧循环（当前 Metal 仅服务碎纸专用管线）。
+- Metal 窗口的显示器同步、跨屏帧节奏和长时能耗验证。
 - `NSAccessibility` / VoiceOver 无障碍支持。
 - 真实拼音/日文/韩文输入法、Character Viewer 与候选窗人工验收。
 

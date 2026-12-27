@@ -4,7 +4,7 @@
 
 ## 渲染与窗口
 
-- D3D11 / DirectComposition 呈现循环与 VSync（当前为持久化双缓冲 GDI + `SetTimer`）。
+- 在真实硬件上验收 DirectComposition 的局部呈现、遮挡恢复和帧节奏。
 - 圆角/透明窗口、缩略图工具栏与多屏混合 DPI 坐标校准专项。
 - `WindowOptions.consumeActivationClick` 的 Windows 行为。
 

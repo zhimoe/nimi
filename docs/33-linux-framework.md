@@ -1,48 +1,28 @@
-# Linux 后端现状（GTK3 / Cairo / WebKitGTK）
+# Linux 后端 · GTK4 / WebKitGTK 6.0
 
-> 默认后端仍使用 GTK3。试用原生 GTK4 后端请参阅 [编译方式和限制](backlog/0.9-execution.md)。目标架构与验收见 [0.9 迁移计划](backlog/0.9.md)。
->
-> 更新于 2026-12-02 · 对应 `src/nimi/platform/linux/` 与 `src/nimi/render/cairo.nim`。
-> 跨平台总览见 [开发基线](28-remediation-status.md)，未实现与实机验收见 [Linux Backlog](backlog/linux.md)，工程踩坑（Cairo 缓存/`g_error_free`/`g_malloc0`/GStreamer loopback 等）见 [踩坑记录](pitfalls.md)。
+[迁移和安装](migration-0.9.md) · [运行记录](backlog/0.9-execution.md) · [待验收](backlog/linux.md)
 
----
+## 边界
 
-## 1. 架构与加载策略
+`platform/linux/app.nim` 导出 GTK4 后端。`ffi_core.nim` 绑定 GLib、Cairo、Pango 和 GdkPixbuf，`ffi_gtk4.nim` 检查 GTK ≥ 4.14，按需加载 WebKitGTK 6.0 和 libsoup 3。原生窗口无需启动 WebKit。默认 GPU 构建另需 Vulkan 开发包。
 
-Linux 后端通过纯 `dlopen` 动态绑定系统库，构建机无需安装 GTK/WebKit 开发头文件：
+| 组件 | 实现与限制 |
+| --- | --- |
+| 生命周期 | GLib 主上下文、跨线程唤醒、帧时钟和关窗否决。D-Bus 转发 OpenURL 与 Raise，MPRIS2 接入系统媒体控制。 |
+| 原生绘制 | GtkDrawingArea 提供绘制和输入。GPU 帧在快照结束后交给 GtkPicture。DMA-BUF 导入失败可回读，软件 Vulkan 默认走 Cairo。 |
+| 输入 | GtkIMMulticontext 支持预编辑、提交、周边文本查询与删除，按 Unicode 字符转换到 UTF-16 范围。X11 使用独立 X 连接处理全局快捷键。Wayland 光标只能回报最近的窗口内位置。 |
+| 桌面 | GMenu、GtkPopoverMenu、异步 GtkFileDialog 和 GtkAlertDialog、剪贴板、文件拖入、inotify、通知及 XDG Autostart。托盘通过 D-Bus 导出 StatusNotifierItem 和 DBusMenu。 |
+| WebView | WebKitNetworkSession 支持持久和临时存储。默认 Cookie 查询与清空为异步。保留受信来源、导航、下载、权限检查与关闭取消。下载目标使用绝对文件路径。 |
+| 媒体 | 自定义协议接入 FileServer。媒体元素经 window.nimi.fileURL 使用窗口专属 loopback 服务，校验 Host、随机路径和跨域来源。 |
+| 分发 | `nimi build` 生成二进制、桌面入口和 deb。安装到 `/opt/<slug>`，从 `/usr/bin/<slug>` 启动。 |
 
-- **核心层**（`ffi_core.nim`）：GLib / GObject / GIO / Cairo / Pango / PangoCairo / GdkPixbuf / libnotify（离屏渲染与文本测量仅依赖此层）。
-- **GUI 层**（`ffi_gtk.nim`）：GDK3 / GTK3 / X11（原生窗口、输入、IME、菜单、对话框、剪贴板、托盘、快捷键）。
-- **WebView 层**（`ffi_webkit.nim`）：按 `libwebkit2gtk-4.1.so.0` → `4.0.so.37` → `4.0.so` 与 `libjavascriptcoregtk` 延迟加载；纯原生应用不依赖 WebKitGTK。
-- **音频层**（`gst.nim`）：延迟加载 GStreamer `playbin`/`playbin3`。
-
-所有必需符号通过 `mustBind` 校验，缺失时显式抛出带符号名的 `BackendError`。
-
-## 2. 已实现能力
-
-- **主循环与跨线程唤醒**：`gtk_init_check` + `gtk_main()`；任意线程经 `g_idle_add` 唤醒主上下文执行 `dispatch`。
-- **窗口与 Cairo/Pango 渲染**：
-  - `GtkWindow` → `GtkBox`（窗口内 `GtkMenuBar` + `GtkDrawingArea` 或 `WebKitWebView`）。
-  - Cairo 完整支持矩形/圆角/裁剪、文本（Pango 按绝对像素尺寸渲染，支持 `.family()` 自定义字体名）、`opImage`、`opImageQuad`（复用已缓存整图 surface 裁剪）与 `opPolygon`。
-  - 图片缓存使用统一 O(1) 条目+字节预算 LRU（默认 64 MiB，提供 `setImageCacheBudget` / `imageCacheBytes` / `imageCacheStats`）。
-  - 动画基于 `g_timeout_add` + 单调时钟 `dt`（钳制 250 ms）。
-- **输入、光标与 IME**：
-  - 鼠标左右中键（按钮 1/2/3）、多击计数、平滑/离散滚轮与 `Shift+滚轮`、`leave-notify-event`、`key-release-event`、`gdk_cursor_new_from_name`。
-  - `ime: true` 启用 `GtkIMMulticontext`，接入 `commit` / `preedit-changed` / `preedit-end` / `retrieve-surrounding` 与光标矩形同步（`delete-surrounding` 返回 false 由 GTK 回退）。
-- **WebKitGTK 与媒体代理**：
-  - 独立 `WebKitUserContentManager`、`script-message-received::nimi`、异步 `evalFuture`、ephemeral `WebKitWebContext`、默认 Cookie 查询/清理、导航/弹窗/下载/权限回调与 Origin 收紧 CORS。
-  - 自定义 `nimi://` scheme 接入 `FileServer`；`<audio>`/`<video>` 经 `window.nimi.fileURL` 走窗口专属 loopback `MediaServer`（128-bit 随机 token + `Host`/CORS 校验），规避 WebKitGTK GStreamer 协议限制。
-- **桌面 API、单实例与音频**：
-  - 窗口内菜单与右键 `popupMenu`、`GtkFileChooserNative` / `GtkDialog`、文本/HTML/文件/PNG 剪贴板与拖入、`inotify` + `g_unix_fd_add` 文件监视、`libnotify` 通知与点击、`GtkStatusIcon` 托盘、X11 `XGrabKey` 全局快捷键、GDBus MPRIS2 媒体控制、GStreamer 本地音频、XDG Autostart 登录项、D-Bus 自动激活与跨平台本地锁/Unix socket 单实例转发。
-- **打包**：`nimi build` 输出 `dist/linux-<arch>/<slug>`、`.desktop` 及 `.deb`（`/opt/<slug>` + `/usr/bin` 软链 + 图标 + 桌面入口）。
-
-## 3. 验证入口
+## 复测
 
 ```sh
-# Ubuntu 24.04 无头测试（自动发现 42+ 测试文件）
 xvfb-run -a dbus-run-session -- ./scripts/test-linux.sh
+nim r scripts/check_gtk4.nim --web
+nim r scripts/check_vulkan.nim
+nim r -d:nimiGpu scripts/check_window_gpu.nim
 ```
 
-CI（`.github/workflows/linux.yml`）覆盖全部共享/Linux 测试（Cairo 渲染、GTK 生命周期、WebKitGTK、MPRIS、D-Bus 深链、GStreamer `fakesink`）与 `.deb` 包检验；Ubuntu 24.04 arm64 空容器已完成 `.deb` 安装、文档打开与卸载验收。
-
-未实现项（`GtkGLArea`/EGL、Wayland Portal 全局快捷键、AppIndicator/StatusNotifier 托盘、`ATK`/`AT-SPI`、IME `delete-surrounding`、PKGBUILD/AppImage 与 GNOME/KDE 实机验收等）见 [Linux Backlog](backlog/linux.md)。
+后面三项需要图形会话。GitHub Actions 在独立的 Xvfb 和 Weston 会话运行窗口测试。托盘测试另起一个 D-Bus 进程注册宿主并读取菜单。实机验收仍需 GNOME、KDE、真实候选窗、多屏和硬件驱动记录。

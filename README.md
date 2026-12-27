@@ -7,10 +7,10 @@
   <p>系统 WebView + 类型化流式 IPC 与自绘原生 UI 双路径，编译为单一原生二进制，无需附带 Chromium 或 Node.js。</p>
 
   <p>
-    <a href="https://github.com/zhimoe/nimi/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/release-v0.8.0-e07a3d?style=flat-square" alt="Release v0.8.0" /></a>
-    <a href="https://github.com/zhimoe/nimi/actions/workflows/macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/macos.yml?branch=main&label=macOS&style=flat-square" alt="macOS CI" /></a>
-    <a href="https://github.com/zhimoe/nimi/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/windows.yml?branch=main&label=Windows&style=flat-square" alt="Windows CI" /></a>
-    <a href="https://github.com/zhimoe/nimi/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/linux.yml?branch=main&label=Linux&style=flat-square" alt="Linux CI" /></a>
+    <a href="https://github.com/zhimoe/nimi/releases"><img src="https://img.shields.io/badge/branch-0.9-e07a3d?style=flat-square" alt="Nimi 0.9" /></a>
+    <a href="https://github.com/zhimoe/nimi/actions/workflows/macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/macos.yml?branch=0.9&label=macOS&style=flat-square" alt="macOS CI" /></a>
+    <a href="https://github.com/zhimoe/nimi/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/windows.yml?branch=0.9&label=Windows&style=flat-square" alt="Windows CI" /></a>
+    <a href="https://github.com/zhimoe/nimi/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/linux.yml?branch=0.9&label=Linux&style=flat-square" alt="Linux CI" /></a>
     <img src="https://img.shields.io/badge/nim-%3E%3D%202.4.0-ffe953?style=flat-square" alt="Nim >= 2.4.0" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -31,7 +31,7 @@
 
 ---
 
-> **当前版本 v0.8.0**：macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能演进。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
+> **当前分支 0.9.0，尚未发版**：macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能演进。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
 
 ## 为什么选择 Nimi
 
@@ -118,9 +118,9 @@ app.run()
 
 | 平台 | WebView | 原生渲染与文本 | 音频 / 媒体控制 | 打包产物 |
 |---|---|---|---|---|
-| **macOS** (12+) | WKWebView | CoreGraphics / CoreText（Metal 专用效果） | AVFoundation / Now Playing | `.app`、DMG（支持 dylib 捆绑与签名公证） |
-| **Windows** (10/11) | WebView2 | Win32 GDI（持久化双缓冲）/ WIC | WaveOut + MF / SMTC | `.exe`（含 Manifest/图标）、绿色版、Inno 安装器 |
-| **Linux** (X11/Wayland) | WebKitGTK 4.1 / 4.0 | GTK3 / Cairo / Pango（纯 `dlopen`） | GStreamer / MPRIS2 | 二进制、`.desktop`、`.deb` |
+| **macOS** (12+) | WKWebView | Metal / CoreGraphics / CoreText | AVFoundation / Now Playing | `.app`、DMG（支持 dylib 捆绑与签名公证） |
+| **Windows** (10/11) | WebView2 | D3D11 + DirectComposition / GDI / WIC | WaveOut + MF / SMTC | `.exe`（含 Manifest/图标）、绿色版、Inno 安装器 |
+| **Linux** (X11/Wayland) | WebKitGTK 6.0 | GTK4 / Vulkan / Cairo / Pango | GStreamer / MPRIS2 | 二进制、`.desktop`、`.deb` |
 
 > 详细能力边界、CI 运行记录与实机验收项见 [开发基线](docs/28-remediation-status.md#自动化与实机验收)。
 
@@ -134,22 +134,24 @@ app.run()
 |---|---|
 | **通用** | [Nim](https://nim-lang.org/) `>= 2.4.0` 与本机 C 工具链 |
 | **macOS** | macOS 12+、Xcode Command Line Tools |
-| **Windows** | GCC/MinGW 工具链；WebView 窗口需系统安装 WebView2 Runtime |
-| **Linux** | GTK3 桌面会话；WebView 窗口需 WebKitGTK 4.1（或 4.0），构建机无需开发头文件 |
+| **Windows** | MinGW-w64（GCC、G++ 与 Windows SDK 头文件）。WebView 窗口需系统安装 WebView2 Runtime |
+| **Linux** | GTK ≥ 4.14。默认构建需要 Vulkan 开发包，WebView 需要 WebKitGTK 6.0 和 libsoup 3 |
 
 <details>
-<summary>Ubuntu 24.04 运行依赖安装命令</summary>
+<summary>Ubuntu 24.04 构建与运行依赖</summary>
 
 ```sh
-sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
+sudo apt install libgtk-4-1 libwebkitgtk-6.0-4 libsoup-3.0-0 libvulkan-dev libnotify4 \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 ```
 
 </details>
 
-### 方式一：使用预构建 CLI 发布包（推荐）
+0.8 项目升级前请阅读 [0.9 迁移说明](docs/migration-0.9.md)。在 0.9 正式发布前，请使用下方源码构建方式验证当前分支。
 
-从 [GitHub Releases](https://github.com/zhimoe/nimi/releases/tag/v0.8.0) 下载对应平台的 `nimi-cli-*` 压缩包并解压（已内置同版本 `src/`，保持 `nimi` 可执行文件与 `src/` 同目录）：
+### 方式一：使用已发布的 CLI 包
+
+从 [GitHub Releases](https://github.com/zhimoe/nimi/releases) 下载对应平台的 `nimi-cli-*` 压缩包并解压（已内置同版本 `src/`，保持 `nimi` 可执行文件与 `src/` 同目录）：
 
 ```sh
 ./nimi init my-app
@@ -162,7 +164,7 @@ sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0 libnotify4 \
 ### 方式二：从源码构建
 
 ```sh
-git clone --branch v0.8.0 https://github.com/zhimoe/nimi.git
+git clone --branch 0.9 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -182,7 +184,7 @@ nim c -r --path:src examples/counter-native/main.nim
 <summary>Windows PowerShell 源码构建命令</summary>
 
 ```powershell
-git clone --branch v0.8.0 https://github.com/zhimoe/nimi.git
+git clone --branch 0.9 https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -208,7 +210,7 @@ nimi.nim (facade)
 
 nimi/ui (按需导入)
   └─► scene/        平台无关显示列表（rect / text / clip / image / imageQuad / polygon）
-        └─► render/ CoreGraphics | GDI | Cairo | Metal
+        └─► render/ Metal | D3D11 | Vulkan | CPU
 ```
 
 ### 核心源码导航
@@ -218,7 +220,7 @@ nimi/ui (按需导入)
 | [`src/nimi/core/`](src/nimi/core/README.md) | 生命周期、窗口/WebView 桥接、同步与后台流式 IPC、VFS `FileServer`、宿主标准库 |
 | [`src/nimi/platform/`](src/nimi/platform/README.md) | 跨平台宿主契约 `contract.nim` 与 Darwin / Windows / Linux 后端实现 |
 | [`src/nimi/ui/`](src/nimi/ui/README.md) | 原生即时模式 UI 引擎、布局、控件、文本编辑/IME、虚拟列表与 `Tester` |
-| [`src/nimi/render/`](src/nimi/render/README.md) | `Scene` 显示列表渲染器（CG / GDI / Cairo / Metal）与 LRU 缓存 |
+| [`src/nimi/render/`](src/nimi/render/README.md) | `Scene` 显示列表渲染器（Metal / D3D11 / Vulkan 与 CPU 回退）与 LRU 缓存 |
 | [`src/nimi/cli/`](src/nimi/cli/README.md) | `nimi` CLI（脚手架、TS 绑定生成、热重载与三端打包） |
 
 ---
@@ -258,7 +260,7 @@ nimi/ui (按需导入)
 |---|---|
 | [开发基线](docs/28-remediation-status.md) | 三平台能力矩阵、自动化与实机验收状态、运行时契约 |
 | [工程踩坑手册](docs/pitfalls.md) | Nim/`atomicArc`、FFI、三端原生与 UI/IPC 防回归指南 |
-| [实施路线图](docs/05-roadmap.md) | v0.7–v1.0 执行计划、路线原则与 1.0 发布门槛 |
+| [实施路线图](docs/05-roadmap.md) | 0.9 至 1.0 执行计划、路线原则与 1.0 发布门槛 |
 | [Backlog](docs/backlog/README.md) | 跨平台与分平台未实现项及实机验收清单 |
 | [异步 IPC 与工作池](docs/29-async-ipc.md) | 同步/后台/独立流式通道、取消语义与背压设计 |
 | [FileServer 与自定义协议](docs/15-m5-file-server.md) | `nimi://`、内存 VFS、单段 Range 与媒体地址代理 |

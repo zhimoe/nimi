@@ -1,13 +1,13 @@
 # Nimi Backlog
 
-> 更新于 2026-12-04 · 当前版本 **v0.7.0**。macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能调整。
+> 更新于 2026-12-28 · 0.9.0 开发分支。[迁移说明](../migration-0.9.md)
 > 已实现能力见 [开发基线](../28-remediation-status.md)，已修复的历史缺陷与工程踩坑见 [踩坑记录](../pitfalls.md)。
 
 ## 当前优先级
 
 1. **三端 CI 与实机验收**：在 macOS / Windows / Linux 跑通最新回归，记录真实输入法、媒体键、登录项与混合 DPI 实测结果。
 2. **IPC 与桌面基建**：补齐双向 `Channel[T]` 与消息批处理、TS 变体联合、按 Session 读写/删除 Cookie、Secrets/Power/Network、Document 自动保存与崩溃恢复。
-3. **原生 UI 与 GPU 管线**：推进帧级 Arena/布局缓存、Rope 文本与 Bidi/RTL、通用 Metal/D3D11/GL 合成器及高频桌面控件。
+3. **原生 UI 与 GPU 管线**：推进帧级 Arena/布局缓存、Rope 文本与 Bidi/RTL、Metal/D3D11/Vulkan 合成性能及高频桌面控件。
 4. **发布与更新**：完成正式证书签名、macOS 公证、Ed25519 自更新与升级回滚验收。
 
 各阶段验收门槛见 [实施路线图](../05-roadmap.md#当前执行计划)。
