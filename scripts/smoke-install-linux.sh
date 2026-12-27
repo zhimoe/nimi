@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run as root inside a disposable Ubuntu container against the release artifacts.
+# Run as root on a disposable Ubuntu runner against the release artifacts.
 set -eu
 
 packages=$1

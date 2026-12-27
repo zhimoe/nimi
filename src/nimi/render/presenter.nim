@@ -148,6 +148,13 @@ proc submitChanged(target: pointer, s: Scene, scale: float32): RenderPath =
   if result != rpCpuFallback:
     frames[target] = LastFrame(scene: s, path: result)
   else:
+    when defined(linux):
+      # Keep the probe until the picture is destroyed. A CPU-only host has
+      # no overlay to clear and must not reprobe Vulkan on every paint.
+      if target notin frames and target in renderers:
+        let info = renderers[target].info
+        if info.available == 0 or (not defined(nimiGpu) and info.deviceType == 4):
+          return
     # A device or swap-chain failure must not leave a stale overlay visible.
     hide(target)
     detach(target)

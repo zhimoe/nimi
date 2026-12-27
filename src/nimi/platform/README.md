@@ -4,7 +4,7 @@
 Defines the OS-neutral `Backend` / `NativeWindow` / `SurfaceHandler` contract and implements the three desktop backends:
 - `darwin/`: AppKit, WKWebView, Carbon hotkeys, FSEvents, SMAppService/LaunchAgent, MediaPlayer
 - `windows/`: Win32 (`host.c`), WebView2 (`webview2.c`), IMM32, CF_HTML clipboard, `ReadDirectoryChangesW`
-- `linux/`: dynamic `dlopen` bindings (`ffi_*.nim`, `gst.nim`), GTK3, WebKitGTK, X11 hotkeys, inotify, MPRIS2
+- `linux/`: dynamic `dlopen` bindings (`ffi_*.nim`, `gst.nim`), GTK4, WebKitGTK 6, X11 hotkeys, inotify, MPRIS2
 
 ## Shared Platform Primitives
 - `contract.nim`: sole interface between `core` and platform backends
