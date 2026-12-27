@@ -83,26 +83,28 @@ jobs:
         backend: [x11, wayland]
     steps:
       - uses: actions/checkout@v7
-      - name: Install migration dependencies
+      - uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: "2.4.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build Nimi GTK4 Scene test
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libwebkitgtk-6.0-dev xvfb xauth weston dbus-x11
-      - name: Compile native smoke test
-        run: |
-          pkg-config --atleast-version=4.14 gtk4
-          pkg-config --modversion gtk4 webkitgtk-6.0
-          cc -Wall scripts/check-gtk4.c -o "$RUNNER_TEMP/check-gtk4" \
-            $(pkg-config --cflags --libs gtk4 webkitgtk-6.0)
-      - name: Map a WebView on the selected backend
+            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth weston dbus-x11 fonts-dejavu-core
+          nim c --hints:off -o:"$RUNNER_TEMP/check-gtk4" scripts/check_gtk4.nim
+          nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/counter" examples/counter-native/main.nim
+      - name: Exercise native app, Scene and WebKit on the selected backend
         env:
           GDK_BACKEND: ${{ matrix.backend }}
           GSK_RENDERER: cairo
         run: |
           export XDG_RUNTIME_DIR
           XDG_RUNTIME_DIR=$(mktemp -d)
+          export NIMI_SMOKE=check
           if [[ "$GDK_BACKEND" == x11 ]]; then
-            exec xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/check-gtk4"
+            xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
+            exec xvfb-run -a timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
           fi
           unset DISPLAY
           export WAYLAND_DISPLAY=nimi-ci
@@ -116,19 +118,26 @@ jobs:
             sleep 0.1
           done
           test -S "$socket"
-          dbus-run-session -- "$RUNNER_TEMP/check-gtk4"
+          timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
+          timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
 
   vulkan:
     name: Mesa software Vulkan
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Check Lavapipe device enumeration
+      - uses: actions/checkout@v7
+      - uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: "2.4.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compare Lavapipe output with Cairo
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools libvulkan-dev libpangocairo-1.0-0 libgdk-pixbuf-2.0-0
           drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test -f "${drivers[0]}"
           export VK_DRIVER_FILES="${drivers[0]}"
           vulkaninfo --summary | tee "$RUNNER_TEMP/vulkan.txt"
           grep -q PHYSICAL_DEVICE_TYPE_CPU "$RUNNER_TEMP/vulkan.txt"
+          nim r --hints:off scripts/check_vulkan.nim

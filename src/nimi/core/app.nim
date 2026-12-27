@@ -20,9 +20,12 @@ elif defined(windows):
   import ../render/gdi
   import ../scene/scene
 elif defined(linux):
-  import ../platform/linux/app as linuxApp
+  when defined(nimiGtk4):
+    import ../platform/linux/gtk4 as linuxApp
+  else:
+    import ../platform/linux/app as linuxApp
+    import ../platform/linux/webview as linuxWebView
   import ../platform/linux/login as linuxLogin
-  import ../platform/linux/webview as linuxWebView
   import ../render/cairo
   import ../scene/scene
 
@@ -111,7 +114,8 @@ proc webViewAvailable*(): bool =
   elif defined(windows):
     windowsWebView2.webView2Available()
   elif defined(linux):
-    linuxWebView.linuxWebViewAvailable()
+    when defined(nimiGtk4): false
+    else: linuxWebView.linuxWebViewAvailable()
   else:
     false
 
@@ -247,6 +251,8 @@ proc installMenu*(a: App) =
     if a.menu == nil:
       currentBackend.setMenu(PlatformMenu(), MenuHandler())
       return
+  when defined(linux) and defined(nimiGtk4):
+    if a.menu == nil: return
   let m = if a.menu != nil: a.menu else: defaultMenu(a.name)
   let (platform, handler) = toPlatformMenu(m)
   currentBackend.setMenu(platform, handler)

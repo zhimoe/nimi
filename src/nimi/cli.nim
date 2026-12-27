@@ -17,7 +17,7 @@ Usage:
   nimi generate [dir]
   nimi dev [dir]
   nimi build [dir] [--target:windows-amd64|windows-arm64] [--portable] [--installer]
-  nimi doctor
+  nimi doctor [--gtk4]
   nimi version
   nimi help
 
@@ -72,7 +72,7 @@ proc main() =
     of "version", "--version", "-v":
       echo "nimi " & Version
     of "doctor":
-      runDoctor()
+      runDoctor(gtk4 = "--gtk4" in args)
     of "generate", "gen":
       runGenerate(dir)
     of "build":

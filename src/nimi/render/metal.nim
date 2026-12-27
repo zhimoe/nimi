@@ -551,3 +551,66 @@ proc newMetalShred*(pixels: seq[uint8], sourceW, sourceH: int,
     result.ok = true
   else:
     result.error = "Metal is only available on macOS"
+
+when defined(macosx):
+  import ../scene/scene
+  import ./rectbatch
+
+  proc tryMetalScene*(s: Scene, pixels: var seq[uint8]): string =
+    ## Synchronous RGBA8 reference path. Empty error denotes success.
+    ## Callers must use the CPU renderer for rejected frames.
+    var batch: seq[SolidRect]
+    pixels.setLen(0)
+    if not solidBatch(s, batch): return "unsupported scene"
+    if metalDeviceFn == nil: return "no Metal device"
+    let device = metalDeviceFn()
+    if device == nil: return "no Metal device"
+    defer: release(device)
+    let queue = send0(device, sel("newCommandQueue"))
+    if queue == nil: return "no command queue"
+    defer: release(queue)
+    var error: string
+    let lib = compileLibrary(device, error)
+    if lib == nil: return error
+    defer: release(lib)
+    let state = pipeline(device, lib, "vs_solid", "fs_solid", MTLPixelFormatRGBA8Unorm, error)
+    if state == nil: return error
+    defer: release(state)
+    let w = s.width.int
+    let h = s.height.int
+    let target = newTexture(device, MTLPixelFormatRGBA8Unorm, w, h, MTLTextureUsageRenderTarget)
+    if target == nil: return "no render target"
+    defer: release(target)
+    let cb = send0(queue, sel("commandBuffer"))
+    let pass = send0(loadClass("MTLRenderPassDescriptor"), sel("renderPassDescriptor"))
+    let att = sendIdUInt(send0(pass, sel("colorAttachments")), sel("objectAtIndexedSubscript:"), 0)
+    cast[MsgSendSetTexture](msgSend)(att, sel("setTexture:"), target)
+    sendVoidUInt(att, sel("setLoadAction:"), MTLLoadActionClear)
+    sendVoidUInt(att, sel("setStoreAction:"), MTLStoreActionStore)
+    cast[MsgSendSetClearColor](msgSend)(att, sel("setClearColor:"),
+      MTLClearColor(r: s.clear.r, g: s.clear.g, b: s.clear.b, a: 1))
+    let enc = sendId1(cb, sel("renderCommandEncoderWithDescriptor:"), pass)
+    if enc == nil: return "no render encoder"
+    cast[MsgSendSetPipeline](msgSend)(enc, sel("setRenderPipelineState:"), state)
+    var size = [s.width, s.height]
+    cast[MsgSendSetVertexBytes](msgSend)(enc, sel("setVertexBytes:length:atIndex:"), addr size, 8, 1)
+    for item in batch:
+      let r = item.bounds
+      let x = r.x + r.w
+      let y = r.y + r.h
+      var verts = [r.x,r.y, x,r.y, x,y, r.x,r.y, x,y, r.x,y]
+      var color = item.color
+      cast[MsgSendSetVertexBytes](msgSend)(enc, sel("setVertexBytes:length:atIndex:"),
+        addr verts, sizeof(verts).NSUInteger, 0)
+      cast[MsgSendSetFragmentBytes](msgSend)(enc, sel("setFragmentBytes:length:atIndex:"),
+        addr color, 16, 0)
+      cast[MsgSendDraw](msgSend)(enc, sel("drawPrimitives:vertexStart:vertexCount:"),
+        MTLPrimitiveTypeTriangle, 0, 6)
+    sendVoid(enc, sel("endEncoding"))
+    sendVoid(cb, sel("commit"))
+    sendVoid(cb, sel("waitUntilCompleted"))
+    if sendUInt(cb, sel("status")) != 4: return "Metal submission failed"
+    pixels.setLen(w*h*4)
+    let region = MTLRegion(size: MTLSize(w: w.NSUInteger, h: h.NSUInteger, d: 1))
+    cast[MsgSendGetBytes](msgSend)(target, sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"),
+      addr pixels[0], NSUInteger(w*4), region, 0)

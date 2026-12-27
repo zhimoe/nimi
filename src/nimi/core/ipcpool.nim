@@ -258,8 +258,8 @@ proc defaultIpcWorkers(): int =
   else:
     max(4, min(12, cpus))
 
-proc startIpcPool*(workers = 0, maxInflight = 256, streamWorkers = 4) =
-  ## UI thread only. `workers = 0` (default) scales to the machine's CPU count
+proc startIpcPool*(workers = 4, maxInflight = 256, streamWorkers = 4) =
+  ## UI thread only. Default to four for short requests. Explicit `workers = 0` scales to the machine's CPU count
   ## (4..12) so concurrent background requests do not queue behind slow ones.
   ## Safe to call repeatedly; later calls do not resize.
   if pool != nil:

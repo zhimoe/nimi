@@ -58,6 +58,14 @@ proc normalizePackageTree(root, executable: string) =
       setFilePermissions(path, {fpUserRead, fpUserWrite,
                                 fpGroupRead, fpOthersRead})
 
+proc linuxDependencies*(cfg: Config): string =
+  let media = "libnotify4, shared-mime-info, libgstreamer1.0-0, " &
+              "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good"
+  if "-d:nimiGtk4" in cfg.nimFlags or "--define:nimiGtk4" in cfg.nimFlags:
+    return "libgtk-4-1 (>= 4.14), " & media
+  "libgtk-3-0t64 | libgtk-3-0, " & media &
+    ", libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37"
+
 proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
               iconSource: string): string =
   let dpkgDeb = findExe("dpkg-deb")
@@ -114,9 +122,7 @@ proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
     "Priority: optional\n" &
     "Architecture: " & arch & "\n" &
     "Maintainer: Nimi contributors <noreply@nimi.zhi.moe>\n" &
-    "Depends: libgtk-3-0t64 | libgtk-3-0, libnotify4, shared-mime-info, libgstreamer1.0-0, " &
-    "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, " &
-    "libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37\n" &
+    "Depends: " & linuxDependencies(cfg) & "\n" &
     "Recommends: gstreamer1.0-plugins-ugly, gstreamer1.0-libav\n" &
     "Description: " & cfg.name & "\n" &
     " A desktop application built with Nimi.\n"

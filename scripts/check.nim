@@ -28,6 +28,8 @@ import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell,
 import nimi/render/cairo
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/linux/app as linuxBackendApp
+import nimi/platform/linux/gtk4
+export gtk4
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
 export cairo, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, linuxBackendApp
 """),

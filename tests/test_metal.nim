@@ -35,3 +35,20 @@ suite "metal layer effect":
       check getFileSize(path) > 100
       m.close()
       check not m.ok
+
+suite "Metal Scene":
+  test "clipped opaque rectangles agree with CoreGraphics":
+    var s = Scene(width: 64, height: 48, clear: rgb(0,0,0))
+    s.clip(Rect(x: 6, y: 4, w: 32, h: 18))
+    s.rect(Rect(x: 2, y: 3, w: 22, h: 50), rgb(1,0,0))
+    s.restoreClip()
+    var pixels: seq[uint8]
+    let error = tryMetalScene(s, pixels)
+    if error == "no Metal device":
+      skip()
+    else:
+      check error == ""
+      check pixels == renderSceneToPixels(s).pixels
+    s.text("CPU", 0, 0, 10, rgb(1,1,1))
+    check tryMetalScene(s, pixels) == "unsupported scene"
+    check pixels.len == 0

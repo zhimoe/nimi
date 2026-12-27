@@ -205,6 +205,8 @@ var
 proc ensureGtk*() =
   ## Loads GTK3 and its GObject/GDK dependencies. Call before any window or
   ## desktop API operation.
+  if gtk4Loaded:
+    raise newException(BackendError, "GTK4 already loaded")
   if gtkLoaded:
     return
   ensureCore()

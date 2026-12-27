@@ -46,6 +46,7 @@ var
   webkitLib*, jscLib*, soupLib*, notifyLib*: LibGroup
   x11Lib*, xtstLib*: LibGroup
 
+  gtk4Loaded*: bool
   coreLoaded*, gtkLoaded*, webkitChecked*, notifyChecked*: bool
   x11Checked*, x11Available*: bool
   webkitAvailable*, notifyAvailable*: bool
