@@ -67,6 +67,18 @@ static const char *NIMI_HLSL_SOURCE =
 "    clipCov = saturate(0.5 - sdRoundBox(pos - (cl.xy + ch), ch, cr));\n"
 "    if (clipCov <= 0.001) discard;\n"
 "  }\n"
+"  if (pr.params.w == 8.0) {\n"
+"    int2 xy = clamp(int2(pos - pr.bounds.xy), int2(0,0), int2(pr.bounds.zw)-1);\n"
+"    int i = xy.y * int(pr.bounds.z) + xy.x;\n"
+"    GpuPrim data = prims[int(pr.color.r) + i / 20];\n"
+"    int j = (i % 20) / 4;\n"
+"    float4 v = j == 0 ? data.bounds : j == 1 ? data.clipRect : j == 2 ? data.color :\n"
+"               j == 3 ? data.endColor : data.params;\n"
+"    uint rgba = asuint(v[i % 4]);\n"
+"    float4 sampled = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255.0;\n"
+"    sampled.a *= pr.color.a * clipCov;\n"
+"    return sampled;\n"
+"  }\n"
 "  float2 halfSz = pr.bounds.zw * 0.5;\n"
 "  float2 center = pr.bounds.xy + halfSz;\n"
 "  float rad = min(pr.params.x, min(halfSz.x, halfSz.y));\n"
@@ -156,7 +168,7 @@ done:
 }
 
 int nimi_d3d_draw(ID3D11Device *existing, ID3D11Texture2D *buffer, UINT width, UINT height, const float *clear,
-                               const NimiGpuPrimitive *items, UINT count,
+                               const NimiGpuPrimitive *items, UINT count, UINT draws,
                                unsigned char *out, int forceWarp, int *usedWarpOut) {
     HMODULE compilerMod = LoadLibraryA("d3dcompiler_47.dll");
     PFN_D3DCompile compileFn = compilerMod
@@ -262,7 +274,7 @@ int nimi_d3d_draw(ID3D11Device *existing, ID3D11Texture2D *buffer, UINT width, U
         ID3D11DeviceContext_VSSetConstantBuffers(ctx, 0, 1, &cbuf);
         ID3D11DeviceContext_VSSetShaderResources(ctx, 0, 1, &srv);
         ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &srv);
-        ID3D11DeviceContext_DrawInstanced(ctx, 6, count, 0, 0);
+        ID3D11DeviceContext_DrawInstanced(ctx, 6, draws, 0, 0);
     }
 
     if (buffer) {
@@ -302,7 +314,7 @@ done:
 }
 
 int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
-                               const NimiGpuPrimitive *items, UINT count,
+                               const NimiGpuPrimitive *items, UINT count, UINT draws,
                                unsigned char *out, int forceWarp, int *usedWarpOut) {
-    return nimi_d3d_draw(NULL, NULL, width, height, clear, items, count, out, forceWarp, usedWarpOut);
+    return nimi_d3d_draw(NULL, NULL, width, height, clear, items, count, draws, out, forceWarp, usedWarpOut);
 }

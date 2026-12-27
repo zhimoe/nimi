@@ -221,7 +221,7 @@ done:
 }
 
 int nimi_vk_render_primitives(uint32_t width, uint32_t height, const float *clear,
-                              const NimiGpuPrimitive *items, uint32_t count,
+                              const NimiGpuPrimitive *items, uint32_t count, uint32_t draws,
                               void *outPixels, int tryDmabufExport,
                               NimiVkDmabufExport *dmabufOut) {
     if (dmabufOut) {
@@ -477,7 +477,7 @@ int nimi_vk_render_primitives(uint32_t width, uint32_t height, const float *clea
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeLayout, 0, 1, &dset, 0, NULL);
         float vpPush[2] = {(float)width, (float)height};
         vkCmdPushConstants(cmd, pipeLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, 8, vpPush);
-        vkCmdDraw(cmd, 6, count, 0, 0);
+        vkCmdDraw(cmd, 6, draws, 0, 0);
     }
     vkCmdEndRendering(cmd);
 

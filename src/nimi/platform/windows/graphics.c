@@ -432,3 +432,22 @@ void nimi_gdi_image_quad(void *context,const NimiImage *image,
     destroy_dib(&layer);
     RestoreDC(dc,saved);
 }
+
+/* An offscreen DC for glyph and image uploads. Drawing over two backgrounds
+   lets us reconstruct alpha even for GDI functions that ignore the DIB alpha. */
+void *nimi_sprite_dc(int w, int h, void **handle, unsigned char **bits) {
+    NimiImage *img = calloc(1, sizeof(*img));
+    if (!img) return NULL;
+    if (!create_dib(img, w, h)) {
+        destroy_dib(img);
+        free(img);
+        return NULL;
+    }
+    *handle = img;
+    *bits = (unsigned char *)img->pixels;
+    return img->memory;
+}
+void nimi_sprite_free(void *handle) {
+    destroy_dib(handle);
+    free(handle);
+}

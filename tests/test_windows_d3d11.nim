@@ -28,6 +28,8 @@ var rich = Scene(width: 128, height: 96, clear: rgb(0.95, 0.96, 0.98))
 rich.dropShadow(Rect(x: 12, y: 12, w: 80, h: 48), rgb(0, 0, 0, 0.25), Point(x: 0, y: 3), 6, 8)
 rich.linearGradient(Rect(x: 12, y: 12, w: 80, h: 48), rgb(0.15, 0.45, 0.95), rgb(0.10, 0.25, 0.70), 8)
 rich.roundedStroke(Rect(x: 12, y: 12, w: 80, h: 48), rgb(1, 1, 1, 0.6), 2, 8)
+rich.text("Nimi", 16, 24, 14, rgb(1, 1, 1))
+rich.image("examples/notes/resources/icon.png", Rect(x: 94, y: 18, w: 28, h: 28))
 var gpuPx: seq[uint8]
 doAssert renderer.renderOffscreen(rich, gpuPx) == geNone
 doAssert gpuPx.len == 128 * 96 * 4

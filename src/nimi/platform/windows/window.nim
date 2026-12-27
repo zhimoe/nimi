@@ -2,7 +2,7 @@
 when not defined(windows):
   {.error: "Win32 host requires Windows".}
 
-when defined(nimiGpu): import ../../render/presenter
+when not defined(nimiCpuOnly): import ../../render/presenter
 import std/[monotimes, tables, widestrs]
 
 import ../[contract, desktopdata, unsupported]
@@ -141,7 +141,7 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
       let paint = cast[ptr Paint](lp)
       if surface.draw != nil:
         template draw() = surface.draw(paint.dc, paint.width, paint.height)
-        when defined(nimiGpu):
+        when not defined(nimiCpuOnly):
           withDestination(window, paint.dc, scale): draw()
         else: draw()
     of 0x0201, 0x0203:
@@ -276,7 +276,7 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
         state.webview.close()
         state.webview = nil
       state.handle = nil
-      when defined(nimiGpu): presenter.detach(window)
+      when not defined(nimiCpuOnly): presenter.detach(window)
       windowStates.del(window)
       state.handler = WindowHandler()
       state.menuHandler = MenuHandler()

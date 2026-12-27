@@ -37,6 +37,18 @@ void main() {
     clipCov = clamp(0.5 - cd, 0.0, 1.0);
     if (clipCov <= 0.001) discard;
   }
+  // Sprite pixels follow the draw records. Each 80-byte record stores 20 RGBA8 texels.
+  if (pr.params.w == 8.0) {
+    ivec2 xy = clamp(ivec2(pos - pr.bounds.xy), ivec2(0), ivec2(pr.bounds.zw)-1);
+    int i = xy.y * int(pr.bounds.z) + xy.x;
+    GpuPrim data = prims[int(pr.color.r) + i / 20];
+    int j = (i % 20) / 4;
+    vec4 v = j == 0 ? data.bounds : j == 1 ? data.clipRect : j == 2 ? data.color :
+             j == 3 ? data.endColor : data.params;
+    fragColor = unpackUnorm4x8(floatBitsToUint(v[i % 4]));
+    fragColor.a *= pr.color.a * clipCov;
+    return;
+  }
   vec2 halfSz = pr.bounds.zw * 0.5;
   vec2 center = pr.bounds.xy + halfSz;
   float rad = min(pr.params.x, min(halfSz.x, halfSz.y));

@@ -113,7 +113,9 @@ proc encodeFlags*(kind: GpuPrimitiveKind, horizontal = false): float32 =
   float32(ord(kind) or (if horizontal: 4 else: 0))
 
 proc compileGpuBatch*(s: Scene, output: var seq[GpuPrimitive],
-                      allowRoundedClip = true): bool =
+                      allowRoundedClip = true,
+                      sprite: proc(op: Op, t: Transform2D, clip: Rect, radius, alpha: float32,
+                                   batch: var seq[GpuPrimitive]): bool = nil): bool =
   ## Compile a Scene into flat GPU primitives with resolved clips, axis-aligned
   ## transforms, and opacity. Returns false if the scene contains unsupported
   ## operations (e.g. text, images, arbitrary polygons, or rotated transforms)
@@ -220,6 +222,9 @@ proc compileGpuBatch*(s: Scene, output: var seq[GpuPrimitive],
           strokeWidth: blur,
           clipRadius: activeClip.radius,
           flags: encodeFlags(gpShadow))
+    of opText, opImage:
+      if sprite == nil or not sprite(op, t, activeClip.rect, activeClip.radius, alpha, batch):
+        return false
     else:
       return false
 
@@ -341,6 +346,31 @@ proc dirtyBounds*(prev, next: Scene): tuple[dirty: bool, bounds: Rect] =
   if clipped.w <= 0 or clipped.h <= 0:
     return (true, viewport)
   (true, clipped)
+
+proc windowDamage*(previous, current: Scene): tuple[dirty: bool, bounds: Rect] =
+  ## A patch must cover both old and new pixels, including antialias fringes.
+  let full = Rect(w: current.width, h: current.height)
+  let d = dirtyBounds(previous, current)
+  if not d.dirty: return d
+  if previous.ops.len != current.ops.len or d.bounds == full: return (true, full)
+  for i, op in current.ops:
+    # Text bounds depend on shaping and font fallback. Never crop based on a
+    # heuristic, nor use local coordinates under a nontrivial transform.
+    if op.kind == opPushTransform or
+        ((op.kind == opText or previous.ops[i].kind == opText) and op != previous.ops[i]):
+      return (true, full)
+  let x = max(0'f32, floor(d.bounds.x)-2)
+  let y = max(0'f32, floor(d.bounds.y)-2)
+  let x1 = min(full.w, ceil(d.bounds.x+d.bounds.w)+2)
+  let y1 = min(full.h, ceil(d.bounds.y+d.bounds.h)+2)
+  if x1 <= x or y1 <= y: return (true, full)
+  (true, Rect(x: x, y: y, w: x1-x, h: y1-y))
+
+proc cropDamage*(s: Scene, area: Rect): Scene =
+  if area == Rect(w: s.width, h: s.height): return s
+  result = s.transformed(Point(x: -area.x, y: -area.y))
+  result.width = area.w
+  result.height = area.h
 
 proc computeTimings*(samplesUs: openArray[float64]): FrameTimingStats =
   if samplesUs.len == 0: return

@@ -43,6 +43,8 @@ proc main() =
   rich.rect(Rect(x: 10, y: 95, w: 200, h: 50), rgb(0.12, 0.14, 0.18))
   rich.restoreClip()
 
+  rich.text("GPU 中文", 24, 105, 15, rgb(1, 1, 1))
+  rich.image("examples/notes/resources/icon.png", Rect(x: 168, y: 74, w: 32, h: 32))
   let cairoRef = renderSceneToPixels(rich)
   var vkPixels: seq[uint8]
   let err = renderer.renderOffscreen(rich, vkPixels)

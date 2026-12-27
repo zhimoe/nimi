@@ -14,6 +14,7 @@ when not defined(linux):
 
 import std/[monotimes, posix, times]
 import ../scene/scene
+import ./sprites
 import ./gpu
 import ../platform/linux/[ffi_core, ffi_gtk4]
 
@@ -44,6 +45,7 @@ type
     prevScene: Scene
     hasPrevScene: bool
     lastPixels: seq[uint8]
+    windowPixels: seq[uint8]
     stats*: GpuFrameStats
 
   GdkFrameResult* = object
@@ -56,7 +58,7 @@ type
 
 proc nimi_vk_probe(outInfo: ptr VkDeviceInfo): cint {.importc, cdecl.}
 proc nimi_vk_render_primitives(width, height: uint32, clear, items: pointer,
-                               count: uint32, outPixels: pointer,
+                               count, draws: uint32, outPixels: pointer,
                                tryDmabufExport: cint,
                                dmabufOut: ptr VkDmabufExport): cint {.importc, cdecl.}
 
@@ -106,7 +108,8 @@ proc renderOffscreen*(r: VulkanSceneRenderer, s: Scene,
       r.stats.frameTimeUs = float64((getMonoTime() - t0).inNanoseconds) / 1000.0
       return geNone
   var prims: seq[GpuPrimitive]
-  if not compileGpuBatch(s, prims):
+  var draws: uint32
+  if not compileSprites(s, prims, draws):
     r.stats.path = rpCpuFallback
     r.stats.fallbackReason = "unsupported scene op"
     return geUnsupportedScene
@@ -114,7 +117,7 @@ proc renderOffscreen*(r: VulkanSceneRenderer, s: Scene,
   var clearCol = s.clear
   let pPtr = if prims.len > 0: addr prims[0] else: nil
   let st = nimi_vk_render_primitives(
-    w.uint32, h.uint32, addr clearCol, pPtr, prims.len.uint32,
+    w.uint32, h.uint32, addr clearCol, pPtr, prims.len.uint32, draws,
     addr pixels[0], 0, nil)
   if st != 0:
     pixels.setLen(0)
@@ -125,7 +128,7 @@ proc renderOffscreen*(r: VulkanSceneRenderer, s: Scene,
   r.hasPrevScene = true
   r.lastPixels = pixels
   r.stats.drawCalls = if prims.len > 0: 1 else: 0
-  r.stats.primitiveCount = prims.len
+  r.stats.primitiveCount = draws.int
   r.stats.frameTimeUs = float64((getMonoTime() - t0).inNanoseconds) / 1000.0
   geNone
 
@@ -133,7 +136,14 @@ proc closeFdDestroy(data: pointer) {.cdecl.} =
   let fd = cint(cast[int](data))
   if fd >= 0: discard posix.close(fd)
 
-proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene): GdkFrameResult =
+proc memoryTexture(pixels: var seq[uint8], w, h: int): pointer =
+  if gtk4Loaded and gdk_memory_texture_new != nil:
+    let bytes = g_bytes_new(addr pixels[0], csize_t(pixels.len))
+    result = gdk_memory_texture_new(cint(w), cint(h), GdkMemoryR8G8B8A8,
+                                    bytes, csize_t(w * 4))
+    g_bytes_unref(bytes)
+
+proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene, damage = Rect()): GdkFrameResult =
   ## Attempt Vulkan -> DMA-BUF -> GdkDmabufTextureBuilder; fall back to
   ## Vulkan readback -> GdkMemoryTexture, or report Cairo fallback cleanly.
   let t0 = getMonoTime()
@@ -146,8 +156,27 @@ proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene): GdkFrameResult =
     result.path = rpCpuFallback
     result.fallbackReason = "Vulkan device unavailable"
     return
+  let fullWidth = int(s.width)
+  let fullHeight = int(s.height)
+  if damage.w > 0 and damage.h > 0 and damage.x >= 0 and damage.y >= 0 and
+      damage.x + damage.w <= s.width and damage.y + damage.h <= s.height and
+      (damage.w < s.width or damage.h < s.height) and
+      r.windowPixels.len == fullWidth * fullHeight * 4:
+    var patch: seq[uint8]
+    if r.renderOffscreen(s.cropDamage(damage), patch) == geNone:
+      let rowBytes = damage.w.int * 4
+      for y in 0 ..< damage.h.int:
+        let offset = ((damage.y.int+y)*fullWidth+damage.x.int)*4
+        copyMem(addr r.windowPixels[offset], addr patch[y*rowBytes], rowBytes)
+      result.texture = memoryTexture(r.windowPixels, fullWidth, fullHeight)
+      if result.texture != nil:
+        result.path = rpVulkanReadback
+        r.stats.partialRedraw = true
+        r.stats.dirtyRect = damage
+        return
   var prims: seq[GpuPrimitive]
-  if not compileGpuBatch(s, prims):
+  var draws: uint32
+  if not compileSprites(s, prims, draws):
     result.path = rpCpuFallback
     result.fallbackReason = "unsupported scene op"
     r.stats = GpuFrameStats(path: rpCpuFallback, fallbackReason: result.fallbackReason)
@@ -160,7 +189,7 @@ proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene): GdkFrameResult =
   let wantDmabuf = cint(r.info.supportsDmabufExport != 0 and dmabufBuilderAvailable())
   let pPtr = if prims.len > 0: addr prims[0] else: nil
   let st = nimi_vk_render_primitives(
-    w.uint32, h.uint32, addr clearCol, pPtr, prims.len.uint32,
+    w.uint32, h.uint32, addr clearCol, pPtr, prims.len.uint32, draws,
     addr pixels[0], wantDmabuf, addr dmabuf)
   if st != 0:
     result.path = rpCpuFallback
@@ -192,9 +221,10 @@ proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene): GdkFrameResult =
       g_object_unref(builder)
       if tex != nil:
         result.texture = tex
+        r.windowPixels.setLen(0)
         result.path = rpVulkanDmabuf
         r.stats = GpuFrameStats(
-          path: rpVulkanDmabuf, drawCalls: 1, primitiveCount: prims.len,
+          path: rpVulkanDmabuf, drawCalls: 1, primitiveCount: draws.int,
           frameTimeUs: float64((getMonoTime() - t0).inNanoseconds) / 1000.0)
         return
       else:
@@ -218,15 +248,13 @@ proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene): GdkFrameResult =
 
   # Fallback 2: Vulkan readback -> GdkMemoryTexture
   if gtk4Loaded and gdk_memory_texture_new != nil:
-    let bytes = g_bytes_new(addr pixels[0], csize_t(pixels.len))
-    let tex = gdk_memory_texture_new(cint(w), cint(h), GdkMemoryR8G8B8A8,
-                                     bytes, csize_t(w * 4))
-    g_bytes_unref(bytes)
+    r.windowPixels = move(pixels)
+    let tex = memoryTexture(r.windowPixels, w, h)
     if tex != nil:
       result.texture = tex
       result.path = rpVulkanReadback
       r.stats = GpuFrameStats(
-        path: rpVulkanReadback, drawCalls: 1, primitiveCount: prims.len,
+        path: rpVulkanReadback, drawCalls: 1, primitiveCount: draws.int,
         fallbackReason: result.fallbackReason,
         frameTimeUs: float64((getMonoTime() - t0).inNanoseconds) / 1000.0)
       return
@@ -243,7 +271,7 @@ proc toGpuRenderer*(r: VulkanSceneRenderer): GpuRenderer =
         supportsDmabuf: r != nil and r.info.supportsDmabufExport != 0,
         supportsRoundedRects: true,
         supportsGradients: true,
-        supportsText: false,
+        supportsText: true,
         maxTextureSize: 8192,
         driverInfo: if r != nil: r.driverName else: "unavailable"),
     renderOffscreen: proc(s: Scene, pixels: var seq[uint8]): GpuErrorKind =

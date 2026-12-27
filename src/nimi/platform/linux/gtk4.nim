@@ -4,7 +4,7 @@
 when not defined(linux):
   {.error: "The Linux GTK4 backend requires Linux".}
 
-when defined(nimiGpu): import ../../render/presenter
+when not defined(nimiCpuOnly): import ../../render/presenter
 import std/[tables, unicode]
 import ./[instance, shortcuts, nowplaying]
 import ./[ffi_core, ffi_gtk4, gtk4_desktop, gtk4_webview, login, tray_sni]
@@ -26,7 +26,7 @@ const
 type
   SceneWindow* = ref object
     window*, box*, area*, view*, manager*, menuBar*, popup*, imeContext*: pointer
-    when defined(nimiGpu):
+    when not defined(nimiCpuOnly):
       overlay, picture: pointer
     webHost*: Gtk4WebHost
     handler*: WindowHandler
@@ -240,7 +240,7 @@ proc paint(area, cr: pointer, width, height: cint, data: pointer) {.cdecl.} =
     w.scene.height = height.float32
     if w.handler.surface.draw != nil:
       template draw() = w.handler.surface.draw(cr, width.float32, height.float32)
-      when defined(nimiGpu):
+      when not defined(nimiCpuOnly):
         withDestination(w.picture, cr, gtk_widget_get_scale_factor(area)): draw()
       else: draw()
     else:
@@ -451,7 +451,7 @@ proc openScene*(title: string, scene: sink Scene): SceneWindow =
     let a11yLabel = if title.len > 0: title else: "Nimi Canvas"
     gtk_accessible_update_property(result.area, GtkAccessiblePropertyLabel,
                                    a11yLabel.cstring, cint(-1))
-  when defined(nimiGpu):
+  when not defined(nimiCpuOnly):
     result.overlay = gtk_overlay_new()
     result.picture = gtk_picture_new()
     gtk_widget_set_can_target(result.picture, 0)
@@ -546,7 +546,10 @@ proc showHtml*(w: SceneWindow, html: string) =
     gtk_widget_set_hexpand(w.view, 1)
     gtk_widget_set_vexpand(w.view, 1)
     if w.area != nil and w.box != nil:
-      when defined(nimiGpu): gtk_box_remove(w.box, w.overlay)
+      when not defined(nimiCpuOnly):
+        presenter.detach(w.picture)
+        w.picture = nil
+        gtk_box_remove(w.box, w.overlay)
       else: gtk_box_remove(w.box, w.area)
       w.area = nil
       gtk_box_append(w.box, w.view)
@@ -590,6 +593,8 @@ proc close*(w: SceneWindow) =
     w.onPress = nil
     w.onKey = nil
     w.menuActions.setLen(0)
+    when not defined(nimiCpuOnly):
+      if w.picture != nil: presenter.detach(w.picture)
     gtk_window_destroy(w.window)
     w.window = nil
     w.box = nil

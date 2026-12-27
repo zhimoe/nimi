@@ -3,7 +3,7 @@
 
 import std/[os, strutils]
 
-when defined(nimiGpu): import ../render/presenter
+when not defined(nimiCpuOnly): import ../render/presenter
 import ./[content, ipc, ipcpool, log, loop, menu, pageevents, paths, window]
 import ../[env, version]
 import ../platform/[contract, desktopdata, loginargs, singleinstance]
@@ -343,7 +343,7 @@ proc run*(a: App) =
     if currentBackend != nil:
       raise newException(BackendError, "An application backend is already active")
     defaultContentRenderer = proc(ctx: pointer, scene: Scene) =
-      when defined(nimiGpu):
+      when not defined(nimiCpuOnly):
         if presentScene(ctx, scene): return
       drawScene(ctx, scene)
     when defined(macosx):

@@ -31,6 +31,8 @@ proc advance() =
   elif phase == 2:
     inc phase
     delEnv("NIMI_FORCE_SOFTWARE")
+  elif phase < 5:
+    inc phase
   else:
     inc completed
     w.close()
@@ -47,10 +49,17 @@ proc draw(ctx: pointer, width, height: float32) =
   s.linearGradient(Rect(x: 8, y: 8, w: width-16, h: height-16),
                    rgb(0.2, 0.6, 1), rgb(0.1, 0.1, 0.3), 10)
   s.roundedStroke(Rect(x: 20, y: 20, w: 90, h: 60), rgb(1, 1, 1), 3, 6)
+  s.text("Nimi", 35, 34, 16, rgb(1, 1, 1))
+  s.image("examples/notes/resources/icon.png", Rect(x: 125, y: 24, w: 40, h: 40))
+  s.rect(Rect(x: (if phase == 5: 190'f32 else: 175'f32), y: 15, w: 12, h: 12), rgb(1,0,0))
   defaultContentRenderer(ctx, s)
   if pending or (phase == 1 and width == before): return
   if phase == 0: before = width
   echo "cycle=", completed, " phase=", phase, " width=", width, " path=", lastWindowPath
+  if phase == 4: doAssert lastWindowSkipped
+  if phase == 5:
+    doAssert not lastWindowSkipped
+    doAssert lastWindowDamage.w > 0 and lastWindowDamage.w < width
   if phase == 2:
     doAssert lastWindowPath == rpCpuFallback
   else:

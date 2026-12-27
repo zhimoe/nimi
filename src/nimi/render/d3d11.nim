@@ -7,6 +7,7 @@ when not defined(windows):
 
 import std/[monotimes, times]
 import ../scene/scene
+import ./sprites
 import ./[gpu, rectbatch]
 
 {.compile: "d3d11_reference.c".}
@@ -20,7 +21,7 @@ proc nimi_d3d_dcomp_probe(): cint {.importc, cdecl.}
 proc nimi_d3d_reference(width, height: uint32, clear, items: pointer,
                         count: uint32, outPixels: pointer): cint {.importc, cdecl.}
 proc nimi_d3d_render_primitives(width, height: uint32, clear, items: pointer,
-                                count: uint32, outPixels: pointer,
+                                count, draws: uint32, outPixels: pointer,
                                 forceWarp: cint, usedWarpOut: ptr cint): cint {.importc, cdecl.}
 
 type
@@ -58,7 +59,8 @@ proc renderOffscreen*(r: D3D11SceneRenderer, s: Scene,
       r.stats.frameTimeUs = float64((getMonoTime() - t0).inNanoseconds) / 1000.0
       return geNone
   var prims: seq[GpuPrimitive]
-  if not compileGpuBatch(s, prims):
+  var draws: uint32
+  if not compileSprites(s, prims, draws):
     r.stats.path = rpCpuFallback
     r.stats.fallbackReason = "unsupported scene op"
     return geUnsupportedScene
@@ -67,7 +69,7 @@ proc renderOffscreen*(r: D3D11SceneRenderer, s: Scene,
   var usedWarp: cint = 0
   let pPtr = if prims.len > 0: addr prims[0] else: nil
   var hr = nimi_d3d_render_primitives(
-    w.uint32, h.uint32, addr clearColor, pPtr, prims.len.uint32,
+    w.uint32, h.uint32, addr clearColor, pPtr, prims.len.uint32, draws,
     addr pixels[0], cint(r.forceWarp), addr usedWarp)
   if hr != 0:
     # Fallback to ClearView solid batch if d3dcompiler_47.dll is unavailable.
@@ -90,7 +92,7 @@ proc renderOffscreen*(r: D3D11SceneRenderer, s: Scene,
   r.hasPrevScene = true
   r.lastPixels = pixels
   r.stats.drawCalls = if prims.len > 0: 1 else: 0
-  r.stats.primitiveCount = prims.len
+  r.stats.primitiveCount = draws.int
   r.stats.frameTimeUs = float64((getMonoTime() - t0).inNanoseconds) / 1000.0
   geNone
 
@@ -103,7 +105,7 @@ proc toGpuRenderer*(r: D3D11SceneRenderer): GpuRenderer =
         supportsDmabuf: false,
         supportsRoundedRects: true,
         supportsGradients: true,
-        supportsText: false,
+        supportsText: true,
         maxTextureSize: 16384,
         driverInfo: if r.forceWarp: "D3D11 WARP" else: "D3D11 Hardware/WARP"),
     renderOffscreen: proc(s: Scene, pixels: var seq[uint8]): GpuErrorKind =

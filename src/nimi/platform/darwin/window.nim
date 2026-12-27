@@ -1,7 +1,7 @@
 ## NSWindow + WKWebView + the runtime-defined delegate that receives page
 ## messages and window close events.
 
-when defined(nimiGpu): import ../../render/presenter
+when not defined(nimiCpuOnly): import ../../render/presenter
 import std/[math, monotimes, strutils, tables]
 
 import ../[bridge, contract, pagepolicy, unsupported]
@@ -158,7 +158,7 @@ proc windowWillClose(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
     gState.windowDelegates.del(id)
     removePagePolicy(self)
     if surfaceView != nil:
-      when defined(nimiGpu): presenter.detach(surfaceView)
+      when not defined(nimiCpuOnly): presenter.detach(surfaceView)
       gState.surfaceToId.del(surfaceView)
     gState.surfaceViews.del(id)
     gState.surfaceHandlers.del(id)
@@ -346,7 +346,7 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     let view = cast[MsgSendInitView](msgSend)(
       send0(viewClass, sel("alloc")),
       sel("initWithFrame:"), NSRect(x: 0, y: 0, w: frame.w, h: frame.h))
-    when defined(nimiGpu): sendVoidBool(view, sel("setWantsLayer:"), true)
+    when not defined(nimiCpuOnly): sendVoidBool(view, sel("setWantsLayer:"), true)
     if opts.acceptDrops: registerDropTypes(view)
     sendVoidUInt(view, sel("setAutoresizingMask:"),
                  NSViewWidthSizable or NSViewHeightSizable)

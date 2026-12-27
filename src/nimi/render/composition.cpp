@@ -6,7 +6,7 @@
 #include <dcomp.h>
 
 extern "C" int nimi_d3d_draw(ID3D11Device*, ID3D11Texture2D*, UINT, UINT,
-                              const float*, const void*, UINT, unsigned char*, int, int*);
+                              const float*, const void*, UINT, UINT, unsigned char*, int, int*);
 
 template<class T> struct Ref {
     T* p = nullptr;
@@ -64,7 +64,8 @@ extern "C" void nimi_detach(HWND window) {
     delete static_cast<Surface*>(RemovePropW(window, key));
 }
 extern "C" int nimi_present(HWND window, UINT width, UINT height,
-                            const float *clear, const void *items, UINT count) {
+                            const float *clear, const void *items, UINT count, UINT draws,
+                            UINT x, UINT y, UINT w, UINT h) {
     Surface* s = static_cast<Surface*>(GetPropW(window, key));
     if (!s) {
         s = new Surface;
@@ -79,7 +80,26 @@ extern "C" int nimi_present(HWND window, UINT width, UINT height,
     }
     Ref<ID3D11Texture2D> back;
     TRY(s->chain->GetBuffer(0, IID_PPV_ARGS(&back.p)));
-    TRY(nimi_d3d_draw(s->device.p, back.p, width, height, clear, items, count, nullptr, 0, nullptr));
-    TRY(s->chain->Present(1, 0));
+    if (w == width && h == height) {
+        TRY(nimi_d3d_draw(s->device.p, back.p, width, height, clear, items, count, draws, nullptr, 0, nullptr));
+        TRY(s->chain->Present(1, 0));
+    } else {
+        D3D11_TEXTURE2D_DESC desc = {};
+        back->GetDesc(&desc);
+        desc.Width = w;
+        desc.Height = h;
+        desc.MiscFlags = 0;
+        Ref<ID3D11Texture2D> patch;
+        TRY(s->device->CreateTexture2D(&desc, nullptr, &patch.p));
+        TRY(nimi_d3d_draw(s->device.p, patch.p, w, h, clear, items, count, draws, nullptr, 0, nullptr));
+        Ref<ID3D11DeviceContext> ctx;
+        s->device->GetImmediateContext(&ctx.p);
+        ctx->CopySubresourceRegion(back.p, 0, x, y, 0, patch.p, 0, nullptr);
+        RECT area = {LONG(x), LONG(y), LONG(x+w), LONG(y+h)};
+        DXGI_PRESENT_PARAMETERS params = {};
+        params.DirtyRectsCount = 1;
+        params.pDirtyRects = &area;
+        TRY(s->chain->Present1(1, 0, &params));
+    }
     return s->compositor->Commit();
 }

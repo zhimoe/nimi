@@ -725,6 +725,8 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
       texPipeline*, texBgraPipeline*: Id
       primBuffer*: Id
       primBufferCap*: int
+      front: Id
+      frontW, frontH: int
       targetTex*: Id
       targetW*, targetH*: int
       scale*: float32
@@ -742,10 +744,11 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
   proc close*(r: MetalSceneRenderer) =
     if r == nil: return
     r.texCache.clear(releaseTexEntry)
-    for obj in [r.targetTex, r.primBuffer, r.primPipeline, r.primBgraPipeline,
+    for obj in [r.front, r.targetTex, r.primBuffer, r.primPipeline, r.primBgraPipeline,
                 r.texPipeline, r.texBgraPipeline, r.lib, r.queue, r.device]:
       if obj != nil: release(obj)
     r.targetTex = nil
+    r.front = nil
     r.primBuffer = nil
     r.primPipeline = nil
     r.primBgraPipeline = nil
@@ -1108,7 +1111,7 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
     r.stats.frameTimeUs = float64((getMonoTime() - t0).inNanoseconds) / 1000.0
     geNone
 
-  proc presentToLayer*(r: MetalSceneRenderer, s: Scene, layer: Id): GpuErrorKind =
+  proc presentToLayer*(r: MetalSceneRenderer, s: Scene, layer: Id, damage = Rect()): GpuErrorKind =
     ## Present a Scene directly into a CAMetalLayer drawable.
     let t0 = getMonoTime()
     if r == nil or not r.ok or layer == nil: return geUnavailable
@@ -1122,8 +1125,44 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
     if target == nil: return geSubmissionFailed
     let cb = send0(r.queue, mtlSel("commandBuffer"))
     if cb == nil: return geSubmissionFailed
-    let err = r.encodeSceneToTarget(s, target, bgra = true, cb)
+    type CopyTexture = proc(enc: Id, cmd: SEL, src: Id, slice, level: NSUInteger,
+      origin: MTLOrigin, size: MTLSize, dst: Id, dstSlice, dstLevel: NSUInteger,
+      dstOrigin: MTLOrigin) {.cdecl.}
+    let w = s.width.int
+    let h = s.height.int
+    var area = damage
+    if area.w <= 0 or area.h <= 0 or area.x < 0 or area.y < 0 or
+        area.x + area.w > s.width or area.y + area.h > s.height:
+      area = Rect(w: s.width, h: s.height)
+    if r.front == nil or r.frontW != w or r.frontH != h:
+      if r.front != nil: release(r.front)
+      r.front = newTexture(r.device, MTLPixelFormatBGRA8Unorm, w, h, MTLTextureUsageRenderTarget)
+      if r.front == nil: return geSubmissionFailed
+      r.frontW = w
+      r.frontH = h
+      area = Rect(w: s.width, h: s.height)
+    let partial = area.w < s.width or area.h < s.height
+    var patch = r.front
+    if partial:
+      patch = newTexture(r.device, MTLPixelFormatBGRA8Unorm, area.w.int, area.h.int,
+                         MTLTextureUsageRenderTarget)
+      if patch == nil: return geSubmissionFailed
+    defer:
+      if partial: release(patch)
+    let err = r.encodeSceneToTarget(s.cropDamage(area), patch, bgra = true, cb)
     if err != geNone: return err
+    let blit = send0(cb, mtlSel("blitCommandEncoder"))
+    if blit == nil: return geSubmissionFailed
+    let copy = mtlSel("copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:")
+    if partial:
+      cast[CopyTexture](msgSend)(blit, copy, patch, 0, 0, MTLOrigin(),
+        MTLSize(w: area.w.uint, h: area.h.uint, d: 1), r.front, 0, 0,
+        MTLOrigin(x: area.x.uint, y: area.y.uint))
+    cast[CopyTexture](msgSend)(blit, copy, r.front, 0, 0, MTLOrigin(),
+      MTLSize(w: w.uint, h: h.uint, d: 1), target, 0, 0, MTLOrigin())
+    sendVoid(blit, mtlSel("endEncoding"))
+    r.stats.partialRedraw = partial
+    r.stats.dirtyRect = area
     sendVoidId(cb, mtlSel("presentDrawable:"), drawable)
     sendVoid(cb, mtlSel("commit"))
     r.stats.frameTimeUs = float64((getMonoTime() - t0).inNanoseconds) / 1000.0
