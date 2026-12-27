@@ -42,6 +42,10 @@ jobs:
       - name: Run static checks
         run: ./scripts/check.sh
 
+      - name: Exercise Metal windows on capable runners
+        timeout-minutes: 3
+        run: nim r --hints:off -d:nimiGpu scripts/check_window_gpu.nim
+
       - name: Run test suite
         run: ./scripts/test.sh
 

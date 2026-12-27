@@ -1,6 +1,7 @@
 ## AppKit `NimiSurfaceView`: native scene drawing, mouse/scroll/key dispatch,
 ## responder edit commands, and `NSTextInputClient` IME composition.
 
+when defined(nimiGpu): import ../../render/presenter
 import std/tables
 
 import ../contract
@@ -36,7 +37,11 @@ proc surfaceDraw(self: Id, cmd: SEL, dirty: NSRect) {.cdecl.} =
       return
     let port = send0(context, sel("graphicsPort"))
     let bounds = sendRect(self, sel("bounds"))
-    h.draw(port, float32(bounds.w), float32(bounds.h))
+    template draw() = h.draw(port, float32(bounds.w), float32(bounds.h))
+    when defined(nimiGpu):
+      let scale = sendDouble(send0(self, sel("window")), sel("backingScaleFactor"))
+      withDestination(self, port, scale): draw()
+    else: draw()
 
 proc surfaceAcceptsFirstResponder(self: Id, cmd: SEL): bool {.cdecl.} =
   result = true

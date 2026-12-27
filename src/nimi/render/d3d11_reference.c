@@ -155,7 +155,7 @@ done:
     return hr;
 }
 
-int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
+int nimi_d3d_draw(ID3D11Device *existing, ID3D11Texture2D *buffer, UINT width, UINT height, const float *clear,
                                const NimiGpuPrimitive *items, UINT count,
                                unsigned char *out, int forceWarp, int *usedWarpOut) {
     HMODULE compilerMod = LoadLibraryA("d3dcompiler_47.dll");
@@ -177,7 +177,12 @@ int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
     if (!compileFn) { hr = HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND); goto done; }
 
     D3D_FEATURE_LEVEL fl;
-    if (!forceWarp) {
+    if (existing) {
+        device = existing;
+        ID3D11Device_AddRef(device);
+        ID3D11Device_GetImmediateContext(device, &ctx);
+        hr = S_OK;
+    } else if (!forceWarp) {
         hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
                                D3D11_SDK_VERSION, &device, &fl, &ctx);
     }
@@ -203,7 +208,12 @@ int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
     td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     td.BindFlags = D3D11_BIND_RENDER_TARGET;
-    CHECK(ID3D11Device_CreateTexture2D(device, &td, NULL, &target));
+    if (buffer) {
+        target = buffer;
+        ID3D11Texture2D_AddRef(target);
+    } else {
+        CHECK(ID3D11Device_CreateTexture2D(device, &td, NULL, &target));
+    }
     CHECK(ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)target, NULL, &rtv));
 
     D3D11_BLEND_DESC bd = {0};
@@ -255,6 +265,11 @@ int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
         ID3D11DeviceContext_DrawInstanced(ctx, 6, count, 0, 0);
     }
 
+    if (buffer) {
+        ID3D11DeviceContext_ClearState(ctx);
+        hr = ID3D11Device_GetDeviceRemovedReason(device);
+        goto done;
+    }
     td.BindFlags = 0;
     td.Usage = D3D11_USAGE_STAGING;
     td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -284,4 +299,10 @@ done:
     if (device) ID3D11Device_Release(device);
     if (compilerMod) FreeLibrary(compilerMod);
     return (int)hr;
+}
+
+int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
+                               const NimiGpuPrimitive *items, UINT count,
+                               unsigned char *out, int forceWarp, int *usedWarpOut) {
+    return nimi_d3d_draw(NULL, NULL, width, height, clear, items, count, out, forceWarp, usedWarpOut);
 }

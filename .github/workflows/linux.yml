@@ -146,7 +146,12 @@ jobs:
           export VK_DRIVER_FILES="${drivers[0]}"
           vulkaninfo --summary | tee "$RUNNER_TEMP/vulkan.txt"
           grep -q PHYSICAL_DEVICE_TYPE_CPU "$RUNNER_TEMP/vulkan.txt"
-          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- nim r --hints:off scripts/check_vulkan.nim
+          export GDK_BACKEND=x11 GSK_RENDERER=cairo
+          xvfb-run -a dbus-run-session -- nim r --hints:off scripts/check_vulkan.nim
+          nim c -d:nimiGtk4 -d:nimiGpu --hints:off -o:"$RUNNER_TEMP/gpu-window" scripts/check_window_gpu.nim
+          for scale in 1 2; do
+            GDK_SCALE=$scale xvfb-run -a dbus-run-session -- timeout 60 "$RUNNER_TEMP/gpu-window"
+          done
 
   gtk4-install:
     runs-on: ubuntu-24.04

@@ -38,3 +38,41 @@ doAssert gpuPx2 == gpuPx
 let iface = renderer.toGpuRenderer()
 doAssert iface.handleDeviceLost()
 doAssert iface.capabilities().path == rpD3D11
+
+# Compare against GDI independently, including the shadow and gradient edges.
+import nimi/render/gdi
+import std/os
+proc createDC(dc: pointer): pointer {.stdcall, importc: "CreateCompatibleDC", header: "<windows.h>".}
+proc createBitmap(w,h: cint, planes,bits: cuint, data: pointer): pointer {.stdcall, importc: "CreateBitmap", header: "<windows.h>".}
+proc selectObject(dc, obj: pointer): pointer {.stdcall, importc: "SelectObject", header: "<windows.h>".}
+proc deleteObject(obj: pointer): cint {.stdcall, importc: "DeleteObject", header: "<windows.h>".}
+proc deleteDC(dc: pointer): cint {.stdcall, importc: "DeleteDC", header: "<windows.h>".}
+proc getPixel(dc: pointer, x, y: cint): uint32 {.stdcall, importc: "GetPixel", header: "<windows.h>".}
+
+proc reference(s: Scene): seq[uint8] =
+  let dc = createDC(nil)
+  let bmp = createBitmap(s.width.cint, s.height.cint, 1, 32, nil)
+  doAssert dc != nil and bmp != nil
+  let old = selectObject(dc, bmp)
+  doAssert old != nil
+  defer:
+    discard selectObject(dc, old)
+    discard deleteObject(bmp)
+    discard deleteDC(dc)
+  drawScene(dc, s)
+  for y in 0 ..< s.height.int:
+    for x in 0 ..< s.width.int:
+      let c = getPixel(dc, x.cint, y.cint)
+      doAssert c != high(uint32)
+      result.add [uint8(c and 255), uint8((c shr 8) and 255),
+                  uint8((c shr 16) and 255), 255'u8]
+
+let diff = compareRgba(gpuPx, reference(rich), 128, 96)
+echo "D3D11 vs GDI ", diff
+doAssert diff.meanAbsDiff < 6 and diff.psnr > 26
+doAssert iface.renderOffscreen(rich, gpuPx2) == geNone and gpuPx2 == gpuPx
+putEnv("NIMI_FORCE_SOFTWARE", "1")
+doAssert iface.renderOffscreen(rich, gpuPx2) == geUnavailable
+doAssert renderer.stats.path == rpCpuFallback
+delEnv("NIMI_FORCE_SOFTWARE")
+iface.close()

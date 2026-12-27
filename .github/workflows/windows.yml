@@ -55,6 +55,12 @@ jobs:
           Write-Output "new stack reserve: $([BitConverter]::ToUInt64([System.IO.File]::ReadAllBytes($path), $offset))"
       - name: Run static checks
         run: nim r --hints:off scripts/check.nim
+      - name: Compare WARP to GDI and exercise DirectComposition windows
+        timeout-minutes: 4
+        run: |
+          nim r --hints:off tests/test_windows_d3d11.nim
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          nim r --hints:off -d:nimiGpu scripts/check_window_gpu.nim
       - name: Run Windows tests
         run: nim r --hints:off scripts/run_tests.nim --target:windows
       - name: Build CLI and demo

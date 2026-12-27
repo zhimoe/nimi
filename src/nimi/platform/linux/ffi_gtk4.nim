@@ -102,6 +102,9 @@ var
   gtk_widget_get_visible*: proc(widget: pointer): cint {.cdecl.}
   gtk_widget_set_hexpand*: proc(widget: pointer, expand: cint) {.cdecl.}
   gtk_widget_set_vexpand*: proc(widget: pointer, expand: cint) {.cdecl.}
+  gtk_overlay_new*, gtk_picture_new*: proc(): pointer {.cdecl.}
+  gtk_overlay_set_child*, gtk_overlay_add_overlay*, gtk_picture_set_paintable*: proc(widget, child: pointer) {.cdecl.}
+  gtk_widget_set_can_target*, gtk_picture_set_content_fit*: proc(widget: pointer, value: cint) {.cdecl.}
   gtk_widget_set_focusable*: proc(widget: pointer, focusable: cint) {.cdecl.}
   gtk_widget_grab_focus*: proc(widget: pointer): cint {.cdecl.}
   gtk_widget_get_width*: proc(widget: pointer): cint {.cdecl.}
@@ -411,6 +414,8 @@ proc initGtk4*() =
       gtk_drawing_area_new, gtk_drawing_area_set_draw_func,
       gtk_widget_set_visible, gtk_widget_get_visible,
       gtk_widget_set_hexpand, gtk_widget_set_vexpand,
+      gtk_overlay_new, gtk_picture_new, gtk_overlay_set_child, gtk_overlay_add_overlay,
+      gtk_picture_set_paintable, gtk_widget_set_can_target, gtk_picture_set_content_fit,
       gtk_widget_set_focusable, gtk_widget_grab_focus,
       gtk_widget_get_width, gtk_widget_get_height, gtk_widget_get_scale_factor,
       gtk_widget_queue_draw, gtk_widget_add_controller,

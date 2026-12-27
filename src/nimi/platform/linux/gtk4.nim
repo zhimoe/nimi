@@ -5,6 +5,7 @@
 when not defined(linux):
   {.error: "The Linux GTK4 backend requires Linux".}
 
+when defined(nimiGpu): import ../../render/presenter
 import std/[tables, unicode]
 import ./[ffi_core, ffi_gtk4, gtk4_desktop, gtk4_webview, login, tray_sni]
 import ../[contract, desktopdata, unsupported]
@@ -25,6 +26,8 @@ const
 type
   SceneWindow* = ref object
     window*, box*, area*, view*, manager*, menuBar*, popup*, imeContext*: pointer
+    when defined(nimiGpu):
+      overlay, picture: pointer
     webHost*: Gtk4WebHost
     handler*: WindowHandler
     messageId: culong
@@ -216,7 +219,10 @@ proc paint(area, cr: pointer, width, height: cint, data: pointer) {.cdecl.} =
     w.scene.width = width.float32
     w.scene.height = height.float32
     if w.handler.surface.draw != nil:
-      w.handler.surface.draw(cr, width.float32, height.float32)
+      template draw() = w.handler.surface.draw(cr, width.float32, height.float32)
+      when defined(nimiGpu):
+        withDestination(w.picture, cr, gtk_widget_get_scale_factor(area)): draw()
+      else: draw()
     else:
       drawScene(cr, w.scene)
     updateImeCursor(w)
@@ -418,7 +424,16 @@ proc openScene*(title: string, scene: sink Scene): SceneWindow =
     let a11yLabel = if title.len > 0: title else: "Nimi Canvas"
     gtk_accessible_update_property(result.area, GtkAccessiblePropertyLabel,
                                    a11yLabel.cstring, cint(-1))
-  gtk_box_append(result.box, result.area)
+  when defined(nimiGpu):
+    result.overlay = gtk_overlay_new()
+    result.picture = gtk_picture_new()
+    gtk_widget_set_can_target(result.picture, 0)
+    gtk_picture_set_content_fit(result.picture, 0) # GTK_CONTENT_FIT_FILL
+    gtk_overlay_set_child(result.overlay, result.area)
+    gtk_overlay_add_overlay(result.overlay, result.picture)
+    gtk_box_append(result.box, result.overlay)
+  else:
+    gtk_box_append(result.box, result.area)
   gtk_window_set_child(result.window, result.box)
   gtk_drawing_area_set_draw_func(result.area, paint, cast[pointer](result), nil)
 
@@ -504,7 +519,8 @@ proc showHtml*(w: SceneWindow, html: string) =
     gtk_widget_set_hexpand(w.view, 1)
     gtk_widget_set_vexpand(w.view, 1)
     if w.area != nil and w.box != nil:
-      gtk_box_remove(w.box, w.area)
+      when defined(nimiGpu): gtk_box_remove(w.box, w.overlay)
+      else: gtk_box_remove(w.box, w.area)
       w.area = nil
       gtk_box_append(w.box, w.view)
     else:

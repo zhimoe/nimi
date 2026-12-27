@@ -1,0 +1,73 @@
+## Real window, resize, forced CPU, recovery, and recreation.
+import std/[os, strutils]
+import nimi
+import nimi/render/[gpu, presenter]
+
+when defined(macosx):
+  import nimi/render/metal
+  let probe = newMetalSceneRenderer()
+  if probe.error == "no Metal device" and getEnv("GITHUB_ACTIONS") == "true":
+    echo "::warning::Runner has no Metal device. Hardware check requires a local Mac."
+    quit(0)
+  doAssert probe.ok, probe.error
+  probe.close()
+
+let cycles = parseInt(getEnv("NIMI_WINDOW_CYCLES", "2"))
+var completed = 0
+var w: Window
+var phase = 0
+var before: float32
+var pending = false
+
+proc openTestWindow()
+
+proc advance() =
+  if phase == 0:
+    inc phase
+    w.setSize(460, 300)
+  elif phase == 1:
+    inc phase
+    putEnv("NIMI_FORCE_SOFTWARE", "1")
+  elif phase == 2:
+    inc phase
+    delEnv("NIMI_FORCE_SOFTWARE")
+  else:
+    inc completed
+    w.close()
+    if completed >= cycles:
+      app.quit()
+      return
+    phase = 0
+    openTestWindow()
+  pending = false
+  w.invalidate()
+
+proc draw(ctx: pointer, width, height: float32) =
+  var s = Scene(width: width, height: height, clear: rgb(1, 1, 1))
+  s.linearGradient(Rect(x: 8, y: 8, w: width-16, h: height-16),
+                   rgb(0.2, 0.6, 1), rgb(0.1, 0.1, 0.3), 10)
+  s.roundedStroke(Rect(x: 20, y: 20, w: 90, h: 60), rgb(1, 1, 1), 3, 6)
+  defaultContentRenderer(ctx, s)
+  if pending or (phase == 1 and width == before): return
+  if phase == 0: before = width
+  echo "cycle=", completed, " phase=", phase, " width=", width, " path=", lastWindowPath
+  if phase == 2:
+    doAssert lastWindowPath == rpCpuFallback
+  else:
+    when defined(macosx): doAssert lastWindowPath == rpMetal
+    elif defined(windows): doAssert lastWindowPath == rpD3D11
+    else: doAssert lastWindowPath in {rpVulkanReadback, rpVulkanDmabuf}
+  pending = true
+  doAssert postMain(advance)
+
+proc openTestWindow() =
+  let content = Content(attachSurface: proc(id: uint64): SurfaceHandler =
+    SurfaceHandler(windowId: id, draw: draw))
+  w = newWindow(WindowOptions(title: "Nimi GPU acceptance", width: 320,
+    height: 240, content: content))
+  w.invalidate()
+
+app.quitOnLastWindowClosed = false
+app.whenReady(openTestWindow)
+app.run()
+doAssert completed == cycles
