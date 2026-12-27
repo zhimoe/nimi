@@ -242,6 +242,34 @@ suite "background IPC pool":
     check "window.__nimi?._event(\"tail\",{})" in evals[0]
     check "not-json" notin evals[0]
 
+  test "burst page events preserve strict FIFO order and drop closed-window frames":
+    shutdownPageEvents()
+    var evals: seq[string]
+    let w = Window(id: 707, secret: "", token: "",
+                   native: NativeWindow(eval: proc(js: string) = evals.add js))
+    windows[707'u64] = w
+    defer:
+      windows.del(707'u64)
+      shutdownPageEvents()
+    for i in 1 .. 10:
+      queuePageEvent(707, "seq", "{\"idx\":" & $i & "}")
+    # Queue for a closed/missing window ID 999 as well.
+    queuePageEvent(999, "ghost", "{\"idx\":0}")
+    drainPageEvents()
+    check evals.len == 1
+    var lastPos = -1
+    for i in 1 .. 10:
+      let needle = "{\"idx\":" & $i & "}"
+      let pos = evals[0].find(needle)
+      check pos > lastPos
+      lastPos = pos
+    # Removing the window before drain discards queued events cleanly.
+    queuePageEvent(707, "afterClose", "{\"ok\":true}")
+    windows.del(707'u64)
+    evals.setLen(0)
+    drainPageEvents()
+    check evals.len == 0
+
   test "page event queue enforces MaxPendingPageFrames and cleans up on shutdown":
     shutdownPageEvents()
     resetDroppedPageEventCount()

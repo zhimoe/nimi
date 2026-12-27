@@ -1162,8 +1162,20 @@ proc translateOp(op: Op, dx, dy: float32): Op =
     for i in 0 ..< result.points.len:
       result.points[i].x += dx
       result.points[i].y += dy
-  of opRestore:
+  of opRestore, opPushOpacity, opPopOpacity, opPopTransform:
     discard
+  of opPushTransform:
+    result.transform.tx += dx
+    result.transform.ty += dy
+  of opGradient:
+    result.gradRect.x += dx
+    result.gradRect.y += dy
+  of opStrokeRect:
+    result.strokeRect.x += dx
+    result.strokeRect.y += dy
+  of opShadow:
+    result.shadowRect.x += dx
+    result.shadowRect.y += dy
 
 proc paintRetainedNode(t: RetainedTree, id: NodeId, c: Context) =
   if id == NoNode or not t.nodes[int(id)].alive:

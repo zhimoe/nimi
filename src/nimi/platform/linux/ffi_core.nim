@@ -241,6 +241,12 @@ var
   cairo_set_source*: proc(cr, pattern: pointer) {.cdecl.}
   cairo_pattern_destroy*: proc(pattern: pointer) {.cdecl.}
   cairo_paint_with_alpha*: proc(cr: pointer, alpha: cdouble) {.cdecl.}
+  cairo_push_group*: proc(cr: pointer) {.cdecl.}
+  cairo_pop_group_to_source*: proc(cr: pointer) {.cdecl.}
+  cairo_pattern_create_linear*: proc(x0, y0, x1, y1: cdouble): pointer {.cdecl.}
+  cairo_pattern_add_color_stop_rgba*: proc(pattern: pointer, offset, r, g, b, a: cdouble) {.cdecl.}
+  cairo_set_line_width*: proc(cr: pointer, width: cdouble) {.cdecl.}
+  cairo_stroke*: proc(cr: pointer) {.cdecl.}
 
   gdk_pixbuf_new_from_file*: proc(filename: cstring, error: ptr pointer): pointer {.cdecl.}
   gdk_pixbuf_loader_new_with_type*: proc(typ: cstring, error: ptr pointer): pointer {.cdecl.}
@@ -306,7 +312,10 @@ proc ensureCore*() =
     cairo_arc, cairo_translate, cairo_scale, cairo_transform, cairo_set_matrix,
     cairo_identity_matrix, cairo_set_source_surface, cairo_pattern_create_for_surface,
     cairo_pattern_set_matrix, cairo_pattern_set_filter, cairo_set_source,
-    cairo_pattern_destroy, cairo_paint_with_alpha)
+    cairo_pattern_destroy, cairo_paint_with_alpha,
+    cairo_push_group, cairo_pop_group_to_source,
+    cairo_pattern_create_linear, cairo_pattern_add_color_stop_rgba,
+    cairo_set_line_width, cairo_stroke)
 
   bindAll(pangoLib.handle,
     pango_font_description_new, pango_font_description_free, pango_font_description_set_family,

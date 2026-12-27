@@ -58,6 +58,11 @@ proc normalizePackageTree(root, executable: string) =
       setFilePermissions(path, {fpUserRead, fpUserWrite,
                                 fpGroupRead, fpOthersRead})
 
+proc linuxRecommends*(cfg: Config): string =
+  result = "gstreamer1.0-plugins-ugly, gstreamer1.0-libav"
+  if "-d:nimiGtk4" in cfg.nimFlags or "--define:nimiGtk4" in cfg.nimFlags:
+    result.add ", libwebkitgtk-6.0-4, libsoup-3.0-0"
+
 proc linuxDependencies*(cfg: Config): string =
   let media = "libnotify4, shared-mime-info, libgstreamer1.0-0, " &
               "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good"
@@ -123,7 +128,7 @@ proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
     "Architecture: " & arch & "\n" &
     "Maintainer: Nimi contributors <noreply@nimi.zhi.moe>\n" &
     "Depends: " & linuxDependencies(cfg) & "\n" &
-    "Recommends: gstreamer1.0-plugins-ugly, gstreamer1.0-libav\n" &
+    "Recommends: " & linuxRecommends(cfg) & "\n" &
     "Description: " & cfg.name & "\n" &
     " A desktop application built with Nimi.\n"
   let controlPath = debianDir / "control"

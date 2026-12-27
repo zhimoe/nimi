@@ -87,23 +87,26 @@ jobs:
         with:
           nim-version: "2.4.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build Nimi GTK4 Scene test
+      - name: Build Nimi GTK4 Scene and WebView tests
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth weston dbus-x11 fonts-dejavu-core
           nim c --hints:off -o:"$RUNNER_TEMP/check-gtk4" scripts/check_gtk4.nim
           nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/counter" examples/counter-native/main.nim
-      - name: Exercise native app, Scene and WebKit on the selected backend
+          nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/hello" examples/hello/main.nim
+          nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/widgets" examples/widgets-native/main.nim
+      - name: Exercise native apps, WebView app, Scene and A0-A4 suite on the selected backend
         env:
           GDK_BACKEND: ${{ matrix.backend }}
           GSK_RENDERER: cairo
         run: |
           export XDG_RUNTIME_DIR
           XDG_RUNTIME_DIR=$(mktemp -d)
-          export NIMI_SMOKE=check
           if [[ "$GDK_BACKEND" == x11 ]]; then
-            xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
+            NIMI_SMOKE=check xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
+            NIMI_SMOKE=scroll xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/widgets" | grep -F "offset: 120"
+            NIMI_SMOKE=install xvfb-run -a timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | grep -F "Greeter.greet called from the page: world"
             exec xvfb-run -a timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
           fi
           unset DISPLAY
@@ -118,7 +121,9 @@ jobs:
             sleep 0.1
           done
           test -S "$socket"
-          timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
+          NIMI_SMOKE=check timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
+          NIMI_SMOKE=scroll timeout 30 dbus-run-session -- "$RUNNER_TEMP/widgets" | grep -F "offset: 120"
+          NIMI_SMOKE=install timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | grep -F "Greeter.greet called from the page: world"
           timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
 
   vulkan:
@@ -131,13 +136,13 @@ jobs:
         with:
           nim-version: "2.4.0"
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Compare Lavapipe output with Cairo
+      - name: Compare Lavapipe SDF pipeline with Cairo and probe DMA-BUF handoff
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools libvulkan-dev libpangocairo-1.0-0 libgdk-pixbuf-2.0-0
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools libvulkan-dev libgtk-4-1 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 xvfb dbus-x11
           drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test -f "${drivers[0]}"
           export VK_DRIVER_FILES="${drivers[0]}"
           vulkaninfo --summary | tee "$RUNNER_TEMP/vulkan.txt"
           grep -q PHYSICAL_DEVICE_TYPE_CPU "$RUNNER_TEMP/vulkan.txt"
-          nim r --hints:off scripts/check_vulkan.nim
+          GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a dbus-run-session -- nim r --hints:off scripts/check_vulkan.nim

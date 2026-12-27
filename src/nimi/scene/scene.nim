@@ -11,6 +11,10 @@ type
   Point* = object
     x*, y*: float32
 
+  Transform2D* = object
+    ## 2D affine matrix: x' = a*x + c*y + tx, y' = b*x + d*y + ty.
+    a*, b*, c*, d*, tx*, ty*: float32
+
   OpKind* = enum
     opRect
     opText
@@ -19,6 +23,13 @@ type
     opImage
     opImageQuad
     opPolygon
+    opPushOpacity
+    opPopOpacity
+    opPushTransform
+    opPopTransform
+    opGradient
+    opStrokeRect
+    opShadow
 
   Op* = object
     color*: Color
@@ -45,6 +56,28 @@ type
       quad*: array[4, Point]
     of opPolygon:
       points*: seq[Point]
+    of opPushOpacity:
+      opacity*: float32
+    of opPopOpacity:
+      discard
+    of opPushTransform:
+      transform*: Transform2D
+    of opPopTransform:
+      discard
+    of opGradient:
+      gradRect*: Rect
+      gradEndColor*: Color
+      gradRadius*: float32
+      gradHorizontal*: bool
+    of opStrokeRect:
+      strokeRect*: Rect
+      strokeWidth*: float32
+      strokeRadius*: float32
+    of opShadow:
+      shadowRect*: Rect
+      shadowOffset*: Point
+      shadowBlur*: float32
+      shadowRadius*: float32
 
   Scene* = object
     width*, height*: float32
@@ -53,6 +86,93 @@ type
 
 proc rgb*(r, g, b: float32, a: float32 = 1.0): Color =
   Color(r: r, g: g, b: b, a: a)
+
+proc `==`*(a, b: Op): bool =
+  if a.kind != b.kind or a.color != b.color or a.imagePath != b.imagePath:
+    return false
+  case a.kind
+  of opRect: a.rect == b.rect and a.radius == b.radius
+  of opText:
+    a.text == b.text and a.x == b.x and a.y == b.y and a.size == b.size and
+      a.bold == b.bold and a.family == b.family
+  of opClip: a.clipRect == b.clipRect and a.clipRadius == b.clipRadius
+  of opRestore, opPopOpacity, opPopTransform: true
+  of opImage: a.imageRect == b.imageRect
+  of opImageQuad: a.sourceRect == b.sourceRect and a.quad == b.quad
+  of opPolygon: a.points == b.points
+  of opPushOpacity: a.opacity == b.opacity
+  of opPushTransform: a.transform == b.transform
+  of opGradient:
+    a.gradRect == b.gradRect and a.gradEndColor == b.gradEndColor and
+      a.gradRadius == b.gradRadius and a.gradHorizontal == b.gradHorizontal
+  of opStrokeRect:
+    a.strokeRect == b.strokeRect and a.strokeWidth == b.strokeWidth and
+      a.strokeRadius == b.strokeRadius
+  of opShadow:
+    a.shadowRect == b.shadowRect and a.shadowOffset == b.shadowOffset and
+      a.shadowBlur == b.shadowBlur and a.shadowRadius == b.shadowRadius
+
+proc identityTransform*(): Transform2D =
+  Transform2D(a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0)
+
+proc translateTransform*(tx, ty: float32): Transform2D =
+  Transform2D(a: 1, b: 0, c: 0, d: 1, tx: tx, ty: ty)
+
+proc scaleTransform*(sx, sy: float32): Transform2D =
+  Transform2D(a: sx, b: 0, c: 0, d: sy, tx: 0, ty: 0)
+
+proc rotateTransform*(radians: float32): Transform2D =
+  let co = cos(radians)
+  let si = sin(radians)
+  Transform2D(a: co, b: si, c: -si, d: co, tx: 0, ty: 0)
+
+proc mul*(lhs, rhs: Transform2D): Transform2D =
+  Transform2D(
+    a: lhs.a * rhs.a + lhs.c * rhs.b,
+    b: lhs.b * rhs.a + lhs.d * rhs.b,
+    c: lhs.a * rhs.c + lhs.c * rhs.d,
+    d: lhs.b * rhs.c + lhs.d * rhs.d,
+    tx: lhs.a * rhs.tx + lhs.c * rhs.ty + lhs.tx,
+    ty: lhs.b * rhs.tx + lhs.d * rhs.ty + lhs.ty)
+
+proc apply*(t: Transform2D, p: Point): Point =
+  Point(x: t.a * p.x + t.c * p.y + t.tx,
+        y: t.b * p.x + t.d * p.y + t.ty)
+
+proc isAxisAligned*(t: Transform2D): bool =
+  abs(t.b) < 1e-6'f32 and abs(t.c) < 1e-6'f32 and t.a > 0 and t.d > 0
+
+proc pushOpacity*(s: var Scene, opacity: float32) =
+  s.ops.add Op(kind: opPushOpacity, opacity: clamp(opacity, 0'f32, 1'f32))
+
+proc popOpacity*(s: var Scene) =
+  s.ops.add Op(kind: opPopOpacity)
+
+proc pushTransform*(s: var Scene, transform: Transform2D) =
+  s.ops.add Op(kind: opPushTransform, transform: transform)
+
+proc popTransform*(s: var Scene) =
+  s.ops.add Op(kind: opPopTransform)
+
+proc linearGradient*(s: var Scene, r: Rect, startColor, endColor: Color,
+                     radius: float32 = 0, horizontal: bool = false) =
+  if r.w <= 0 or r.h <= 0: return
+  s.ops.add Op(kind: opGradient, color: startColor, gradRect: r,
+               gradEndColor: endColor, gradRadius: radius,
+               gradHorizontal: horizontal)
+
+proc roundedStroke*(s: var Scene, r: Rect, color: Color, width: float32,
+                    radius: float32 = 0) =
+  if width <= 0 or r.w <= 0 or r.h <= 0: return
+  s.ops.add Op(kind: opStrokeRect, color: color, strokeRect: r,
+               strokeWidth: width, strokeRadius: radius)
+
+proc dropShadow*(s: var Scene, r: Rect, color: Color, offset: Point,
+                 blur: float32, radius: float32 = 0) =
+  if r.w <= 0 or r.h <= 0 or color.a <= 0: return
+  s.ops.add Op(kind: opShadow, color: color, shadowRect: r,
+               shadowOffset: offset, shadowBlur: max(0'f32, blur),
+               shadowRadius: max(0'f32, radius))
 
 proc rect*(s: var Scene, r: Rect, color: Color, radius: float32 = 0) =
   s.ops.add Op(kind: opRect, rect: r, color: color, radius: radius)
@@ -113,6 +233,24 @@ proc transformed*(s: Scene, offset: Point, scale: float32 = 1): Scene =
       for p in op.quad.mitems: p = movePoint(p)
     of opPolygon:
       for p in op.points.mitems: p = movePoint(p)
+    of opPushOpacity, opPopOpacity, opPopTransform:
+      discard
+    of opPushTransform:
+      op.transform.tx *= scale
+      op.transform.ty *= scale
+    of opGradient:
+      op.gradRect = moveRect(op.gradRect)
+      op.gradRadius *= scale
+    of opStrokeRect:
+      op.strokeRect = moveRect(op.strokeRect)
+      op.strokeWidth *= scale
+      op.strokeRadius *= scale
+    of opShadow:
+      op.shadowRect = moveRect(op.shadowRect)
+      op.shadowOffset = Point(x: scale * op.shadowOffset.x,
+                              y: scale * op.shadowOffset.y)
+      op.shadowBlur *= scale
+      op.shadowRadius *= scale
 
 proc verticalGradient*(s: var Scene, r: Rect, top, bottom: Color,
                        radius: float32 = 0) =

@@ -114,7 +114,7 @@ proc webViewAvailable*(): bool =
   elif defined(windows):
     windowsWebView2.webView2Available()
   elif defined(linux):
-    when defined(nimiGtk4): false
+    when defined(nimiGtk4): linuxApp.tryWeb6()
     else: linuxWebView.linuxWebViewAvailable()
   else:
     false

@@ -48,7 +48,7 @@ suite "Scene geometry":
     s.strokeRect(box, rgb(0,0,1), 15, 4)
     check s.ops[^1].kind == opRect
 
-import nimi/render/rectbatch
+import nimi/render/[rectbatch, gpu]
 
 suite "GPU rectangle selection":
   test "intersect nested clips and reject an entire mixed frame":
@@ -65,3 +65,45 @@ suite "GPU rectangle selection":
     s.rect(Rect(w: 10, h: 10), rgb(0,0,1,0.5))
     check not solidBatch(s, batch)
     check batch.len == 0
+
+suite "B0 GPU batch, dirty bounds and image diff":
+  test "compileGpuBatch resolves transforms, opacity, gradients, strokes and shadows":
+    var s = Scene(width: 120, height: 80, clear: rgb(0.1, 0.1, 0.1))
+    s.pushTransform(translateTransform(10, 5))
+    s.pushOpacity(0.5)
+    s.dropShadow(Rect(x: 4, y: 6, w: 30, h: 20), rgb(0, 0, 0, 0.8), Point(x: 2, y: 3), 6, 4)
+    s.linearGradient(Rect(x: 4, y: 6, w: 30, h: 20), rgb(1, 0, 0), rgb(0, 0, 1), 4)
+    s.roundedStroke(Rect(x: 4, y: 6, w: 30, h: 20), rgb(1, 1, 1), 2, 4)
+    s.popOpacity()
+    s.popTransform()
+    var prims: seq[GpuPrimitive]
+    check compileGpuBatch(s, prims)
+    check prims.len == 3
+    check prims[0].bounds == Rect(x: 16, y: 14, w: 30, h: 20)
+    check prims[1].bounds == Rect(x: 14, y: 11, w: 30, h: 20)
+    check abs(prims[1].color.a - 0.5'f32) < 1e-4'f32
+    check prims[2].strokeWidth == 2
+
+  test "dirtyBounds detects identical frames and minimal changed rects":
+    var a = Scene(width: 200, height: 100, clear: rgb(1, 1, 1))
+    a.rect(Rect(x: 10, y: 10, w: 20, h: 20), rgb(1, 0, 0))
+    a.rect(Rect(x: 50, y: 20, w: 30, h: 25), rgb(0, 1, 0))
+    let same = dirtyBounds(a, a)
+    check not same.dirty
+    var b = a
+    b.ops[1].color = rgb(0, 0, 1)
+    let diff = dirtyBounds(a, b)
+    check diff.dirty
+    check diff.bounds == Rect(x: 50, y: 20, w: 30, h: 25)
+
+  test "compareRgba computes exact diff and PSNR":
+    let a = @[10'u8, 20, 30, 255, 100, 110, 120, 255]
+    let b = @[10'u8, 22, 30, 255, 100, 110, 120, 255]
+    let d = compareRgba(a, b, 2, 1, channelTolerance = 1)
+    check d.maxChannelDiff == 2
+    check d.mismatchedPixels == 1
+    check d.totalPixels == 2
+    check d.psnr > 40.0
+    let timings = computeTimings([100.0, 200.0, 300.0, 400.0, 1000.0])
+    check timings.p50Us == 300.0
+    check timings.p95Us >= 400.0

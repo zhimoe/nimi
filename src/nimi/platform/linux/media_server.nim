@@ -3,7 +3,7 @@
 import std/[strutils, sysrand, tables]
 
 import ../[contract, scheme]
-import ./ffi
+import ./ffi_core
 
 type
   MediaServer* = ref object
@@ -49,6 +49,8 @@ var
   getMethod: proc(message: pointer): cstring {.cdecl.}
   getRequestHeaders, getResponseHeaders, getResponseBody: proc(message: pointer): pointer {.cdecl.}
   setContentLength: proc(headers: pointer, length: int64) {.cdecl.}
+  headerAppend: proc(headers: pointer, name, value: cstring) {.cdecl.}
+  headerGetOne: proc(headers: pointer, name: cstring): cstring {.cdecl.}
   setAccumulate: proc(body: pointer, accumulate: cint) {.cdecl.}
   appendBody: proc(body: pointer, memoryUse: cint, data: pointer,
                    length: csize_t) {.cdecl.}
@@ -65,6 +67,8 @@ proc bindServer() =
   mustBind(getUris, lib, "soup_server_get_uris")
   mustBind(disconnect, lib, "soup_server_disconnect")
   mustBind(setContentLength, lib, "soup_message_headers_set_content_length")
+  mustBind(headerAppend, lib, "soup_message_headers_append")
+  mustBind(headerGetOne, lib, "soup_message_headers_get_one")
   mustBind(setAccumulate, lib, "soup_message_body_set_accumulate")
   mustBind(appendBody, lib, "soup_message_body_append")
   mustBind(completeBody, lib, "soup_message_body_complete")
@@ -131,7 +135,7 @@ proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
     responseBody = msg.responseBody
 
   let urlPath = $path
-  let host = soup_message_headers_get_one(requestHeaders, "Host")
+  let host = headerGetOne(requestHeaders, "Host")
   if host == nil or $host != endpoint.host or not urlPath.startsWith(endpoint.route):
     setResponseStatus(message, 404)
     return
@@ -140,7 +144,7 @@ proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
     setResponseStatus(message, 405)
     return
 
-  let range = soup_message_headers_get_one(requestHeaders, "Range")
+  let range = headerGetOne(requestHeaders, "Range")
   let res = endpoint.resolve(PlatformSchemeRequest(
     path: urlPath[endpoint.route.len .. ^1], httpMethod: verb,
     rangeHeader: (if range == nil: "" else: $range)))
@@ -155,23 +159,23 @@ proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
       return
 
   setResponseStatus(message, if res.status > 0: res.status else: 404)
-  let reqOrigin = soup_message_headers_get_one(requestHeaders, "Origin")
+  let reqOrigin = headerGetOne(requestHeaders, "Origin")
   let originStr = if reqOrigin == nil: "" else: $reqOrigin
   let isExternalHttp = (originStr.startsWith("http://") or originStr.startsWith("https://")) and
     not originStr.startsWith("http://127.0.0.1:") and
     not originStr.startsWith("http://localhost:")
   if not isExternalHttp:
     let allowOrigin = if originStr.len > 0 and originStr != "null": originStr else: "*"
-    soup_message_headers_append(responseHeaders, "Access-Control-Allow-Origin", allowOrigin.cstring)
-  soup_message_headers_append(responseHeaders, "Access-Control-Expose-Headers", "Accept-Ranges, Content-Range")
-  soup_message_headers_append(responseHeaders, "X-Content-Type-Options", "nosniff")
-  soup_message_headers_append(responseHeaders, "Cache-Control", "no-store")
+    headerAppend(responseHeaders, "Access-Control-Allow-Origin", allowOrigin.cstring)
+  headerAppend(responseHeaders, "Access-Control-Expose-Headers", "Accept-Ranges, Content-Range")
+  headerAppend(responseHeaders, "X-Content-Type-Options", "nosniff")
+  headerAppend(responseHeaders, "Cache-Control", "no-store")
   if res.mime.len > 0:
-    soup_message_headers_append(responseHeaders, "Content-Type", res.mime.cstring)
+    headerAppend(responseHeaders, "Content-Type", res.mime.cstring)
   if res.acceptRanges:
-    soup_message_headers_append(responseHeaders, "Accept-Ranges", "bytes")
+    headerAppend(responseHeaders, "Accept-Ranges", "bytes")
   if res.contentRange.len > 0:
-    soup_message_headers_append(responseHeaders, "Content-Range", res.contentRange.cstring)
+    headerAppend(responseHeaders, "Content-Range", res.contentRange.cstring)
   setContentLength(responseHeaders, res.resourceLength())
   setAccumulate(responseBody, 0)
 

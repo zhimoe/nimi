@@ -44,6 +44,7 @@ proc runDoctor*(gtk4 = false) =
           echo "gtk4: " & (if err == nil: "available" else: $err)
       status("libsoup 3 (web)", ["libsoup-3.0.so.0"])
       status("WebKitGTK 6 (web)", ["libwebkitgtk-6.0.so.4"])
+      status("vulkan (gpu)", ["libvulkan.so.1", "libvulkan.so"])
     else:
       status("gtk3", ["libgtk-3.so.0", "libgtk-3.so"])
       status("webkitgtk", ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"])

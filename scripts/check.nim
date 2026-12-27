@@ -16,31 +16,31 @@ const TargetUmbrellas = [
   (label: "darwin", flags: "--os:macosx --cpu:arm64", imports: """
 import nimi
 import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
-import nimi/render/[cg, metal]
+import nimi/render/[cg, metal, gpu]
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/darwin/app as darwinBackendApp
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
-export cg, metal, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, darwinBackendApp
+export cg, metal, gpu, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, darwinBackendApp
 """),
   (label: "linux", flags: "--os:linux --cpu:amd64", imports: """
 import nimi
 import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
-import nimi/render/cairo
+import nimi/render/[cairo, gpu, vulkan]
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/linux/app as linuxBackendApp
 import nimi/platform/linux/gtk4
 export gtk4
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
-export cairo, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, linuxBackendApp
+export cairo, gpu, vulkan, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, linuxBackendApp
 """),
   (label: "windows", flags: "--os:windows --cpu:amd64", imports: """
 import nimi
 import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
-import nimi/render/gdi
+import nimi/render/[gdi, gpu, d3d11]
 import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
 import nimi/platform/windows/app as windowsBackendApp
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
-export gdi, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, windowsBackendApp
+export gdi, gpu, d3d11, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, windowsBackendApp
 """),
 ]
 

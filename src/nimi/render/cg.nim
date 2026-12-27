@@ -3,7 +3,7 @@
 ## bottom-left context). No GPU yet: this is the reference path and the M2
 ## vertical slice.
 
-import std/dynlib
+import std/[dynlib, math]
 
 import ../cache
 import ../scene/scene
@@ -11,6 +11,8 @@ import ../scene/scene
 type
   CFRef = pointer
   CGFloat = float64
+  CGPoint {.bycopy.} = object
+    x, y: CGFloat
   CGRect {.bycopy.} = object
     x, y, w, h: CGFloat
   CGAffineTransform {.bycopy.} = object
@@ -87,6 +89,24 @@ let
   CGContextFillPath = fn(cg, "CGContextFillPath",
     proc(c: CFRef) {.cdecl.})
   CGPathRelease = fn(cg, "CGPathRelease", proc(p: CFRef) {.cdecl.})
+  CGContextSetAlpha = fn(cg, "CGContextSetAlpha",
+    proc(c: CFRef, alpha: CGFloat) {.cdecl.})
+  CGContextBeginTransparencyLayer = fn(cg, "CGContextBeginTransparencyLayer",
+    proc(c: CFRef, aux: CFRef) {.cdecl.})
+  CGContextEndTransparencyLayer = fn(cg, "CGContextEndTransparencyLayer",
+    proc(c: CFRef) {.cdecl.})
+  CGContextSetRGBStrokeColor = fn(cg, "CGContextSetRGBStrokeColor",
+    proc(c: CFRef, r, g, b, a: CGFloat) {.cdecl.})
+  CGContextSetLineWidth = fn(cg, "CGContextSetLineWidth",
+    proc(c: CFRef, w: CGFloat) {.cdecl.})
+  CGContextStrokePath = fn(cg, "CGContextStrokePath", proc(c: CFRef) {.cdecl.})
+  CGGradientCreateWithColorComponents = fn(cg, "CGGradientCreateWithColorComponents",
+    proc(space: CFRef, components: ptr CGFloat, locations: ptr CGFloat,
+         count: int): CFRef {.cdecl.})
+  CGGradientRelease = fn(cg, "CGGradientRelease", proc(g: CFRef) {.cdecl.})
+  CGContextDrawLinearGradient = fn(cg, "CGContextDrawLinearGradient",
+    proc(c, grad: CFRef, startPt, endPt: CGPoint,
+         options: uint32) {.cdecl.})
   CGColorSpaceCreateDeviceRGB = fn(cg, "CGColorSpaceCreateDeviceRGB",
     proc(): CFRef {.cdecl.})
   CGBitmapContextCreate = fn(cg, "CGBitmapContextCreate",
@@ -316,6 +336,17 @@ proc drawScene*(ctx: pointer, scene: Scene) =
   CGContextFillRect(c, CGRect(x: 0, y: 0, w: CGFloat(scene.width),
                               h: CGFloat(scene.height)))
 
+  var opacityDepth = 0
+  var transformDepth = 0
+  defer:
+    while transformDepth > 0:
+      CGContextRestoreGState(c)
+      dec transformDepth
+    while opacityDepth > 0:
+      CGContextEndTransparencyLayer(c)
+      CGContextRestoreGState(c)
+      dec opacityDepth
+
   for op in scene.ops:
     case op.kind
     of opRect:
@@ -374,6 +405,110 @@ proc drawScene*(ctx: pointer, scene: Scene) =
                                   CGFloat(scene.height) - CGFloat(op.points[i].y))
         CGContextClosePath(c)
         CGContextFillPath(c)
+    of opPushOpacity:
+      CGContextSaveGState(c)
+      CGContextSetAlpha(c, CGFloat(clamp(op.opacity, 0'f32, 1'f32)))
+      CGContextBeginTransparencyLayer(c, nil)
+      inc opacityDepth
+    of opPopOpacity:
+      if opacityDepth > 0:
+        CGContextEndTransparencyLayer(c)
+        CGContextRestoreGState(c)
+        dec opacityDepth
+    of opPushTransform:
+      # Convert top-left affine T to CG bottom-left coordinates: F * T * F where F(x,y)=(x, H-y).
+      let h = CGFloat(scene.height)
+      let t = op.transform
+      let cgMat = CGAffineTransform(
+        a: CGFloat(t.a),
+        b: -CGFloat(t.b),
+        c: -CGFloat(t.c),
+        d: CGFloat(t.d),
+        tx: CGFloat(t.c) * h + CGFloat(t.tx),
+        ty: h - CGFloat(t.d) * h - CGFloat(t.ty))
+      CGContextSaveGState(c)
+      CGContextConcatCTM(c, cgMat)
+      inc transformDepth
+    of opPopTransform:
+      if transformDepth > 0:
+        CGContextRestoreGState(c)
+        dec transformDepth
+    of opGradient:
+      let r = op.gradRect
+      let cr = CGRect(x: CGFloat(r.x),
+                      y: CGFloat(scene.height) - CGFloat(r.y) - CGFloat(r.h),
+                      w: CGFloat(r.w), h: CGFloat(r.h))
+      let space = CGColorSpaceCreateDeviceRGB()
+      if space != nil:
+        var comps = [
+          CGFloat(op.color.r), CGFloat(op.color.g),
+          CGFloat(op.color.b), CGFloat(op.color.a),
+          CGFloat(op.gradEndColor.r), CGFloat(op.gradEndColor.g),
+          CGFloat(op.gradEndColor.b), CGFloat(op.gradEndColor.a)]
+        var locs = [CGFloat(0.0), CGFloat(1.0)]
+        let grad = CGGradientCreateWithColorComponents(space, addr comps[0], addr locs[0], 2)
+        if grad != nil:
+          CGContextSaveGState(c)
+          if op.gradRadius > 0:
+            let rad = min(CGFloat(op.gradRadius), min(cr.w, cr.h) / 2)
+            let path = CGPathCreateWithRoundedRect(cr, rad, rad, nil)
+            CGContextAddPath(c, path)
+            CGContextClip(c)
+            CGPathRelease(path)
+          else:
+            CGContextClipToRect(c, cr)
+          let p0 =
+            if op.gradHorizontal: CGPoint(x: cr.x, y: cr.y)
+            else: CGPoint(x: cr.x, y: cr.y + cr.h)
+          let p1 =
+            if op.gradHorizontal: CGPoint(x: cr.x + cr.w, y: cr.y)
+            else: CGPoint(x: cr.x, y: cr.y)
+          CGContextDrawLinearGradient(c, grad, p0, p1, 3'u32)
+          CGContextRestoreGState(c)
+          CGGradientRelease(grad)
+        CFRelease(space)
+    of opStrokeRect:
+      let r = op.strokeRect
+      let w = op.strokeWidth
+      if w > 0 and r.w > 0 and r.h > 0:
+        let half = min(w * 0.5'f32, min(r.w, r.h) * 0.5'f32)
+        let cr = CGRect(
+          x: CGFloat(r.x + half),
+          y: CGFloat(scene.height) - CGFloat(r.y + r.h - half),
+          w: CGFloat(max(0'f32, r.w - w)),
+          h: CGFloat(max(0'f32, r.h - w)))
+        CGContextSaveGState(c)
+        CGContextSetRGBStrokeColor(c, CGFloat(op.color.r), CGFloat(op.color.g),
+                                   CGFloat(op.color.b), CGFloat(op.color.a))
+        CGContextSetLineWidth(c, CGFloat(w))
+        let rad = max(0.0, min(CGFloat(op.strokeRadius - half), min(cr.w, cr.h) / 2))
+        let path = CGPathCreateWithRoundedRect(cr, rad, rad, nil)
+        CGContextAddPath(c, path)
+        CGContextStrokePath(c)
+        CGPathRelease(path)
+        CGContextRestoreGState(c)
+    of opShadow:
+      let r = op.shadowRect
+      let blur = max(0'f32, op.shadowBlur)
+      let layers = int(clamp(ceil(blur), 1'f32, 32'f32))
+      var tint = op.color
+      tint.a = 1 - pow(1 - min(1'f32, op.color.a), 1'f32 / layers.float32)
+      CGContextSetRGBFillColor(c, CGFloat(tint.r), CGFloat(tint.g),
+                               CGFloat(tint.b), CGFloat(tint.a))
+      for i in countdown(layers - 1, 0):
+        let pad = blur * i.float32 / max(1, layers - 1).float32
+        let sr = CGRect(
+          x: CGFloat(r.x + op.shadowOffset.x - pad),
+          y: CGFloat(scene.height) - CGFloat(r.y + op.shadowOffset.y + r.h + pad),
+          w: CGFloat(r.w + 2 * pad), h: CGFloat(r.h + 2 * pad))
+        let rad = min(CGFloat(op.shadowRadius + pad), min(sr.w, sr.h) / 2)
+        if rad > 0:
+          let path = CGPathCreateWithRoundedRect(sr, rad, rad, nil)
+          CGContextAddPath(c, path)
+          CGContextFillPath(c)
+          CGPathRelease(path)
+        else:
+          CGContextFillRect(c, sr)
 
 
 proc renderSceneToPixels*(scene: Scene): tuple[width, height: int,

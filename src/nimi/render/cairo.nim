@@ -263,6 +263,18 @@ proc drawScene*(ctx: pointer, scene: Scene) =
   cairo_rectangle(cr, 0, 0, cdouble(scene.width), cdouble(scene.height))
   cairo_fill(cr)
 
+  var opacityStack: seq[float32]
+  var transformDepth = 0
+  defer:
+    while transformDepth > 0:
+      cairo_restore(cr)
+      dec transformDepth
+    while opacityStack.len > 0:
+      let alpha = opacityStack.pop()
+      cairo_pop_group_to_source(cr)
+      cairo_paint_with_alpha(cr, cdouble(alpha))
+    cairo_restore(cr)
+
   for op in scene.ops:
     case op.kind
     of opRect:
@@ -304,7 +316,74 @@ proc drawScene*(ctx: pointer, scene: Scene) =
                         cdouble(op.points[i].y))
         cairo_close_path(cr)
         cairo_fill(cr)
-  cairo_restore(cr)
+    of opPushOpacity:
+      cairo_push_group(cr)
+      opacityStack.add clamp(op.opacity, 0'f32, 1'f32)
+    of opPopOpacity:
+      if opacityStack.len > 0:
+        let alpha = opacityStack.pop()
+        cairo_pop_group_to_source(cr)
+        cairo_paint_with_alpha(cr, cdouble(alpha))
+    of opPushTransform:
+      cairo_save(cr)
+      var mat = CairoMatrix(
+        xx: cdouble(op.transform.a), yx: cdouble(op.transform.b),
+        xy: cdouble(op.transform.c), yy: cdouble(op.transform.d),
+        x0: cdouble(op.transform.tx), y0: cdouble(op.transform.ty))
+      cairo_transform(cr, addr mat)
+      inc transformDepth
+    of opPopTransform:
+      if transformDepth > 0:
+        cairo_restore(cr)
+        dec transformDepth
+    of opGradient:
+      let r = op.gradRect
+      let pat =
+        if op.gradHorizontal:
+          cairo_pattern_create_linear(cdouble(r.x), cdouble(r.y),
+                                      cdouble(r.x + r.w), cdouble(r.y))
+        else:
+          cairo_pattern_create_linear(cdouble(r.x), cdouble(r.y),
+                                      cdouble(r.x), cdouble(r.y + r.h))
+      if pat != nil:
+        cairo_pattern_add_color_stop_rgba(pat, 0.0, cdouble(op.color.r),
+          cdouble(op.color.g), cdouble(op.color.b), cdouble(op.color.a))
+        cairo_pattern_add_color_stop_rgba(pat, 1.0, cdouble(op.gradEndColor.r),
+          cdouble(op.gradEndColor.g), cdouble(op.gradEndColor.b),
+          cdouble(op.gradEndColor.a))
+        cairo_save(cr)
+        roundedRect(cr, r, op.gradRadius)
+        cairo_set_source(cr, pat)
+        cairo_fill(cr)
+        cairo_restore(cr)
+        cairo_pattern_destroy(pat)
+    of opStrokeRect:
+      let r = op.strokeRect
+      let w = op.strokeWidth
+      if w > 0 and r.w > 0 and r.h > 0:
+        let half = min(w * 0.5'f32, min(r.w, r.h) * 0.5'f32)
+        let inset = Rect(x: r.x + half, y: r.y + half,
+                         w: max(0'f32, r.w - w), h: max(0'f32, r.h - w))
+        cairo_save(cr)
+        setColor(cr, op.color)
+        cairo_set_line_width(cr, cdouble(w))
+        roundedRect(cr, inset, max(0'f32, op.strokeRadius - half))
+        cairo_stroke(cr)
+        cairo_restore(cr)
+    of opShadow:
+      let r = op.shadowRect
+      let blur = max(0'f32, op.shadowBlur)
+      let layers = int(clamp(ceil(blur), 1'f32, 32'f32))
+      var tint = op.color
+      tint.a = 1 - pow(1 - min(1'f32, op.color.a), 1'f32 / layers.float32)
+      for i in countdown(layers - 1, 0):
+        let pad = blur * i.float32 / max(1, layers - 1).float32
+        setColor(cr, tint)
+        roundedRect(cr, Rect(x: r.x + op.shadowOffset.x - pad,
+                             y: r.y + op.shadowOffset.y - pad,
+                             w: r.w + 2 * pad, h: r.h + 2 * pad),
+                    op.shadowRadius + pad)
+        cairo_fill(cr)
 
 # --- offscreen -------------------------------------------------------------
 
