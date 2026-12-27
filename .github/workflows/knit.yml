@@ -1,0 +1,75 @@
+name: Knit integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "0.9"]
+    paths: ["src/**", ".github/workflows/knit.yml"]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest, ubuntu-24.04]
+        gtk4: [false]
+        include:
+          - os: ubuntu-24.04
+            gtk4: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: knit
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: framework
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: zhimoe/knit
+          ref: a9b4c524981f09bcff4a1e468307458218054337
+          path: knit
+          persist-credentials: false
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+            choco install unzip --no-progress -y
+          }
+      - uses: jiro4989/setup-nim-action@v2.3.1
+        with:
+          nim-version: '2.4.2'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: oven-sh/setup-bun@v2
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libwebkitgtk-6.0-4 xvfb xauth dbus-x11 fonts-dejavu-core
+      - name: Build frontend and test against checked-out Nimi
+        run: |
+          (cd web && bun install --frozen-lockfile && bun run build)
+          mkdir -p dist
+          flags=(--path:../framework/src --hints:off -d:knitNoLibgit2)
+          if [[ "${{ matrix.gtk4 }}" == true ]]; then flags+=(-d:nimiGtk4); fi
+          nim c -r "${flags[@]}" tests/test_all.nim
+          nim c "${flags[@]}" -d:release -d:knitEmbedWeb -d:knitEmbedWebView2 -o:dist/client$([[ "$RUNNER_OS" == Windows ]] && echo .exe) src/main.nim
+      - name: Check first paint with isolated repositories
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+        run: |
+          case "$RUNNER_OS" in
+            Linux) timeout 180 xvfb-run -a dbus-run-session -- sh scripts/test-smoke.sh ./dist/client ;;
+            macOS) sh scripts/test-smoke.sh ./dist/client ;;
+            Windows)
+              export KNIT_DATA_DIR="$RUNNER_TEMP/data" KNIT_SMOKE_OUT="$RUNNER_TEMP/paint"
+              mkdir -p "$KNIT_DATA_DIR"
+              git init -q "$RUNNER_TEMP/work/one"
+              python -c 'import json,os; json.dump(dict(root=os.environ["RUNNER_TEMP"]+"/work",schemaVersion=2),open(os.environ["KNIT_DATA_DIR"]+"/settings.json","w"))'
+              ./dist/client.exe --smoke
+              grep '^first_paint repos=1 ' "$KNIT_SMOKE_OUT"
+              ;;
+          esac
