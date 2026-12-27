@@ -26,6 +26,7 @@ type
     entitlements*: string
     mm*: string
     nimFlags*: seq[string]
+    linuxNativeOnly*: bool
     beforeBuildCommand*: string
     devCommand*: string
     devUrl*: string
@@ -88,6 +89,9 @@ proc loadConfig*(dir: string): Config =
   result.watchDirs = strSeqField(node, "watchDirs")
   let macos = node{"macos"}
   result.icon = strField(node, "icon", "resources/icon.png")
+  let linuxOptions = node{"linux"}
+  result.linuxNativeOnly = linuxOptions != nil and linuxOptions.kind == JObject and
+    linuxOptions.hasKey("webView") and not linuxOptions["webView"].getBool(true)
   let windows = node{"windows"}
   result.windowsIcon = strField(windows, "icon", result.icon)
   result.signingIdentity = strField(macos, "signingIdentity", "-")

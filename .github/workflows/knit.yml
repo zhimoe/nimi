@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, windows-latest, ubuntu-24.04]
-        gtk4: [false]
+        cpu: [false]
         include:
           - os: ubuntu-24.04
-            gtk4: true
+            cpu: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -47,14 +47,14 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 libwebkitgtk-6.0-4 xvfb xauth dbus-x11 fonts-dejavu-core
+          sudo apt-get install -y libvulkan-dev libwebkitgtk-6.0-4 xvfb xauth dbus-x11 fonts-dejavu-core
           sh ../framework/scripts/ci-webkit.sh
       - name: Build frontend and test against checked-out Nimi
         run: |
           (cd web && bun install --frozen-lockfile && bun run build)
           mkdir -p dist
           flags=(--path:../framework/src --hints:off -d:knitNoLibgit2)
-          if [[ "${{ matrix.gtk4 }}" == true ]]; then flags+=(-d:nimiGtk4); fi
+          if [[ "${{ matrix.cpu }}" == true ]]; then flags+=(-d:nimiCpuOnly); fi
           nim c -r "${flags[@]}" tests/test_all.nim
           nim c "${flags[@]}" -d:release -d:knitEmbedWeb -d:knitEmbedWebView2 -o:dist/client$([[ "$RUNNER_OS" == Windows ]] && echo .exe) src/main.nim
       - name: Check first paint with isolated repositories

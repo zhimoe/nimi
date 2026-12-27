@@ -1,4 +1,4 @@
-## Shared GDK key translation. Included by both GTK backends.
+## GDK key translation for GTK4.
 const
   GdkShiftMask = 1'u32 shl 0
   GdkControlMask = 1'u32 shl 2

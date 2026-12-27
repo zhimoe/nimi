@@ -1,5 +1,4 @@
 ## GTK4 + WebKitGTK 6.0 Linux backend (A0-A4).
-## Use in a separate process from the legacy GTK3 backend.
 ## Native-only apps never load WebKitGTK 6.0 or libsoup 3.
 
 when not defined(linux):
@@ -7,6 +6,7 @@ when not defined(linux):
 
 when defined(nimiGpu): import ../../render/presenter
 import std/[tables, unicode]
+import ./[instance, shortcuts, nowplaying]
 import ./[ffi_core, ffi_gtk4, gtk4_desktop, gtk4_webview, login, tray_sni]
 import ../[contract, desktopdata, unsupported]
 import ../../scene/scene
@@ -38,6 +38,7 @@ type
     lastTick, interval: int64
     closed*: bool
     minimized*: bool
+    consumeActivation, swallowed: bool
     lastX*, lastY*: float32
     menuActions*: seq[Gtk4MenuAction]
     onKey*: proc(key: uint32): bool
@@ -143,7 +144,26 @@ proc onImeRetrieveSurrounding(ctx, data: pointer): cint {.cdecl.} =
     return 1
   0
 
+proc deleteSurrounding*(h: SurfaceHandler, offset, nChars: int): bool =
+  if nChars <= 0 or h.selectedRange == nil or h.textLength == nil or
+      h.attributedSubstring == nil or h.insertText == nil: return false
+  if h.textInputActive != nil and not h.textInputActive(): return false
+  let length = h.textLength()
+  let caret = h.selectedRange().location
+  if length <= 0 or caret < 0 or caret > length: return false
+  let text = h.attributedSubstring(TextRange(location: 0, length: length))
+  let index = runeLen(text[0 ..< byteOffsetForUtf16(text, caret)])
+  let start = index + offset
+  if start < 0 or start + nChars > runeLen(text): return false
+  let first = utf16Prefix(text, start)
+  h.insertText("", TextRange(location: first, length: utf16Prefix(text, start+nChars) - first))
+  true
+
 proc onImeDeleteSurrounding(ctx: pointer, offset, nChars: cint, data: pointer): cint {.cdecl.} =
+  guardedGtk4:
+    let w = cast[SceneWindow](data)
+    if w != nil and not w.closed:
+      return cint(deleteSurrounding(w.handler.surface, offset, nChars))
   0
 
 proc onFocusEnter(ctrl, data: pointer) {.cdecl.} =
@@ -289,6 +309,10 @@ proc pressed(gesture: pointer, count: cint, x, y: cdouble, data: pointer) {.cdec
     let w = cast[SceneWindow](data)
     w.lastX = x.float32
     w.lastY = y.float32
+    w.swallowed = w.consumeActivation and gtk_window_is_active(w.window) == 0
+    if w.swallowed:
+      gtk_window_present(w.window)
+      return
     if w.area != nil: discard gtk_widget_grab_focus(w.area)
     if w.onPress != nil: w.onPress(x, y)
     let rawBtn = gtk_gesture_single_get_current_button(gesture)
@@ -303,6 +327,9 @@ proc pressed(gesture: pointer, count: cint, x, y: cdouble, data: pointer) {.cdec
 proc released(gesture: pointer, count: cint, x, y: cdouble, data: pointer) {.cdecl.} =
   guardedGtk4:
     let w = cast[SceneWindow](data)
+    if w.swallowed:
+      w.swallowed = false
+      return
     let rawBtn = gtk_gesture_single_get_current_button(gesture)
     let mapped = gdkButtonMap(if rawBtn == 0: 1'u32 else: rawBtn)
     if not mapped.ok: return
@@ -605,6 +632,7 @@ proc createWindow(opts: PlatformWindowOptions, h: WindowHandler): NativeWindow =
   if opts.content:
     w = openScene(opts.title, Scene(width: width.float32, height: height.float32))
     w.handler = h
+    w.consumeActivation = opts.consumeActivationClick
     if opts.acceptDrops:
       attachDropTarget(w, w.area)
   else:
@@ -766,7 +794,13 @@ proc newLinuxBackend*(): Backend =
   result.dialogs = gtk4Dialogs(activeWindowPtr)
   result.capabilities = proc(): set[PlatformCapability] =
     {pcNativeUI, pcWebView, pcCustomScheme, pcTray, pcNotification,
-     pcLoginItem, pcFileWatch, pcPopupMenu, pcClipboardHTML}
+     pcSingleInstance, pcGlobalShortcut, pcNowPlaying, pcLoginItem, pcFileWatch, pcPopupMenu, pcClipboardHTML}
+  installShortcutBackend(result)
+  installNowPlayingBackend(result)
+  result.cursorPosition = proc(): PlatformPoint =
+    requireOwner()
+    if not queryCursor(result) and lastFocused != nil:
+      result = PlatformPoint(x: lastFocused.lastX, y: lastFocused.lastY)
   result.webViewAvailable = proc(): bool = tryWeb6()
   result.setOpenAtLogin = proc(enabled: bool) = login.setOpenAtLogin(enabled)
   result.openAtLogin = proc(): bool = login.openAtLogin()
@@ -777,6 +811,12 @@ proc newLinuxBackend*(): Backend =
     owner = getThreadId()
     appHandler = h
     appName = if opts.name.len > 0: opts.name else: "Nimi"
+    shortcutOwner = owner
+    mprisAppName = appName
+    onRaise = proc() =
+      let target = activeWindowPtr()
+      if target != nil: gtk_window_present(target)
+    discard initInstance(h)
     configuredLoginId = opts.identifier
     configuredLoginName = opts.name
     quitting = false
@@ -815,7 +855,10 @@ proc newLinuxBackend*(): Backend =
     if running: raise newException(BackendError, "GTK4 loop already active")
     running = true
     defer: running = false
+    if isSecondaryInstance(): return
     if appHandler.ready != nil: appHandler.ready()
+    if appHandler.openURL != nil:
+      for url in initialURLs(): appHandler.openURL(url)
     while not quitting: discard dispatchGtk4(true)
   result.quit = proc() =
     requireOwner()
@@ -824,6 +867,10 @@ proc newLinuxBackend*(): Backend =
     if owner == 0: return
     requireOwner()
     quitting = true
+    unregisterAllShortcuts()
+    closeShortcutDisplay()
+    shutdownNowPlaying()
+    shutdownInstance()
     cancelActiveGtk4Dialogs()
     cancelGtk4PendingCookies()
     closeAllSniTrays()

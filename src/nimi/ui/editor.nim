@@ -283,7 +283,7 @@ proc replacementDocRange(engine: Engine, hit: Hit,
 proc insertText*(engine: Engine, text: string,
                  replacement: TextRange = NoTextRange) =
   let index = focusedInputIndex(engine)
-  if index < 0 or text.len == 0:
+  if index < 0 or (text.len == 0 and (not replacement.valid or replacement.length == 0)):
     if engine.markedText.len > 0 and text.len == 0:
       engine.clearComposition()
       engine.notifyFrame()

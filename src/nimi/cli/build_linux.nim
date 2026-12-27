@@ -60,19 +60,14 @@ proc normalizePackageTree(root, executable: string) =
 
 proc linuxRecommends*(cfg: Config): string =
   result = "gstreamer1.0-plugins-ugly, gstreamer1.0-libav"
-  if "-d:nimiGtk4" in cfg.nimFlags or "--define:nimiGtk4" in cfg.nimFlags:
-    result.add ", libwebkitgtk-6.0-4, libsoup-3.0-0"
 
 proc linuxDependencies*(cfg: Config): string =
-  let media = "libnotify4, shared-mime-info, libgstreamer1.0-0, " &
-              "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good"
-  if "-d:nimiGtk4" in cfg.nimFlags or "--define:nimiGtk4" in cfg.nimFlags:
-    result = "libgtk-4-1 (>= 4.14), " & media
-    if "-d:nimiGpu" in cfg.nimFlags or "--define:nimiGpu" in cfg.nimFlags:
-      result.add ", libvulkan1"
-    return
-  result = "libgtk-3-0t64 | libgtk-3-0, " & media &
-    ", libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37"
+  result = "libgtk-4-1 (>= 4.14), libnotify4, shared-mime-info, libgstreamer1.0-0, " &
+           "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good"
+  if not cfg.linuxNativeOnly:
+    result.add ", libwebkitgtk-6.0-4, libsoup-3.0-0"
+  if "-d:nimiCpuOnly" notin cfg.nimFlags and "--define:nimiCpuOnly" notin cfg.nimFlags:
+    result.add ", libvulkan1"
 
 proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
               iconSource: string): string =

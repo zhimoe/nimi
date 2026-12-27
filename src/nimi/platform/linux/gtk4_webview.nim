@@ -7,7 +7,7 @@ when not defined(linux):
   {.error: "Linux WebKitGTK 6.0 backend requires Linux".}
 
 import std/[os, sets, strutils, tables, uri]
-import ../[bridge, contract, desktopdata, pagepolicy, scheme]
+import ../[bridge, contract, pagepolicy, scheme]
 import ./[ffi_core, ffi_gtk4, media_server]
 
 {.compile: "file_stream.c".}
@@ -180,8 +180,7 @@ proc onDownloadDestination(download: pointer, filename: cstring, data: pointer):
       PageDownloadRequest(url: uriText(webkit_uri_request_get_uri(req)),
                           suggestedFilename: uriText(filename)))
     if path.len > 0:
-      let dest = localFileUri(path)
-      webkit_download_set_destination(download, dest.cstring)
+      webkit_download_set_destination(download, path.cstring)
       return 1
   webkit_download_cancel(download)
   1

@@ -1,4 +1,5 @@
 {
+  "linux": { "webView": false },
   "name": "Nimi Document",
   "slug": "nimi-document",
   "identifier": "com.example.nimi-document",

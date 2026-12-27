@@ -35,6 +35,15 @@ suite "IME composition":
     t.imeInsertText("X")
     check value == "abcX"
 
+  test "empty replacement removes a supplementary character":
+    var value = "甲🙂乙"
+    proc view(c: Context) =
+      textInput(c, value, proc(v: string) = value = v, key = "ime")
+    let t = newTester(view, 400, 160)
+    check t.click("ime")
+    t.imeInsertText("", TextRange(location: 1, length: 2))
+    check value == "甲乙"
+
   test "replacement ranges use UTF-16 offsets":
     var value = "a😀b"
     proc view(c: Context) =

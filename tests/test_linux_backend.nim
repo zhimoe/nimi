@@ -7,7 +7,6 @@ import nimi/scene/scene
 when defined(linux):
   import nimi/platform/linux/app
   import nimi/platform/linux/shortcuts
-  import nimi/platform/linux/tray
 
   proc pump(backend: Backend, condition: proc(): bool,
             timeoutMs = 3000): bool =
@@ -199,7 +198,7 @@ when defined(linux):
           MenuHandler(select: proc(id: uint32) =
             if id == 1:
               inc trayCalls))
-        check testTrayItem(tray.id, "Show")
+        check testSniTrayItem(tray.id, "Show")
         check trayCalls == 1
         tray.remove()
       finally:

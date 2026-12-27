@@ -6,7 +6,7 @@
 import std/[os, strutils]
 
 import ../[contract, desktopdata]
-import ./[ffi, state]
+import ./ffi_core
 
 const
   InstanceBusPrefix = "org.nimi.Instance.x"
@@ -56,6 +56,8 @@ type
 
 var
   instance: InstanceState
+  onRaise*: proc()
+  onUrl: proc(url: string)
   instanceTried = false
 
 proc hashPath(path: string): string =
@@ -97,13 +99,10 @@ proc methodCall(connection: pointer, sender: pointer, objectPath: pointer,
           if value != nil:
             url = $value
           g_variant_unref(child)
-      if url.len > 0 and linuxState != nil and
-          linuxState.handler.openURL != nil:
-        linuxState.handler.openURL(url)
+      if url.len > 0 and onUrl != nil:
+        onUrl(url)
     elif methodText == "Raise":
-      if lastFocusedWindow != nil:
-        gtk_widget_show_all(lastFocusedWindow.window)
-        gtk_window_present(lastFocusedWindow.window)
+      if onRaise != nil: onRaise()
     g_dbus_method_invocation_return_value(invocation, nil)
   except CatchableError:
     g_dbus_method_invocation_return_value(invocation, nil)
@@ -142,6 +141,7 @@ proc forward(connection: pointer, busName: string, methodName: string,
 proc initInstance*(handler: AppHandler): bool =
   ## Returns true when the process owns the instance name (or D-Bus is
   ## unavailable). A secondary process forwards its URL and reports false.
+  onUrl = handler.openURL
   if instanceTried:
     return instance == nil or not instance.secondary
   instanceTried = true
@@ -205,6 +205,15 @@ proc shutdownInstance*() =
     if instance.nodeInfo != nil:
       g_dbus_node_info_unref(instance.nodeInfo)
       instance.nodeInfo = nil
+    var arg = stringVariant(instance.busName)
+    let reply = g_dbus_connection_call_sync(instance.connection, DbusBusName,
+      DbusObjectPath, DbusInterface, "ReleaseName", g_variant_new_tuple(addr arg, 1),
+      nil, 0, 500, nil, nil)
+    if reply != nil: g_variant_unref(reply)
     g_object_unref(instance.connection)
     instance.connection = nil
   instance.initialURLs.setLen(0)
+  instance = nil
+  instanceTried = false
+  onUrl = nil
+  onRaise = nil

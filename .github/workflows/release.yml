@@ -109,7 +109,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dpkg-dev
+          sudo apt-get install -y --no-install-recommends dpkg-dev libvulkan-dev
 
       - name: Run static checks
         run: ./scripts/check.sh
@@ -243,9 +243,9 @@ jobs:
           name: release-linux-amd64
           path: install-out
       - run: |
-          docker run --rm -v "$PWD/install-out:/packages:ro" \
-            -v "$PWD/scripts/smoke-install-linux.sh:/smoke.sh:ro" \
-            ubuntu:24.04 sh /smoke.sh /packages
+          # WebKitGTK 6 uses bubblewrap, which needs a real user namespace.
+          sh scripts/ci-webkit.sh
+          sudo sh scripts/smoke-install-linux.sh "$PWD/install-out"
 
   install-windows:
     needs: [source, windows]

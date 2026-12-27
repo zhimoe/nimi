@@ -1,4 +1,5 @@
 {
+  "linux": { "webView": false },
   "name": "Widgets",
   "slug": "widgets",
   "identifier": "com.example.widgets",

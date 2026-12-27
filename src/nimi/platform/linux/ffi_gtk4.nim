@@ -1,8 +1,7 @@
 ## Dynamic bindings for GTK4 (>= 4.14), GDK4, GIO menus/dialogs,
 ## WebKitGTK 6.0, and libsoup 3.
 ##
-## Strictly isolated from GTK3 (`ffi_gtk.nim`): loading GTK4 fails if GTK3 is
-## already loaded, and WebKitGTK 6.0 / libsoup 3 are lazy-loaded only when a
+## WebKitGTK 6.0 / libsoup 3 are lazy-loaded only when a
 ## WebView or cookie store is actually requested.
 
 import std/dynlib
@@ -324,6 +323,8 @@ var
   soup_message_headers_new*: proc(kind: cint): pointer {.cdecl.}
   soup_message_headers_append*: proc(hdrs: pointer, name, value: cstring) {.cdecl.}
   soup_message_headers_get_one*: proc(hdrs: pointer, name: cstring): cstring {.cdecl.}
+  soup_cookie_new*: proc(name, value, domain, path: cstring, maxAge: cint): pointer {.cdecl.}
+  webkit_cookie_manager_add_cookie*: proc(manager, cookie, cancel: pointer, cb: GAsyncReadyCallback, data: pointer) {.cdecl.}
   soup_cookie_get_name*: proc(c: pointer): cstring {.cdecl.}
   soup_cookie_get_value*: proc(c: pointer): cstring {.cdecl.}
   soup_cookie_get_domain*: proc(c: pointer): cstring {.cdecl.}
@@ -393,8 +394,6 @@ proc ensureGioForGtk4*() =
 
 proc initGtk4*() =
   if gtk4Lib != nil: return
-  if gtkLib.handle != nil:
-    raise newException(BackendError, "GTK3 already loaded")
   ensureCore()
   ensureGioForGtk4()
   let lib = requireLibrary("libgtk-4.so.1")
@@ -488,7 +487,7 @@ proc initWeb6*() =
     soupLib = LibGroup(name: "libsoup-3.0.so.0", handle: soup3Lib)
   bindAll(soup3Lib,
     soup_message_new, soup_message_headers_new, soup_message_headers_append,
-    soup_message_headers_get_one, soup_cookie_get_name, soup_cookie_get_value,
+    soup_message_headers_get_one, soup_cookie_new, soup_cookie_get_name, soup_cookie_get_value,
     soup_cookie_get_domain, soup_cookie_get_path, soup_cookie_get_secure,
     soup_cookie_get_http_only, soup_cookie_free)
   let lib = requireLibrary("libwebkitgtk-6.0.so.4")
@@ -535,7 +534,7 @@ proc initWeb6*() =
       webkit_notification_permission_request_get_type,
       webkit_download_get_web_view, webkit_download_get_request,
       webkit_download_set_destination, webkit_download_cancel,
-      webkit_cookie_manager_get_all_cookies,
+      webkit_cookie_manager_add_cookie, webkit_cookie_manager_get_all_cookies,
       webkit_cookie_manager_get_all_cookies_finish,
       webkit_website_data_manager_clear,
       webkit_website_data_manager_clear_finish)

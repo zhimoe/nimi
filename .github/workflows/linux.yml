@@ -41,9 +41,10 @@ jobs:
 
       - name: Install GTK, WebKitGTK and headless test tools
         run: |
+          sh scripts/ci-webkit.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-3-dev libwebkit2gtk-4.1-dev libnotify-dev \
+            libgtk-4-1 libwebkitgtk-6.0-4 libvulkan-dev libnotify-dev libxtst6 xauth \
             libglib2.0-bin xvfb dbus dbus-x11 fonts-dejavu-core \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
@@ -91,13 +92,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-1 libwebkitgtk-6.0-4 libglib2.0-dev libglib2.0-bin xvfb xauth weston dbus-x11 fonts-dejavu-core
+            libgtk-4-1 libwebkitgtk-6.0-4 libvulkan-dev libglib2.0-dev libglib2.0-bin xvfb xauth weston dbus-x11 fonts-dejavu-core
           sh scripts/ci-webkit.sh
           cc scripts/check_sni_host.c -o "$RUNNER_TEMP/watcher" $(pkg-config --cflags --libs gio-2.0)
           nim c --hints:off -o:"$RUNNER_TEMP/check-gtk4" scripts/check_gtk4.nim
-          nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/counter" examples/counter-native/main.nim
-          nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/hello" examples/hello/main.nim
-          nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/widgets" examples/widgets-native/main.nim
+          nim c --hints:off -o:"$RUNNER_TEMP/counter" examples/counter-native/main.nim
+          nim c --hints:off -o:"$RUNNER_TEMP/hello" examples/hello/main.nim
+          nim c --hints:off -o:"$RUNNER_TEMP/widgets" examples/widgets-native/main.nim
       - name: Exercise native apps, WebView app, Scene and A0-A4 suite on the selected backend
         env:
           GDK_BACKEND: ${{ matrix.backend }}
@@ -151,7 +152,7 @@ jobs:
           grep -q PHYSICAL_DEVICE_TYPE_CPU "$RUNNER_TEMP/vulkan.txt"
           export GDK_BACKEND=x11 GSK_RENDERER=cairo
           xvfb-run -a dbus-run-session -- nim r --hints:off scripts/check_vulkan.nim
-          nim c -d:nimiGtk4 -d:nimiGpu --hints:off -o:"$RUNNER_TEMP/gpu-window" scripts/check_window_gpu.nim
+          nim c -d:nimiGpu --hints:off -o:"$RUNNER_TEMP/gpu-window" scripts/check_window_gpu.nim
           for scale in 1 2; do
             GDK_SCALE=$scale xvfb-run -a dbus-run-session -- timeout 60 "$RUNNER_TEMP/gpu-window"
           done
@@ -181,12 +182,9 @@ jobs:
         run: |
           sh scripts/ci-webkit.sh
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth dbus-x11 fonts-dejavu-core
+          sudo apt-get install -y libvulkan-dev xvfb xauth dbus-x11 fonts-dejavu-core
           nim c --hints:off -o:nimi src/nimi/cli.nim
           for app in counter-native hello; do
-            cfg=examples/$app/nimi.json
-            jq '.nimFlags = ["-d:nimiGtk4"]' "$cfg" > "$cfg.new"
-            mv "$cfg.new" "$cfg"
             ./nimi build "examples/$app"
             deb=(./examples/"$app"/dist/linux-*/*.deb)
             dpkg-deb -f "${deb[0]}" Depends | grep -F 'libgtk-4-1'
@@ -194,7 +192,7 @@ jobs:
               sudo apt-get install -y --no-install-recommends "${deb[0]}"
               NIMI_SMOKE=check xvfb-run -a dbus-run-session -- timeout 45 /usr/bin/counter | grep -F 'counter after clicks: 3'
             else
-              sudo apt-get install -y --install-recommends "${deb[0]}"
+              sudo apt-get install -y --no-install-recommends "${deb[0]}"
               NIMI_SMOKE=install NIMI_SMOKE_OUT="$RUNNER_TEMP/paint" xvfb-run -a dbus-run-session -- timeout 60 /usr/bin/hello-nimi
               grep -Fx 'first_paint hello_webview' "$RUNNER_TEMP/paint"
             fi

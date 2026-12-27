@@ -5,7 +5,7 @@
 import std/tables
 
 import ../contract
-import ./[ffi, menu, state]
+import ./[ffi_core, ffi_gtk4, gtk4_desktop]
 
 const
   XKeyPress = 2
@@ -33,17 +33,58 @@ type
 var
   callbacks: Table[KeyIdentity, proc() {.closure.}]
   grabs: Table[string, GrabInfo]
-  rootFilterInstalled = false
+  source: cuint
   x11ErrorOccurred = false
+  display: pointer
+  shortcutOwner*: int
+  xType: proc(): culong {.cdecl.}
+  XOpenDisplay: proc(name: cstring): pointer {.cdecl.}
+  XDefaultRootWindow: proc(d: pointer): culong {.cdecl.}
+  XConnectionNumber, XPending, XCloseDisplay: proc(d: pointer): cint {.cdecl.}
+  XNextEvent: proc(d, event: pointer): cint {.cdecl.}
+  XQueryPointer: proc(d: pointer, window: culong, root, child: ptr culong,
+    x, y, localX, localY: ptr cint, mask: ptr cuint): cint {.cdecl.}
+  XKeysymToKeycode*: proc(display: pointer, keysym: culong): uint8 {.cdecl.}
+  XGrabKey*: proc(display: pointer, keycode: cint, modifiers: cuint,
+                  grabWindow: culong, ownerEvents: cint,
+                  pointerMode, keyboardMode: cint): cint {.cdecl.}
+  XUngrabKey*: proc(display: pointer, keycode: cint, modifiers: cuint,
+                    grabWindow: culong): cint {.cdecl.}
+  XSync*: proc(display: pointer, discardEvents: cint): cint {.cdecl.}
+  XSetErrorHandler*: proc(handler: pointer): pointer {.cdecl.}
+  XTestFakeKeyEvent*: proc(display: pointer, keycode: cuint, isPress: cint,
+                           delay: culong): cint {.cdecl.}
 
-proc displayHandle(): pointer =
-  let display = gdk_display_get_default()
-  if display == nil:
-    return nil
-  gdk_x11_display_get_xdisplay(display)
 
-proc rootHandle(): culong =
-  gdk_x11_get_default_root_xwindow()
+proc ensureX11*(): bool =
+  if shortcutOwner == 0 or getThreadId() != shortcutOwner: return false
+  if display != nil: return true
+  bindOptional(xType, gtk4Lib, "gdk_x11_display_get_type")
+  if xType == nil or g_type_check_instance_is_a(gdk_display_get_default(), xType()) == 0:
+    return false
+  if x11Lib.handle == nil:
+    x11Lib = openGroup("libX11.so.6")
+    if x11Lib.handle == nil: return false
+    bindAll(x11Lib.handle, XOpenDisplay, XDefaultRootWindow, XConnectionNumber,
+      XPending, XNextEvent, XCloseDisplay, XQueryPointer, XKeysymToKeycode,
+      XGrabKey, XUngrabKey, XSync, XSetErrorHandler)
+    xtstLib = openGroup("libXtst.so.6")
+    if xtstLib.handle != nil:
+      bindOptional(XTestFakeKeyEvent, xtstLib.handle, "XTestFakeKeyEvent")
+  display = XOpenDisplay(nil)
+  display != nil
+
+proc rootHandle(): culong = XDefaultRootWindow(display)
+proc displayHandle(): pointer = display
+proc queryCursor*(p: var PlatformPoint): bool =
+  if not ensureX11(): return false
+  var root, child: culong
+  var x, y, localX, localY: cint
+  var mask: cuint
+  if XQueryPointer(display, rootHandle(), addr root, addr child, addr x, addr y,
+      addr localX, addr localY, addr mask) == 0: return false
+  p = PlatformPoint(x: x.float32, y: y.float32)
+  true
 
 proc x11ErrorHandler(display, event: pointer): cint {.cdecl.} =
   x11ErrorOccurred = true
@@ -64,22 +105,28 @@ proc eventFilter(xevent, event, data: pointer): cint {.cdecl.} =
       return 2 # GDK_FILTER_REMOVE
   0
 
+proc readEvents(fd, condition: cint, data: pointer): cint {.cdecl.} =
+  var event: array[24, clong]
+  while display != nil and XPending(display) > 0:
+    discard XNextEvent(display, addr event)
+    discard eventFilter(addr event, nil, nil)
+  cint(source != 0)
+
 proc ensureFilter() =
-  if rootFilterInstalled:
-    return
-  let root = gdk_get_default_root_window()
-  if root == nil:
-    return
-  gdk_window_add_filter(root, cast[pointer](eventFilter), nil)
-  rootFilterInstalled = true
+  if source == 0:
+    source = g_unix_fd_add(XConnectionNumber(display), 1, readEvents, nil)
 
 proc removeFilter() =
-  if not rootFilterInstalled:
-    return
-  let root = gdk_get_default_root_window()
-  if root != nil:
-    gdk_window_remove_filter(root, cast[pointer](eventFilter), nil)
-  rootFilterInstalled = false
+  if source != 0:
+    discard g_source_remove(source)
+    source = 0
+
+proc closeShortcutDisplay*() =
+  removeFilter()
+  if display != nil:
+    discard XCloseDisplay(display)
+    display = nil
+  shortcutOwner = 0
 
 proc modifierCombos(modifiers: cuint): array[4, cuint] =
   [modifiers, modifiers or XLockMask, modifiers or XMod2Mask,
@@ -88,13 +135,9 @@ proc modifierCombos(modifiers: cuint): array[4, cuint] =
 proc registerShortcut*(accel: string, fn: proc()): bool =
   if fn == nil or not ensureX11():
     return false
-  if linuxState == nil or not linuxState.initialized:
-    return false
-  if getThreadId() != linuxState.mainThreadId:
-    return false
   if grabs.hasKey(accel):
     return false
-  let parsed = parseAccelerator(accel)
+  let parsed = parseGtk4Accel(accel)
   if not parsed.ok:
     return false
   let display = displayHandle()
@@ -102,12 +145,12 @@ proc registerShortcut*(accel: string, fn: proc()): bool =
   if display == nil or root == 0:
     return false
   let keycode = int(XKeysymToKeycode(display, culong(parsed.keyval)))
-  if keycode == 0:
+  if keycode == 0 or callbacks.hasKey((keycode.cuint, parsed.mods)):
     return false
 
   x11ErrorOccurred = false
   let previous = XSetErrorHandler(cast[pointer](x11ErrorHandler))
-  for combo in modifierCombos(parsed.modifiers):
+  for combo in modifierCombos(parsed.mods):
     discard XGrabKey(display, cint(keycode), combo, root, 0,
                      GrabModeAsync, GrabModeAsync)
   discard XSync(display, 0)
@@ -115,15 +158,15 @@ proc registerShortcut*(accel: string, fn: proc()): bool =
   if x11ErrorOccurred:
     # Another client owns this combination; undo any partial grabs.
     let restore = XSetErrorHandler(cast[pointer](x11ErrorHandler))
-    for combo in modifierCombos(parsed.modifiers):
+    for combo in modifierCombos(parsed.mods):
       discard XUngrabKey(display, cint(keycode), combo, root)
     discard XSync(display, 0)
     discard XSetErrorHandler(restore)
     return false
 
-  callbacks[(cuint(keycode), parsed.modifiers)] = fn
+  callbacks[(cuint(keycode), parsed.mods)] = fn
   grabs[accel] = GrabInfo(keycode: cint(keycode),
-                          modifiers: parsed.modifiers)
+                          modifiers: parsed.mods)
   ensureFilter()
   true
 
@@ -145,7 +188,7 @@ proc unregisterShortcut*(accel: string): bool =
   true
 
 proc unregisterAllShortcuts*() =
-  if not ensureX11():
+  if display == nil:
     grabs.clear()
     callbacks.clear()
     removeFilter()
@@ -169,18 +212,18 @@ proc testShortcut*(accel: string): bool =
   let display = displayHandle()
   if display == nil:
     return false
-  let parsed = parseAccelerator(accel)
+  let parsed = parseGtk4Accel(accel)
   if not parsed.ok:
     return false
   let keycode = XKeysymToKeycode(display, culong(parsed.keyval))
   if keycode == 0:
     return false
   var modifierKeys: seq[cuint]
-  if (parsed.modifiers and 1'u32) != 0: # Shift
+  if (parsed.mods and 1'u32) != 0: # Shift
     modifierKeys.add cuint(XKeysymToKeycode(display, 0xffe1)) # Shift_L
-  if (parsed.modifiers and 4'u32) != 0: # Control
+  if (parsed.mods and 4'u32) != 0: # Control
     modifierKeys.add cuint(XKeysymToKeycode(display, 0xffe3)) # Control_L
-  if (parsed.modifiers and 8'u32) != 0: # Mod1
+  if (parsed.mods and 8'u32) != 0: # Mod1
     modifierKeys.add cuint(XKeysymToKeycode(display, 0xffe9)) # Alt_L
   for key in modifierKeys:
     if key != 0:
@@ -191,6 +234,7 @@ proc testShortcut*(accel: string): bool =
     if key != 0:
       discard XTestFakeKeyEvent(display, key, 0, 0)
   discard XSync(display, 0)
+  discard readEvents(0, 1, nil)
   true
 
 proc installShortcutBackend*(b: Backend) =

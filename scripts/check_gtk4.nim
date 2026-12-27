@@ -93,6 +93,16 @@ proc main() =
   let backend = newLinuxBackend()
   backend.init(AppHandler(), AppOptions(name: "NimiCheck", identifier: "com.nimi.check"))
 
+  doAssert {pcSingleInstance, pcGlobalShortcut, pcNowPlaying} <= backend.capabilities()
+  var removed: TextRange
+  var ime = SurfaceHandler()
+  ime.textLength = proc(): int = 4
+  ime.selectedRange = proc(): TextRange = TextRange(location: 3)
+  ime.attributedSubstring = proc(r: TextRange): string = "甲🙂乙"
+  ime.insertText = proc(text: string, r: TextRange) = removed = r
+  doAssert deleteSurrounding(ime, -1, 1)
+  doAssert removed == TextRange(location: 1, length: 2)
+  doAssert not deleteSurrounding(ime, -3, 1)
   let displays = backend.screens()
   let theme = backend.themeInfo()
   echo "Displays: ", displays.len, " dark=", theme.dark

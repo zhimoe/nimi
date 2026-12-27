@@ -1,4 +1,5 @@
 {
+  "linux": { "webView": false },
   "name": "Counter",
   "slug": "counter",
   "identifier": "com.example.counter",

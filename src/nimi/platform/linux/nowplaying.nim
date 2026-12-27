@@ -3,7 +3,8 @@
 import std/os
 
 import ../contract
-import ./[ffi, state]
+import ./[ffi_core, instance]
+var mprisAppName*: string
 
 const
   BusSessionType = 2
@@ -160,8 +161,8 @@ proc rootProperty(state: MprisState, name: string): pointer =
   of "CanQuit", "CanRaise", "HasTrackList":
     boolVariant(false)
   of "Identity":
-    stringVariant(if linuxState != nil and linuxState.appName.len > 0:
-                    linuxState.appName else: "Nimi")
+    stringVariant(if mprisAppName.len > 0:
+                    mprisAppName else: "Nimi")
   of "DesktopEntry":
     stringVariant("nimi")
   of "SupportedUriSchemes":
@@ -263,9 +264,7 @@ proc methodCall(connection: pointer, sender: pointer, objectPath: pointer,
   try:
     if interfaceText == RootInterface:
       if methodText == "Raise":
-        if lastFocusedWindow != nil:
-          gtk_widget_show_all(lastFocusedWindow.window)
-          gtk_window_present(lastFocusedWindow.window)
+        if onRaise != nil: onRaise()
         finish(invocation)
       elif methodText == "Quit":
         fail(invocation, "Quit is disabled")

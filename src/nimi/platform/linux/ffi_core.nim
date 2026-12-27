@@ -41,15 +41,14 @@ type
     handle*: LibHandle
 
 var
-  glibLib*, gobjectLib*, gioLib*, gdkLib*, gtkLib*: LibGroup
+  glibLib*, gobjectLib*, gioLib*: LibGroup
   cairoLib*, pangoLib*, pangocairoLib*, pixbufLib*: LibGroup
-  webkitLib*, jscLib*, soupLib*, notifyLib*: LibGroup
+  soupLib*, notifyLib*: LibGroup
   x11Lib*, xtstLib*: LibGroup
 
   gtk4Loaded*: bool
-  coreLoaded*, gtkLoaded*, webkitChecked*, notifyChecked*: bool
-  x11Checked*, x11Available*: bool
-  webkitAvailable*, notifyAvailable*: bool
+  coreLoaded*, notifyChecked*: bool
+  notifyAvailable*: bool
 
 proc candidateNames(pattern: string): seq[string] =
   for part in pattern.split('|'):
@@ -66,7 +65,7 @@ proc openGroup*(pattern: string): LibGroup =
 proc loadFailed*(pattern: string): ref BackendError =
   newException(BackendError,
     "Linux backend: cannot load " & pattern &
-    " (install the corresponding GTK3/WebKitGTK runtime packages)")
+    " (install the corresponding GTK4/WebKitGTK 6 runtime packages)")
 
 template mustBind*(dst: untyped, lib: LibHandle, symbol: string) =
   dst = cast[typeof(dst)](symAddr(lib, symbol.cstring))

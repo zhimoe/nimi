@@ -18,7 +18,7 @@ when defined(linux):
 
   suite "linux WebKitGTK":
     test "script messages, evaluation and custom scheme":
-      if not ensureWebKit():
+      if not tryWeb6():
         echo "WebKitGTK runtime unavailable; skipping"
         check true
       else:
@@ -72,8 +72,8 @@ window.webkit.messageHandlers.nimi.postMessage("scheme-ok");
           check "scheme-ok" in schemeMessages
 
           if webkit_cookie_manager_get_all_cookies != nil:
-            let manager = webkit_web_context_get_cookie_manager(
-              webkit_web_context_get_default())
+            let manager = webkit_network_session_get_cookie_manager(
+              webkit_network_session_get_default())
             let cookie = soup_cookie_new("nimiTest", "42", "example.com",
                                          "/", -1)
             check cookie != nil
@@ -96,7 +96,7 @@ window.webkit.messageHandlers.nimi.postMessage("scheme-ok");
             check found
             var cleared = false
             backend.clearCookies(proc() = cleared = true)
-            check cleared
+            check pump(backend, proc(): bool = cleared)
             soup_cookie_free(cookie)
 
           var ephemeralMessages: seq[string]

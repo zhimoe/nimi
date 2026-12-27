@@ -18,22 +18,12 @@ type
     file: File
     remaining: int64
 
-  Soup2Message {.bycopy.} = object
-    # Public SoupMessage layout, including its GObject parent.
-    gClass: pointer
-    refCount: cuint
-    qdata: pointer
-    httpMethod: cstring
-    status: cuint
-    reason: cstring
-    requestBody, requestHeaders, responseBody, responseHeaders: pointer
-
 const
   SoupListenIpv4Only = 1 shl 1
   SoupMemoryCopy = 2
 
 var
-  usingSoup3, bound: bool
+  bound: bool
   transfers: Table[pointer, MediaTransfer]
   newServer: proc(firstOption: cstring): pointer {.cdecl, varargs.}
   listenLocal: proc(server: pointer, port: cuint,
@@ -45,7 +35,6 @@ var
   uriPort: proc(uri: pointer): cint {.cdecl.}
   uriFree: proc(uri: pointer) {.cdecl.}
   setStatus: proc(message: pointer, status: cuint, reason: cstring) {.cdecl.}
-  setStatus2: proc(message: pointer, status: cuint) {.cdecl.}
   getMethod: proc(message: pointer): cstring {.cdecl.}
   getRequestHeaders, getResponseHeaders, getResponseBody: proc(message: pointer): pointer {.cdecl.}
   setContentLength: proc(headers: pointer, length: int64) {.cdecl.}
@@ -60,7 +49,6 @@ proc bindServer() =
   if bound:
     return
   let lib = soupLib.handle
-  usingSoup3 = soupLib.name.startsWith("libsoup-3.")
   mustBind(newServer, lib, "soup_server_new")
   mustBind(listenLocal, lib, "soup_server_listen_local")
   mustBind(addHandler, lib, "soup_server_add_handler")
@@ -72,25 +60,17 @@ proc bindServer() =
   mustBind(setAccumulate, lib, "soup_message_body_set_accumulate")
   mustBind(appendBody, lib, "soup_message_body_append")
   mustBind(completeBody, lib, "soup_message_body_complete")
-  if usingSoup3:
-    mustBind(uriPort, glibLib.handle, "g_uri_get_port")
-    mustBind(uriFree, glibLib.handle, "g_uri_unref")
-    mustBind(setStatus, lib, "soup_server_message_set_status")
-    mustBind(getMethod, lib, "soup_server_message_get_method")
-    mustBind(getRequestHeaders, lib, "soup_server_message_get_request_headers")
-    mustBind(getResponseHeaders, lib, "soup_server_message_get_response_headers")
-    mustBind(getResponseBody, lib, "soup_server_message_get_response_body")
-  else:
-    mustBind(uriPort, lib, "soup_uri_get_port")
-    mustBind(uriFree, lib, "soup_uri_free")
-    mustBind(setStatus2, lib, "soup_message_set_status")
+  mustBind(uriPort, glibLib.handle, "g_uri_get_port")
+  mustBind(uriFree, glibLib.handle, "g_uri_unref")
+  mustBind(setStatus, lib, "soup_server_message_set_status")
+  mustBind(getMethod, lib, "soup_server_message_get_method")
+  mustBind(getRequestHeaders, lib, "soup_server_message_get_request_headers")
+  mustBind(getResponseHeaders, lib, "soup_server_message_get_response_headers")
+  mustBind(getResponseBody, lib, "soup_server_message_get_response_body")
   bound = true
 
 proc setResponseStatus(message: pointer, status: int) =
-  if usingSoup3:
-    setStatus(message, cuint(status), nil)
-  else:
-    setStatus2(message, cuint(status))
+  setStatus(message, cuint(status), nil)
 
 proc finishTransfer(message, data: pointer) {.cdecl.} =
   var transfer: MediaTransfer
@@ -122,17 +102,10 @@ proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
     return
   var httpMethod: cstring
   var requestHeaders, responseHeaders, responseBody: pointer
-  if usingSoup3:
-    httpMethod = getMethod(message)
-    requestHeaders = getRequestHeaders(message)
-    responseHeaders = getResponseHeaders(message)
-    responseBody = getResponseBody(message)
-  else:
-    let msg = cast[ptr Soup2Message](message)
-    httpMethod = msg.httpMethod
-    requestHeaders = msg.requestHeaders
-    responseHeaders = msg.responseHeaders
-    responseBody = msg.responseBody
+  httpMethod = getMethod(message)
+  requestHeaders = getRequestHeaders(message)
+  responseHeaders = getResponseHeaders(message)
+  responseBody = getResponseBody(message)
 
   let urlPath = $path
   let host = headerGetOne(requestHeaders, "Host")
@@ -197,10 +170,6 @@ proc onMediaRequest(server, message: pointer, path: cstring,
   except CatchableError:
     setResponseStatus(message, 500)
 
-proc onMediaRequest2(server, message: pointer, path: cstring,
-                     query, client, data: pointer) {.cdecl.} =
-  onMediaRequest(server, message, path, query, data)
-
 proc close*(endpoint: MediaServer) =
   if endpoint == nil or endpoint.server == nil:
     return
@@ -244,8 +213,6 @@ proc newMediaServer*(handler: PlatformSchemeHandler): MediaServer =
     endpoint.close()
     raise newException(BackendError, "The WebView media server has no listener")
   endpoint.baseURL = "http://" & endpoint.host & endpoint.route
-  let callback =
-    if usingSoup3: cast[pointer](onMediaRequest)
-    else: cast[pointer](onMediaRequest2)
+  let callback = cast[pointer](onMediaRequest)
   addHandler(endpoint.server, nil, callback, cast[pointer](endpoint), nil)
   endpoint

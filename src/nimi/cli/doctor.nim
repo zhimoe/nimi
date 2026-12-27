@@ -12,7 +12,7 @@ when defined(linux):
       if loadLib(name) != nil:
         return true
 
-proc runDoctor*(gtk4 = false) =
+proc runDoctor*() =
   echo "nimi " & NimiVersion
   when defined(linux):
     let commands = ["nim --version", "cc --version"]
@@ -30,24 +30,20 @@ proc runDoctor*(gtk4 = false) =
   when defined(linux):
     proc status(label: string, names: openArray[string]) =
       echo label & ": " & (if haveLib(names): "available" else: "missing")
-    if gtk4:
-      let lib = loadLib("libgtk-4.so.1")
-      if lib == nil:
-        echo "gtk4: missing (requires GTK >= 4.14)"
-      else:
-        let check = cast[proc(major, minor, micro: cuint): cstring {.cdecl.}](
-          symAddr(lib, "gtk_check_version"))
-        if check == nil:
-          echo "gtk4: missing gtk_check_version"
-        else:
-          let err = check(4, 14, 0)
-          echo "gtk4: " & (if err == nil: "available" else: $err)
-      status("libsoup 3 (web)", ["libsoup-3.0.so.0"])
-      status("WebKitGTK 6 (web)", ["libwebkitgtk-6.0.so.4"])
-      status("vulkan (gpu)", ["libvulkan.so.1", "libvulkan.so"])
+    let lib = loadLib("libgtk-4.so.1")
+    if lib == nil:
+      echo "gtk4: missing (requires GTK >= 4.14)"
     else:
-      status("gtk3", ["libgtk-3.so.0", "libgtk-3.so"])
-      status("webkitgtk", ["libwebkit2gtk-4.1.so.0", "libwebkit2gtk-4.0.so.37"])
+      let check = cast[proc(major, minor, micro: cuint): cstring {.cdecl.}](
+        symAddr(lib, "gtk_check_version"))
+      if check == nil:
+        echo "gtk4: missing gtk_check_version"
+      else:
+        let err = check(4, 14, 0)
+        echo "gtk4: " & (if err == nil: "available" else: $err)
+    status("libsoup 3 (web)", ["libsoup-3.0.so.0"])
+    status("WebKitGTK 6 (web)", ["libwebkitgtk-6.0.so.4"])
+    status("vulkan (gpu)", ["libvulkan.so.1", "libvulkan.so"])
     status("libnotify", ["libnotify.so.4", "libnotify.so"])
     status("gstreamer", ["libgstreamer-1.0.so.0", "libgstreamer-1.0.so"])
     status("x11", ["libX11.so.6", "libX11.so"])

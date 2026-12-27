@@ -65,7 +65,6 @@ elif defined(windows):
       return rpD3D11
 
 elif defined(linux):
-  when not defined(nimiGtk4): {.error: "-d:nimiGpu on Linux requires -d:nimiGtk4".}
   import ../platform/linux/[ffi_core, ffi_gtk4]
   import ./vulkan
   var renderer: VulkanSceneRenderer
