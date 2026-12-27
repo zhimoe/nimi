@@ -69,7 +69,19 @@ proc reference(s: Scene): seq[uint8] =
       result.add [uint8(c and 255), uint8((c shr 8) and 255),
                   uint8((c shr 16) and 255), 255'u8]
 
-let diff = compareRgba(gpuPx, reference(rich), 128, 96)
+let cpuPx = reference(rich)
+let diff = compareRgba(gpuPx, cpuPx, 128, 96)
+for area in [Rect(x: 16,y: 24,w: 66,h: 26), Rect(x: 94,y: 18,w: 28,h: 28)]:
+  var actual, expected: seq[uint8]
+  for row in area.y.int ..< int(area.y+area.h):
+    let first = (row*128 + area.x.int)*4
+    actual.add gpuPx[first ..< first + area.w.int*4]
+    expected.add cpuPx[first ..< first + area.w.int*4]
+  echo area, " ", compareRgba(actual, expected, area.w.int, area.h.int)
+  for i in countup(0, actual.high, 4):
+    if abs(actual[i].int-expected[i].int) > 120:
+      echo "outlier ", i div 4, " ", actual[i..i+3], " expected ", expected[i..i+3]
+      break
 echo "D3D11 vs GDI ", diff
 doAssert diff.meanAbsDiff < 6 and diff.psnr > 26
 doAssert iface.renderOffscreen(rich, gpuPx2) == geNone and gpuPx2 == gpuPx

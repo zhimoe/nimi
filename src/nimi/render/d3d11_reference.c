@@ -33,7 +33,13 @@ static const char *NIMI_HLSL_SOURCE =
 "  float4 endColor;\n"
 "  float4 params;\n"
 "};\n"
-"StructuredBuffer<GpuPrim> prims : register(t0);\n"
+"StructuredBuffer<uint4> records : register(t0);\n"
+"GpuPrim readPrim(uint i) {\n"
+"  GpuPrim p; i *= 5;\n"
+"  p.bounds = asfloat(records[i]); p.clipRect = asfloat(records[i+1]);\n"
+"  p.color = asfloat(records[i+2]); p.endColor = asfloat(records[i+3]);\n"
+"  p.params = asfloat(records[i+4]); return p;\n"
+"}\n"
 "cbuffer ViewportCB : register(b0) { float2 viewport; float2 _pad; };\n"
 "struct VSOut { float4 pos : SV_Position; float2 px : TEXCOORD0; nointerpolation uint idx : TEXCOORD1; };\n"
 "float sdRoundBox(float2 p, float2 b, float r) {\n"
@@ -41,7 +47,7 @@ static const char *NIMI_HLSL_SOURCE =
 "  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;\n"
 "}\n"
 "VSOut vs_prim(uint vid : SV_VertexID, uint iid : SV_InstanceID) {\n"
-"  GpuPrim pr = prims[iid];\n"
+"  GpuPrim pr = readPrim(iid);\n"
 "  int kind = ((int)(pr.params.w + 0.5)) & 3;\n"
 "  float pad = (kind == 3) ? max(pr.params.y, 1.0) : 0.0;\n"
 "  float2 p0 = pr.bounds.xy - pad;\n"
@@ -56,7 +62,7 @@ static const char *NIMI_HLSL_SOURCE =
 "  return o;\n"
 "}\n"
 "float4 ps_prim(VSOut inp) : SV_Target {\n"
-"  GpuPrim pr = prims[inp.idx];\n"
+"  GpuPrim pr = readPrim(inp.idx);\n"
 "  float2 pos = inp.px;\n"
 "  float4 cl = pr.clipRect;\n"
 "  if (pos.x < cl.x || pos.x >= cl.x + cl.z || pos.y < cl.y || pos.y >= cl.y + cl.w) discard;\n"
@@ -70,11 +76,7 @@ static const char *NIMI_HLSL_SOURCE =
 "  if (pr.params.w == 8.0) {\n"
 "    int2 xy = clamp(int2(pos - pr.bounds.xy), int2(0,0), int2(pr.bounds.zw)-1);\n"
 "    int i = xy.y * int(pr.bounds.z) + xy.x;\n"
-"    GpuPrim data = prims[int(pr.color.r) + i / 20];\n"
-"    int j = (i % 20) / 4;\n"
-"    float4 v = j == 0 ? data.bounds : j == 1 ? data.clipRect : j == 2 ? data.color :\n"
-"               j == 3 ? data.endColor : data.params;\n"
-"    uint rgba = asuint(v[i % 4]);\n"
+"    uint rgba = records[uint(pr.color.r)*5 + i/4][i % 4];\n"
 "    float4 sampled = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255.0;\n"
 "    sampled.a *= pr.color.a * clipCov;\n"
 "    return sampled;\n"
@@ -246,14 +248,14 @@ int nimi_d3d_draw(ID3D11Device *existing, ID3D11Texture2D *buffer, UINT width, U
         pbd.Usage = D3D11_USAGE_IMMUTABLE;
         pbd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         pbd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-        pbd.StructureByteStride = (UINT)sizeof(NimiGpuPrimitive);
+        pbd.StructureByteStride = 16; /* uint4 preserves packed texels, including NaN bit patterns */
         D3D11_SUBRESOURCE_DATA psd = {items, 0, 0};
         CHECK(ID3D11Device_CreateBuffer(device, &pbd, &psd, &primBuf));
 
         D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {0};
         srvd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
         srvd.Format = DXGI_FORMAT_UNKNOWN;
-        srvd.Buffer.NumElements = count;
+        srvd.Buffer.NumElements = count * 5;
         CHECK(ID3D11Device_CreateShaderResourceView(device, (ID3D11Resource *)primBuf, &srvd, &srv));
 
         float vp[4] = {(float)width, (float)height, 0.0f, 0.0f};
