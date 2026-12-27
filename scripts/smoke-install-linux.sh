@@ -11,10 +11,12 @@ apt-get install -y --no-install-recommends \
   xvfb xauth dbus-x11 fonts-dejavu-core desktop-file-utils libglib2.0-bin
 useradd -m nimi-smoke
 smoke_home=/home/nimi-smoke
+install -d -m 700 -o nimi-smoke -g nimi-smoke "$smoke_home/runtime"
 cd "$smoke_home"
 
 run() {
-  runuser -u nimi-smoke -- env LC_ALL=C NIMI_SMOKE=install \
+  runuser -u nimi-smoke -- env -i HOME="$smoke_home" USER=nimi-smoke LOGNAME=nimi-smoke \
+    PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="$smoke_home/runtime" LC_ALL=C NIMI_SMOKE=install \
     NIMI_SMOKE_OUT="$smoke_home/smoke" "$@"
 }
 
