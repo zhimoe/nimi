@@ -91,8 +91,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth weston dbus-x11 fonts-dejavu-core
+            libgtk-4-1 libwebkitgtk-6.0-4 libglib2.0-dev libglib2.0-bin xvfb xauth weston dbus-x11 fonts-dejavu-core
           sh scripts/ci-webkit.sh
+          cc scripts/check_sni_host.c -o "$RUNNER_TEMP/watcher" $(pkg-config --cflags --libs gio-2.0)
           nim c --hints:off -o:"$RUNNER_TEMP/check-gtk4" scripts/check_gtk4.nim
           nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/counter" examples/counter-native/main.nim
           nim c -d:nimiGtk4 --hints:off -o:"$RUNNER_TEMP/hello" examples/hello/main.nim
@@ -108,7 +109,8 @@ jobs:
             NIMI_SMOKE=check xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
             NIMI_SMOKE=scroll xvfb-run -a timeout 30 dbus-run-session -- "$RUNNER_TEMP/widgets" | grep -F "offset: 120"
             NIMI_SMOKE=install xvfb-run -a timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | tee /dev/stderr | grep -F "Greeter.greet called from the page: world"
-            exec xvfb-run -a timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
+            xvfb-run -a timeout 45 dbus-run-session -- sh scripts/check_sni.sh "$RUNNER_TEMP/watcher" "$RUNNER_TEMP/check-gtk4"
+            exec xvfb-run -a timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web --no-watcher
           fi
           unset DISPLAY
           export WAYLAND_DISPLAY=nimi-ci
@@ -125,7 +127,8 @@ jobs:
           NIMI_SMOKE=check timeout 30 dbus-run-session -- "$RUNNER_TEMP/counter" | grep -F "counter after clicks: 3"
           NIMI_SMOKE=scroll timeout 30 dbus-run-session -- "$RUNNER_TEMP/widgets" | grep -F "offset: 120"
           NIMI_SMOKE=install timeout 45 dbus-run-session -- "$RUNNER_TEMP/hello" | tee /dev/stderr | grep -F "Greeter.greet called from the page: world"
-          timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web
+          timeout 45 dbus-run-session -- sh scripts/check_sni.sh "$RUNNER_TEMP/watcher" "$RUNNER_TEMP/check-gtk4"
+          timeout 60 dbus-run-session -- "$RUNNER_TEMP/check-gtk4" --web --no-watcher
 
   vulkan:
     name: Mesa software Vulkan
@@ -140,7 +143,7 @@ jobs:
       - name: Compare Lavapipe SDF pipeline with Cairo and probe DMA-BUF handoff
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools libvulkan-dev libgtk-4-1 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 xvfb dbus-x11
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers vulkan-tools libvulkan-dev libgtk-4-1 libpangocairo-1.0-0 libgdk-pixbuf-2.0-0 xvfb xauth weston dbus-x11
           drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test -f "${drivers[0]}"
           export VK_DRIVER_FILES="${drivers[0]}"
@@ -152,6 +155,17 @@ jobs:
           for scale in 1 2; do
             GDK_SCALE=$scale xvfb-run -a dbus-run-session -- timeout 60 "$RUNNER_TEMP/gpu-window"
           done
+          export XDG_RUNTIME_DIR
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export GDK_BACKEND=wayland WAYLAND_DISPLAY=nimi-vk
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
+          compositor=$!
+          trap 'kill "$compositor" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break
+            sleep 0.1
+          done
+          dbus-run-session -- timeout 60 "$RUNNER_TEMP/gpu-window"
 
   gtk4-install:
     runs-on: ubuntu-24.04

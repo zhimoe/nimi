@@ -176,6 +176,8 @@ var
   g_variant_get_int64*: proc(value: pointer): int64 {.cdecl.}
   g_variant_get_uint64*: proc(value: pointer): uint64 {.cdecl.}
   g_variant_get_uint32*: proc(value: pointer): uint32 {.cdecl.}
+  g_variant_get_int32*: proc(value: pointer): int32 {.cdecl.}
+  g_variant_get_boolean*: proc(value: pointer): cint {.cdecl.}
   g_variant_get_type_string*: proc(value: pointer): cstring {.cdecl.}
   g_variant_unref*: proc(value: pointer) {.cdecl.}
 

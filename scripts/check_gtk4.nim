@@ -142,6 +142,7 @@ proc main() =
   doAssert alertRes == -1, "Timed-out alert dialog should return -1, got " & $alertRes
 
   # A4: D-Bus StatusNotifierItem Tray (graceful with or without watcher host)
+  if "--with-watcher" in commandLineParams(): doAssert sniHostAvailable()
   var trayHits: seq[uint32]
   let tray = backend.newTray(PlatformTrayOptions(title: "Nimi", tooltip: "GTK4 Tray"))
   tray.setTitle("Nimi Updated")
@@ -151,7 +152,13 @@ proc main() =
     PlatformMenuItem(kind: pmiSeparator),
     PlatformMenuItem(label: "Active", kind: pmiCheckbox, id: 202, enabled: true, checked: true)
   ]), MenuHandler(select: proc(id: uint32) = trayHits.add id))
-  doAssert testSniTrayItem(tray.id, "Open")
+  if "--with-watcher" in commandLineParams():
+    doAssert sniTrayRegistered(tray.id)
+    waitFor(trayHits.len > 0)
+  else:
+    if "--no-watcher" in commandLineParams():
+      doAssert not sniHostAvailable() and not sniTrayRegistered(tray.id)
+    doAssert testSniTrayItem(tray.id, "Open")
   doAssert trayHits == @[201'u32]
   tray.remove()
 

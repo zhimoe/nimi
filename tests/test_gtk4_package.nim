@@ -15,3 +15,6 @@ suite "Linux package dependencies":
     let deps = linuxDependencies(Config())
     check "libgtk-3" in deps
     check "libwebkit2gtk-4.1-0" in deps
+  test "GPU applications require the Vulkan loader only when enabled":
+    check "libvulkan1" in linuxDependencies(Config(nimFlags: @["-d:nimiGtk4", "--define:nimiGpu"]))
+    check "libvulkan1" notin linuxDependencies(Config(nimFlags: @["-d:nimiGtk4"]))

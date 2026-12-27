@@ -366,7 +366,7 @@ proc ensureGioForGtk4*() =
     g_variant_new_uint64, g_variant_new_int32, g_variant_new_uint32,
     g_variant_new_boolean, g_variant_new_double, g_variant_new_tuple,
     g_variant_get_child_value, g_variant_get_string, g_variant_get_int64,
-    g_variant_get_uint64, g_variant_get_uint32, g_variant_get_type_string,
+    g_variant_get_uint64, g_variant_get_uint32, g_variant_get_int32, g_variant_get_boolean, g_variant_get_type_string,
     g_variant_unref)
   bindAll(gobjectLib.handle,
     g_object_set, g_object_get, g_object_new,

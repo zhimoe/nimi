@@ -225,7 +225,7 @@ proc menuMethodCall(connection, sender, objectPath, interfaceName,
       var itemId: int32 = 0
       var evName = ""
       if idVar != nil:
-        itemId = int32(g_variant_get_uint32(idVar))
+        itemId = g_variant_get_int32(idVar)
         g_variant_unref(idVar)
       if evVar != nil:
         let s = g_variant_get_string(evVar, nil)
@@ -293,7 +293,7 @@ proc sniHostAvailable*(): bool =
   let t = g_variant_get_type_string(child)
   if t != nil and $t == "b":
     # Non-zero boolean variant is present if watcher owns the name.
-    return g_variant_get_uint32(child) != 0
+    return g_variant_get_boolean(child) != 0
   false
 
 proc removeSniTray(tray: SniTrayState) =

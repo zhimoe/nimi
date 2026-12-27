@@ -67,8 +67,11 @@ proc linuxDependencies*(cfg: Config): string =
   let media = "libnotify4, shared-mime-info, libgstreamer1.0-0, " &
               "gstreamer1.0-plugins-base, gstreamer1.0-plugins-good"
   if "-d:nimiGtk4" in cfg.nimFlags or "--define:nimiGtk4" in cfg.nimFlags:
-    return "libgtk-4-1 (>= 4.14), " & media
-  "libgtk-3-0t64 | libgtk-3-0, " & media &
+    result = "libgtk-4-1 (>= 4.14), " & media
+    if "-d:nimiGpu" in cfg.nimFlags or "--define:nimiGpu" in cfg.nimFlags:
+      result.add ", libvulkan1"
+    return
+  result = "libgtk-3-0t64 | libgtk-3-0, " & media &
     ", libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37"
 
 proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,

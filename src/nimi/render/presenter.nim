@@ -69,14 +69,31 @@ elif defined(linux):
   import ../platform/linux/[ffi_core, ffi_gtk4]
   import ./vulkan
   var renderer: VulkanSceneRenderer
-  proc hide(picture: pointer) =
-    gtk_picture_set_paintable(picture, nil)
+  # Changing a GtkPicture during its parent's snapshot invalidates the
+  # allocation. Transfer the texture only after GTK finishes the paint.
+  type PendingFrame = object
+    picture, texture: pointer
+
+  proc applyFrame(data: pointer): cint {.cdecl.} =
+    let frame = cast[ptr PendingFrame](data)
+    gtk_picture_set_paintable(frame.picture, frame.texture)
+    if frame.texture != nil: g_object_unref(frame.texture)
+    g_object_unref(frame.picture)
+    dealloc(frame)
+    return 0
+
+  proc enqueue(picture, texture: pointer) =
+    let frame = create(PendingFrame)
+    frame.picture = g_object_ref(picture)
+    frame.texture = texture
+    discard g_idle_add(applyFrame, frame)
+
+  proc hide(picture: pointer) = enqueue(picture, nil)
   proc submit(picture: pointer, s: Scene, scale: float32): RenderPath =
     if renderer == nil: renderer = newVulkanSceneRenderer()
     let frame = renderer.renderToGdkTexture(s)
     if frame.texture != nil:
-      gtk_picture_set_paintable(picture, frame.texture)
-      g_object_unref(frame.texture)
+      enqueue(picture, frame.texture)
       result = frame.path
 
 type Paint = object

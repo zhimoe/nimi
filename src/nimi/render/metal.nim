@@ -882,8 +882,7 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
   proc encodeSceneToTarget(r: MetalSceneRenderer, s: Scene, target: Id,
                            bgra: bool, cb: Id): GpuErrorKind =
     var prims: seq[GpuPrimitive]
-    var textOps: seq[tuple[op: Op, clip: Rect, alpha: float32]]
-    var imgOps: seq[tuple[op: Op, clip: Rect, alpha: float32]]
+    var textures: seq[tuple[before: int, op: Op, clip: Rect, alpha: float32]]
     let purePrims = compileGpuBatch(s, prims)
     if not purePrims:
       # Mixed scene path: support rects/gradients/strokes/shadows + text/images.
@@ -962,14 +961,14 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
           var shifted = op
           let pt = t.apply(Point(x: op.x, y: op.y))
           shifted.x = pt.x; shifted.y = pt.y; shifted.size = op.size * sc
-          textOps.add (op: shifted, clip: cl.rect, alpha: alpha)
+          textures.add (before: prims.len, op: shifted, clip: cl.rect, alpha: alpha)
         of opImage:
           var shifted = op
           let p0 = t.apply(Point(x: op.imageRect.x, y: op.imageRect.y))
           let p1 = t.apply(Point(x: op.imageRect.x + op.imageRect.w, y: op.imageRect.y + op.imageRect.h))
           shifted.imageRect = Rect(x: min(p0.x, p1.x), y: min(p0.y, p1.y),
                                    w: abs(p1.x - p0.x), h: abs(p1.y - p0.y))
-          imgOps.add (op: shifted, clip: cl.rect, alpha: alpha)
+          textures.add (before: prims.len, op: shifted, clip: cl.rect, alpha: alpha)
         else:
           return geUnsupportedScene
       if clips.len != 1 or opacities.len != 1 or transforms.len != 1:
@@ -988,73 +987,92 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
 
     var viewport = [s.width, s.height]
     var drawCalls = 0
+    var buffer: Id
     if prims.len > 0:
-      if not r.ensurePrimBuffer(prims.len):
+      let bytes = prims.len * sizeof(GpuPrimitive)
+      if bgra:
+        # Presented frames are asynchronous. Command buffers retain their own
+        # snapshot until completion, so a later draw cannot overwrite it.
+        buffer = cast[MsgSendBufferBytes](msgSend)(
+          r.device, mtlSel("newBufferWithBytes:length:options:"),
+          unsafeAddr prims[0], NSUInteger(bytes), MTLResourceStorageModeShared)
+      elif r.ensurePrimBuffer(prims.len):
+        buffer = r.primBuffer
+        copyMem(send0(buffer, mtlSel("contents")), unsafeAddr prims[0], bytes)
+      if buffer == nil:
         sendVoid(enc, mtlSel("endEncoding"))
         return geSubmissionFailed
-      let dst = send0(r.primBuffer, mtlSel("contents"))
-      copyMem(dst, unsafeAddr prims[0], prims.len * sizeof(GpuPrimitive))
+    defer:
+      if bgra and buffer != nil: release(buffer)
+
+    cast[MsgSendSetVertexBytes](msgSend)(enc, mtlSel("setVertexBytes:length:atIndex:"),
+      addr viewport, 8, 1)
+    var first = 0
+    proc drawThrough(stop: int) =
+      if first == stop: return
+      let offset = NSUInteger(first * sizeof(GpuPrimitive))
       cast[MsgSendSetPipeline](msgSend)(enc, mtlSel("setRenderPipelineState:"),
         if bgra: r.primBgraPipeline else: r.primPipeline)
       cast[MsgSendSetVertexBuffer](msgSend)(enc, mtlSel("setVertexBuffer:offset:atIndex:"),
-        r.primBuffer, 0, 0)
-      cast[MsgSendSetVertexBytes](msgSend)(enc, mtlSel("setVertexBytes:length:atIndex:"),
-        addr viewport, 8, 1)
+        buffer, offset, 0)
       cast[MsgSendSetVertexBuffer](msgSend)(enc, mtlSel("setFragmentBuffer:offset:atIndex:"),
-        r.primBuffer, 0, 0)
+        buffer, offset, 0)
       cast[MsgSendDrawInstanced](msgSend)(
         enc, mtlSel("drawPrimitives:vertexStart:vertexCount:instanceCount:"),
-        MTLPrimitiveTypeTriangle, 0, 6, NSUInteger(prims.len))
+        MTLPrimitiveTypeTriangle, 0, 6, NSUInteger(stop - first))
+      first = stop
       inc drawCalls
 
-    if textOps.len > 0 or imgOps.len > 0:
+    proc drawTextured(entry: MetalTexEntry, x, y, w, h: float32, clip: Rect, opacity: float32) =
+      if entry.tex == nil: return
+      var verts = [
+        x, y, 0'f32, 0'f32,
+        x + w, y, 1'f32, 0'f32,
+        x + w, y + h, 1'f32, 1'f32,
+        x, y, 0'f32, 0'f32,
+        x + w, y + h, 1'f32, 1'f32,
+        x, y + h, 0'f32, 1'f32]
+      var cl = [clip.x, clip.y, clip.w, clip.h]
+      var alphaVal = opacity
+      cast[MsgSendSetVertexBytes](msgSend)(enc, mtlSel("setVertexBytes:length:atIndex:"),
+        addr verts[0], NSUInteger(sizeof(verts)), 0)
+      cast[MsgSendSetFragmentBytes](msgSend)(enc, mtlSel("setFragmentBytes:length:atIndex:"),
+        addr cl[0], 16, 0)
+      cast[MsgSendSetFragmentBytes](msgSend)(enc, mtlSel("setFragmentBytes:length:atIndex:"),
+        addr alphaVal, 4, 1)
+      cast[MsgSendSetFragmentTexture](msgSend)(enc, mtlSel("setFragmentTexture:atIndex:"),
+        entry.tex, 0)
+      cast[MsgSendDraw](msgSend)(enc, mtlSel("drawPrimitives:vertexStart:vertexCount:"),
+        MTLPrimitiveTypeTriangle, 0, 6)
+      inc drawCalls
+
+    # Preserve painter order across primitive batches, images and text.
+    for item in textures:
+      drawThrough(item.before)
       cast[MsgSendSetPipeline](msgSend)(enc, mtlSel("setRenderPipelineState:"),
         if bgra: r.texBgraPipeline else: r.texPipeline)
-      cast[MsgSendSetVertexBytes](msgSend)(enc, mtlSel("setVertexBytes:length:atIndex:"),
-        addr viewport, 8, 1)
-      proc drawTextured(entry: MetalTexEntry, x, y, w, h: float32, clip: Rect, opacity: float32) =
-        if entry.tex == nil: return
-        var verts = [
-          x, y, 0'f32, 0'f32,
-          x + w, y, 1'f32, 0'f32,
-          x + w, y + h, 1'f32, 1'f32,
-          x, y, 0'f32, 0'f32,
-          x + w, y + h, 1'f32, 1'f32,
-          x, y + h, 0'f32, 1'f32]
-        var cl = [clip.x, clip.y, clip.w, clip.h]
-        var alphaVal = opacity
-        cast[MsgSendSetVertexBytes](msgSend)(enc, mtlSel("setVertexBytes:length:atIndex:"),
-          addr verts[0], NSUInteger(sizeof(verts)), 0)
-        cast[MsgSendSetFragmentBytes](msgSend)(enc, mtlSel("setFragmentBytes:length:atIndex:"),
-          addr cl[0], 16, 0)
-        cast[MsgSendSetFragmentBytes](msgSend)(enc, mtlSel("setFragmentBytes:length:atIndex:"),
-          addr alphaVal, 4, 1)
-        cast[MsgSendSetFragmentTexture](msgSend)(enc, mtlSel("setFragmentTexture:atIndex:"),
-          entry.tex, 0)
-        cast[MsgSendDraw](msgSend)(enc, mtlSel("drawPrimitives:vertexStart:vertexCount:"),
-          MTLPrimitiveTypeTriangle, 0, 6)
-        inc drawCalls
-      for item in imgOps:
+      if item.op.kind == opImage:
         let ir = item.op.imageRect
         let entry = r.getOrUploadImageTexture(item.op.imagePath, int(ir.w), int(ir.h))
         drawTextured(entry, ir.x, ir.y, ir.w, ir.h, item.clip, item.alpha)
-      for item in textOps:
+      else:
         let entry = r.getOrUploadTextTexture(item.op)
         drawTextured(entry, item.op.x, item.op.y, entry.width.float32,
                      entry.height.float32, item.clip, item.alpha)
-
+    drawThrough(prims.len)
     sendVoid(enc, mtlSel("endEncoding"))
     r.stats.drawCalls = drawCalls
-    r.stats.primitiveCount = prims.len + textOps.len + imgOps.len
+    r.stats.primitiveCount = prims.len + textures.len
     geNone
 
   proc renderOffscreen*(r: MetalSceneRenderer, s: Scene,
                         pixels: var seq[uint8]): GpuErrorKind =
     let t0 = getMonoTime()
+    if r == nil: return geUnavailable
     r.stats = GpuFrameStats(path: rpMetal)
-    if r == nil or not r.ok:
+    if forceSoftwareRender() or not r.ok:
       r.stats.path = rpCpuFallback
-      r.stats.fallbackReason = if r != nil: r.error else: "nil Metal renderer"
+      r.stats.fallbackReason = if r.ok: "forced software rendering" else: r.error
       return geUnavailable
     let w = max(1, int(s.width))
     let h = max(1, int(s.height))
@@ -1093,8 +1111,11 @@ fragment float4 fs_tex(TexOut in [[stage_in]],
   proc presentToLayer*(r: MetalSceneRenderer, s: Scene, layer: Id): GpuErrorKind =
     ## Present a Scene directly into a CAMetalLayer drawable.
     let t0 = getMonoTime()
-    r.stats = GpuFrameStats(path: rpMetal)
     if r == nil or not r.ok or layer == nil: return geUnavailable
+    if forceSoftwareRender():
+      r.stats = GpuFrameStats(path: rpCpuFallback, fallbackReason: "forced software rendering")
+      return geUnavailable
+    r.stats = GpuFrameStats(path: rpMetal)
     let drawable = send0(layer, mtlSel("nextDrawable"))
     if drawable == nil: return geSubmissionFailed
     let target = send0(drawable, mtlSel("texture"))

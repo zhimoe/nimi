@@ -100,3 +100,9 @@ suite "Metal Scene":
       check gpu.capabilities().path == rpMetal
       check gpu.handleDeviceLost()
       check gpu.renderOffscreen(s, gpuPx2) == geNone
+
+      # Later opaque content must cover both the glyphs and earlier primitives.
+      var covered = s
+      covered.rect(Rect(w: s.width, h: s.height), rgb(1, 0, 0))
+      check renderer.renderOffscreen(covered, gpuPx2) == geNone
+      check gpuPx2 == renderSceneToPixels(covered).pixels
