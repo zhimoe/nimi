@@ -146,14 +146,12 @@ proc compileWorker(arg: CompileWorkerArg) {.thread.} =
   let pool = arg.pool
   let cacheDir = pool.outDir / ("nimcache_" & pool.target & "_" & $arg.slot)
   while true:
-    acquire(pool.lock)
-    let idx = pool.nextIdx
-    if idx >= pool.specs[].len:
-      release(pool.lock)
-      return
-    inc pool.nextIdx
-    let spec = pool.specs[][idx]
-    release(pool.lock)
+    var spec: TestSpec
+    withLock(pool.lock):
+      if pool.nextIdx >= pool.specs[].len:
+        return
+      spec = pool.specs[][pool.nextIdx]
+      inc pool.nextIdx
 
     let binPath = binaryPathFor(pool.outDir, spec)
     let args = @[
@@ -164,21 +162,27 @@ proc compileWorker(arg: CompileWorkerArg) {.thread.} =
       "-o:" & binPath,
       spec.path,
     ]
-    acquire(pool.spawnLock)
-    let p = startProcess(pool.nimExe, args = args,
+    var code = 1
+    var outp = ""
+    try:
+      var p: Process
+      withLock(pool.spawnLock):
+        p = startProcess(pool.nimExe, args = args,
                          options = {poUsePath, poStdErrToStdOut})
-    release(pool.spawnLock)
-    let outp = p.outputStream.readAll()
-    let code = waitForExit(p)
-    acquire(pool.spawnLock)
-    close(p)
-    release(pool.spawnLock)
+      try:
+        outp = p.outputStream.readAll()
+        code = waitForExit(p)
+      finally:
+        withLock(pool.spawnLock):
+          close(p)
+    except Exception as e:
+      code = 1
+      outp = "compile spawn error (" & pool.nimExe & "): " & e.msg
     if code != 0:
-      acquire(pool.lock)
-      pool.failed[].add spec.path
-      stderr.writeLine("=== COMPILE FAILED: " & spec.path & " ===")
-      stderr.write(outp)
-      release(pool.lock)
+      withLock(pool.lock):
+        pool.failed[].add spec.path
+        stderr.writeLine("=== COMPILE FAILED: " & spec.path & " ===")
+        stderr.write(outp)
 
 proc compileTestsParallel(nimExe, outDir, target: string,
                           specs: seq[TestSpec], maxWorkers: int): seq[string] =
@@ -225,18 +229,27 @@ proc runSingleTest(repoRoot, outDir: string, spec: TestSpec,
   let binPath = binaryPathFor(outDir, spec)
   let started = epochTime()
   var p: Process
-  acquire(spawnLock[])
-  if spec.fixture.len == 0:
-    p = startProcess(binPath, workingDir = repoRoot, options = {poStdErrToStdOut})
-  else:
-    var env = newStringTable()
-    for k, v in envPairs():
-      env[k] = v
-    env["NIMI_TEST_BIN"] = binPath
-    let testDir = repoRoot / parentDir(spec.path)
-    p = startProcess(spec.fixture, workingDir = testDir, env = env,
-                     options = {poStdErrToStdOut, poEvalCommand})
-  release(spawnLock[])
+  try:
+    withLock(spawnLock[]):
+      if spec.fixture.len == 0:
+        p = startProcess(binPath, workingDir = repoRoot, options = {poStdErrToStdOut})
+      else:
+        var env = newStringTable()
+        for k, v in envPairs():
+          env[k] = v
+        env["NIMI_TEST_BIN"] = binPath
+        let testDir = repoRoot / parentDir(spec.path)
+        p = startProcess(spec.fixture, workingDir = testDir, env = env,
+                         options = {poStdErrToStdOut, poEvalCommand})
+  except Exception as e:
+    return RunResult(
+      spec: spec,
+      ok: false,
+      timedOut: false,
+      skippedCases: 0,
+      durationSec: epochTime() - started,
+      output: "run spawn error: " & e.msg,
+    )
 
   var outText = ""
   var drainer: Thread[DrainArg]
@@ -257,9 +270,8 @@ proc runSingleTest(repoRoot, outDir: string, spec: TestSpec,
 
   let code = waitForExit(p)
   joinThread(drainer)
-  acquire(spawnLock[])
-  close(p)
-  release(spawnLock[])
+  withLock(spawnLock[]):
+    close(p)
 
   let elapsed = epochTime() - started
   let skipped = countSkipped(outText)
@@ -339,7 +351,9 @@ proc main() =
   let totalStarted = epochTime()
   let repoRoot = parentDir(parentDir(currentSourcePath()))
   setCurrentDir(repoRoot)
-  let nimExe = getEnv("NIM", "nim")
+  let rawNim = getEnv("NIM", "nim")
+  let resolvedNim = findExe(rawNim)
+  let nimExe = if resolvedNim.len > 0: resolvedNim else: rawNim
   var target = hostTarget()
   var listOnly = false
   var coreOnly = false

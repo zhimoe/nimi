@@ -308,27 +308,34 @@ type
 
 proc checkWorker(pool: ptr CheckPool) {.thread.} =
   while true:
-    acquire(pool.lock)
-    let idx = pool.nextIdx
-    if idx >= pool.jobs[].len:
-      release(pool.lock)
-      return
-    inc pool.nextIdx
-    let job = pool.jobs[][idx]
-    release(pool.lock)
+    var idx = -1
+    var job: CheckJob
+    withLock(pool.lock):
+      if pool.nextIdx >= pool.jobs[].len:
+        return
+      idx = pool.nextIdx
+      inc pool.nextIdx
+      job = pool.jobs[][idx]
 
-    acquire(pool.spawnLock)
-    let p = startProcess(job.exe, args = job.args,
+    var code = 1
+    var outp = ""
+    try:
+      var p: Process
+      withLock(pool.spawnLock):
+        p = startProcess(job.exe, args = job.args,
                          options = {poUsePath, poStdErrToStdOut})
-    release(pool.spawnLock)
-    let outp = p.outputStream.readAll()
-    let code = waitForExit(p)
-    acquire(pool.spawnLock)
-    close(p)
-    release(pool.spawnLock)
-    acquire(pool.lock)
-    pool.outcomes[][idx] = CheckOutcome(label: job.label, code: code, output: outp)
-    release(pool.lock)
+      try:
+        outp = p.outputStream.readAll()
+        code = waitForExit(p)
+      finally:
+        withLock(pool.spawnLock):
+          close(p)
+    except Exception as e:
+      code = 1
+      outp = "spawn error (" & job.exe & "): " & e.msg
+
+    withLock(pool.lock):
+      pool.outcomes[][idx] = CheckOutcome(label: job.label, code: code, output: outp)
 
 proc runJobsParallel(jobs: seq[CheckJob], maxWorkers: int): seq[string] =
   if jobs.len == 0:
@@ -372,7 +379,9 @@ proc main() =
   let started = epochTime()
   let repoRoot = parentDir(parentDir(currentSourcePath()))
   setCurrentDir(repoRoot)
-  let nimExe = getEnv("NIM", "nim")
+  let rawNim = getEnv("NIM", "nim")
+  let resolvedNim = findExe(rawNim)
+  let nimExe = if resolvedNim.len > 0: resolvedNim else: rawNim
   let workers = max(1, countProcessors())
   var files: seq[string]
   for arg in commandLineParams():
