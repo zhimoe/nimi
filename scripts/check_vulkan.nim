@@ -1,12 +1,14 @@
 ## Linux Mesa Vulkan 1.3 + DMA-BUF -> GDK reference test (B0 / B3).
 ## No Vulkan link dependency for normal apps.
-import std/[os, strformat]
+import std/[os, strformat, strutils]
 import nimi/render/[cairo, gpu, rectbatch, vulkan]
 import nimi/scene/scene
 import nimi/platform/linux/[ffi_glib, gtk4]
 
+const vkHeader = (currentSourcePath.parentDir.parentDir / "src/nimi/render/vulkan_reference.h").replace('\\', '/')
+
 proc renderRef(w, h: uint32, clear, items: pointer, count: uint32,
-               pixels: pointer): cint {.importc: "nimi_vk_reference", cdecl.}
+               pixels: pointer): cint {.importc: "nimi_vk_reference", cdecl, header: vkHeader.}
 
 proc main() =
   # 1. Exact solid-rect ClearAttachments match against Cairo

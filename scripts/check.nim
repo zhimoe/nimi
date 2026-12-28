@@ -5,7 +5,7 @@
 ##   nim r --hints:off scripts/check.nim              # full static gate
 ##   nim r --hints:off scripts/check.nim <file.nim>   # check specific module(s)
 
-import std/[algorithm, os, osproc, strutils, times]
+import std/[algorithm, locks, os, osproc, streams, strutils, times]
 
 import ../src/nimi/version
 
@@ -277,64 +277,96 @@ proc osFlagsForFile(path: string): string =
     "--os:linux --cpu:amd64"
   elif "/platform/windows/" in norm or norm.endsWith("/gdi.nim") or
        norm.endsWith("/d3d11.nim") or "/test_windows_" in norm or
-       norm.startsWith("test_windows_") or "windows.nim" in norm:
+       norm.startsWith("test_windows_") or "windows.nim" in norm or
+       "/examples/environment/main.nim" in ("/" & norm):
     "--os:windows --cpu:amd64"
   elif "/platform/darwin/" in norm or norm.endsWith("/cg.nim") or
        norm.endsWith("/metal.nim") or "/test_darwin_" in norm or
        norm.startsWith("test_darwin_") or norm.endsWith("/test_metal.nim") or
-       norm.endsWith("/bench_metal_window.nim"):
+       norm.endsWith("/bench_metal_window.nim") or "/shred-metal/" in norm:
     "--os:macosx --cpu:arm64"
   else:
     ""
 
-type CheckJob = object
-  label: string
-  cmd: string
+type
+  CheckJob = object
+    label: string
+    exe: string
+    args: seq[string]
+
+  CheckOutcome = object
+    label: string
+    code: int
+    output: string
+
+  CheckPool = object
+    lock: Lock
+    spawnLock: Lock
+    nextIdx: int
+    jobs: ptr seq[CheckJob]
+    outcomes: ptr seq[CheckOutcome]
+
+proc checkWorker(pool: ptr CheckPool) {.thread.} =
+  while true:
+    acquire(pool.lock)
+    let idx = pool.nextIdx
+    if idx >= pool.jobs[].len:
+      release(pool.lock)
+      return
+    inc pool.nextIdx
+    let job = pool.jobs[][idx]
+    release(pool.lock)
+
+    acquire(pool.spawnLock)
+    let p = startProcess(job.exe, args = job.args,
+                         options = {poUsePath, poStdErrToStdOut})
+    release(pool.spawnLock)
+    let outp = p.outputStream.readAll()
+    let code = waitForExit(p)
+    acquire(pool.spawnLock)
+    close(p)
+    release(pool.spawnLock)
+    acquire(pool.lock)
+    pool.outcomes[][idx] = CheckOutcome(label: job.label, code: code, output: outp)
+    release(pool.lock)
 
 proc runJobsParallel(jobs: seq[CheckJob], maxWorkers: int): seq[string] =
   if jobs.len == 0:
     return @[]
-  let workers = max(1, min(maxWorkers, jobs.len))
-  var nextIdx = 0
-  type Active = object
-    job: CheckJob
-    procObj: Process
-    outFile: string
-  var active: seq[Active]
-  let tmpLogDir = getTempDir() / "nimi_check_logs"
-  createDir(tmpLogDir)
+  var jobsCopy = jobs
+  var outcomes = newSeq[CheckOutcome](jobsCopy.len)
+  var pool = CheckPool(nextIdx: 0, jobs: addr jobsCopy, outcomes: addr outcomes)
+  initLock(pool.lock)
+  initLock(pool.spawnLock)
+  defer:
+    deinitLock(pool.spawnLock)
+    deinitLock(pool.lock)
 
-  while nextIdx < jobs.len or active.len > 0:
-    while active.len < workers and nextIdx < jobs.len:
-      let job = jobs[nextIdx]
-      let logPath = tmpLogDir / ("job_" & $nextIdx & ".log")
-      inc nextIdx
-      let wrapped = job.cmd & " > " & quoteShell(logPath) & " 2>&1"
-      let p = startProcess(wrapped, options = {poEvalCommand})
-      active.add Active(job: job, procObj: p, outFile: logPath)
-    var still: seq[Active]
-    var progressed = false
-    for item in active:
-      if running(item.procObj):
-        still.add item
-      else:
-        let code = waitForExit(item.procObj)
-        close(item.procObj)
-        progressed = true
-        if code != 0:
-          result.add item.job.label
-          stderr.writeLine("=== FAIL: " & item.job.label & " ===")
-          if fileExists(item.outFile):
-            stderr.write(readFile(item.outFile))
-        if fileExists(item.outFile):
-          removeFile(item.outFile)
-    active = still
-    if not progressed and active.len > 0:
-      sleep(15)
+  let workers = max(1, min(maxWorkers, jobsCopy.len))
+  var threads = newSeq[Thread[ptr CheckPool]](workers)
+  for i in 0 ..< workers:
+    createThread(threads[i], checkWorker, addr pool)
+  joinThreads(threads)
 
-proc buildCheckCmd(nimExe, flags, filePath: string): string =
-  quoteShell(nimExe) & " check --path:src" & WarningFlags & " " &
-    flags & " " & quoteShell(filePath)
+  for o in outcomes:
+    if o.code != 0:
+      result.add o.label
+      stderr.writeLine("=== FAIL: " & o.label & " ===")
+      stderr.write(o.output)
+
+proc buildCheckJob(label, nimExe, flags, filePath: string): CheckJob =
+  var args = @[
+    "check",
+    "--path:src",
+    "--hints:off",
+    "--warningAsError:UnusedImport:on",
+    "--warningAsError:Deprecated:on",
+  ]
+  for tok in flags.splitWhitespace():
+    if tok.len > 0:
+      args.add tok
+  args.add filePath
+  CheckJob(label: label, exe: nimExe, args: args)
 
 proc main() =
   let started = epochTime()
@@ -358,10 +390,9 @@ proc main() =
           ("linux", "--os:linux --cpu:amd64"),
           ("windows", "--os:windows --cpu:amd64"),
         ]:
-          jobs.add CheckJob(label: f & " [" & lbl & "]",
-                            cmd: buildCheckCmd(nimExe, osf, f))
+          jobs.add buildCheckJob(f & " [" & lbl & "]", nimExe, osf, f)
       else:
-        jobs.add CheckJob(label: f, cmd: buildCheckCmd(nimExe, osFlagsForFile(f), f))
+        jobs.add buildCheckJob(f, nimExe, osFlagsForFile(f), f)
     let failed = runJobsParallel(jobs, workers)
     if failed.len > 0:
       stderr.writeLine("CHECK FAILED: " & failed.join(", "))
@@ -386,8 +417,7 @@ proc main() =
   for item in TargetUmbrellas:
     let probe = tmpDir / ("check_" & item.label.replace('-', '_') & ".nim")
     writeFile(probe, item.imports)
-    jobs.add CheckJob(label: "umbrella[" & item.label & "]",
-                      cmd: buildCheckCmd(nimExe, item.flags, probe))
+    jobs.add buildCheckJob("umbrella[" & item.label & "]", nimExe, item.flags, probe)
 
   # Check all examples/*/main.nim, benchmarks/*.nim, and tests/test_*.nim.
   var extraTargets: seq[string]
@@ -413,7 +443,7 @@ proc main() =
   extraTargets.sort()
 
   for rel in extraTargets:
-    jobs.add CheckJob(label: rel, cmd: buildCheckCmd(nimExe, osFlagsForFile(rel), rel))
+    jobs.add buildCheckJob(rel, nimExe, osFlagsForFile(rel), rel)
 
   echo "=== running " & $jobs.len & " nim check jobs across " & $workers & " workers ==="
   let failed = runJobsParallel(jobs, workers)

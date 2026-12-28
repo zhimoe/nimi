@@ -15,7 +15,7 @@
 ##   --jobs:<N>        Max parallel compile/test workers (default: CPU count)
 ##   --timeout:<sec>   Per-test execution timeout in seconds (default: 60)
 
-import std/[algorithm, os, osproc, strtabs, strutils, times]
+import std/[algorithm, locks, os, osproc, streams, strtabs, strutils, times]
 
 proc hostTarget(): string =
   when defined(macosx): "darwin"
@@ -127,148 +127,213 @@ proc binaryPathFor(outDir: string, spec: TestSpec): string =
   let exeExt = when defined(windows): ".exe" else: ""
   outDir / ("nimi_" & spec.stem & exeExt)
 
+type
+  CompilePool = object
+    lock: Lock
+    spawnLock: Lock
+    nextIdx: int
+    nimExe: string
+    outDir: string
+    target: string
+    specs: ptr seq[TestSpec]
+    failed: ptr seq[string]
+
+  CompileWorkerArg = object
+    pool: ptr CompilePool
+    slot: int
+
+proc compileWorker(arg: CompileWorkerArg) {.thread.} =
+  let pool = arg.pool
+  let cacheDir = pool.outDir / ("nimcache_" & pool.target & "_" & $arg.slot)
+  while true:
+    acquire(pool.lock)
+    let idx = pool.nextIdx
+    if idx >= pool.specs[].len:
+      release(pool.lock)
+      return
+    inc pool.nextIdx
+    let spec = pool.specs[][idx]
+    release(pool.lock)
+
+    let binPath = binaryPathFor(pool.outDir, spec)
+    let args = @[
+      "c",
+      "--hints:off",
+      "--path:src",
+      "--nimcache:" & cacheDir,
+      "-o:" & binPath,
+      spec.path,
+    ]
+    acquire(pool.spawnLock)
+    let p = startProcess(pool.nimExe, args = args,
+                         options = {poUsePath, poStdErrToStdOut})
+    release(pool.spawnLock)
+    let outp = p.outputStream.readAll()
+    let code = waitForExit(p)
+    acquire(pool.spawnLock)
+    close(p)
+    release(pool.spawnLock)
+    if code != 0:
+      acquire(pool.lock)
+      pool.failed[].add spec.path
+      stderr.writeLine("=== COMPILE FAILED: " & spec.path & " ===")
+      stderr.write(outp)
+      release(pool.lock)
+
 proc compileTestsParallel(nimExe, outDir, target: string,
                           specs: seq[TestSpec], maxWorkers: int): seq[string] =
   ## Compile all tests in parallel using one persistent nimcache per worker slot
   ## so stdlib and nimi modules stay warm without concurrent cache corruption.
-  let workers = max(1, min(maxWorkers, specs.len))
-  var freeSlots: seq[int]
+  if specs.len == 0:
+    return @[]
+  var specsCopy = specs
+  var failed: seq[string]
+  var pool = CompilePool(
+    nextIdx: 0,
+    nimExe: nimExe,
+    outDir: outDir,
+    target: target,
+    specs: addr specsCopy,
+    failed: addr failed,
+  )
+  initLock(pool.lock)
+  initLock(pool.spawnLock)
+  defer:
+    deinitLock(pool.spawnLock)
+    deinitLock(pool.lock)
+
+  let workers = max(1, min(maxWorkers, specsCopy.len))
+  var threads = newSeq[Thread[CompileWorkerArg]](workers)
   for i in 0 ..< workers:
-    freeSlots.add i
+    createThread(threads[i], compileWorker, CompileWorkerArg(pool: addr pool, slot: i))
+  joinThreads(threads)
+  result = failed
 
-  type ActiveCompile = object
-    spec: TestSpec
-    slot: int
-    procObj: Process
-    logPath: string
-    started: float
+type
+  DrainArg = object
+    stream: Stream
+    buf: ptr string
 
-  var active: seq[ActiveCompile]
-  var nextIdx = 0
-  let logDir = outDir / "compile_logs"
-  createDir(logDir)
+proc drainStreamWorker(arg: DrainArg) {.thread.} =
+  try:
+    arg.buf[] = arg.stream.readAll()
+  except Exception:
+    discard
 
-  while nextIdx < specs.len or active.len > 0:
-    while freeSlots.len > 0 and nextIdx < specs.len:
-      let slot = freeSlots.pop()
-      let spec = specs[nextIdx]
-      inc nextIdx
-      let cacheDir = outDir / ("nimcache_" & target & "_" & $slot)
-      let binPath = binaryPathFor(outDir, spec)
-      let logPath = logDir / (spec.stem & ".log")
-      let cmd = quoteShell(nimExe) & " c --hints:off --path:src" &
-                " --nimcache:" & quoteShell(cacheDir) &
-                " -o:" & quoteShell(binPath) & " " & quoteShell(spec.path) &
-                " > " & quoteShell(logPath) & " 2>&1"
-      let p = startProcess(cmd, options = {poEvalCommand})
-      active.add ActiveCompile(spec: spec, slot: slot, procObj: p,
-                               logPath: logPath, started: epochTime())
+proc runSingleTest(repoRoot, outDir: string, spec: TestSpec,
+                   timeoutSec: int, spawnLock: ptr Lock): RunResult =
+  let binPath = binaryPathFor(outDir, spec)
+  let started = epochTime()
+  var p: Process
+  acquire(spawnLock[])
+  if spec.fixture.len == 0:
+    p = startProcess(binPath, workingDir = repoRoot, options = {poStdErrToStdOut})
+  else:
+    var env = newStringTable()
+    for k, v in envPairs():
+      env[k] = v
+    env["NIMI_TEST_BIN"] = binPath
+    let testDir = repoRoot / parentDir(spec.path)
+    p = startProcess(spec.fixture, workingDir = testDir, env = env,
+                     options = {poStdErrToStdOut, poEvalCommand})
+  release(spawnLock[])
 
-    var still: seq[ActiveCompile]
-    var progressed = false
-    for item in active:
-      if running(item.procObj):
-        still.add item
-      else:
-        let code = waitForExit(item.procObj)
-        close(item.procObj)
-        freeSlots.add item.slot
-        progressed = true
-        if code != 0:
-          result.add item.spec.path
-          stderr.writeLine("=== COMPILE FAILED: " & item.spec.path & " ===")
-          if fileExists(item.logPath):
-            stderr.write(readFile(item.logPath))
-        if fileExists(item.logPath):
-          removeFile(item.logPath)
-    active = still
-    if not progressed and active.len > 0:
-      sleep(15)
+  var outText = ""
+  var drainer: Thread[DrainArg]
+  createThread(drainer, drainStreamWorker, DrainArg(stream: p.outputStream, buf: addr outText))
+
+  var timedOut = false
+  while running(p):
+    if epochTime() - started >= float(timeoutSec):
+      timedOut = true
+      try: terminate(p)
+      except Exception: discard
+      sleep(100)
+      if running(p):
+        try: kill(p)
+        except Exception: discard
+      break
+    sleep(10)
+
+  let code = waitForExit(p)
+  joinThread(drainer)
+  acquire(spawnLock[])
+  close(p)
+  release(spawnLock[])
+
+  let elapsed = epochTime() - started
+  let skipped = countSkipped(outText)
+  result = RunResult(
+    spec: spec,
+    ok: (not timedOut) and (code == 0),
+    timedOut: timedOut,
+    skippedCases: skipped,
+    durationSec: elapsed,
+    output: outText,
+  )
+
+type
+  RunPool = object
+    lock: Lock
+    spawnLock: Lock
+    nextIdx: int
+    repoRoot: string
+    outDir: string
+    timeoutSec: int
+    specs: ptr seq[TestSpec]
+    results: ptr seq[RunResult]
+
+proc runWorker(pool: ptr RunPool) {.thread.} =
+  while true:
+    acquire(pool.lock)
+    let idx = pool.nextIdx
+    if idx >= pool.specs[].len:
+      release(pool.lock)
+      return
+    inc pool.nextIdx
+    let spec = pool.specs[][idx]
+    release(pool.lock)
+
+    let res = runSingleTest(pool.repoRoot, pool.outDir, spec, pool.timeoutSec,
+                            addr pool.spawnLock)
+    acquire(pool.lock)
+    pool.results[][idx] = res
+    if res.timedOut:
+      echo "[TIMEOUT " & formatFloat(res.durationSec, ffDecimal, 2) & "s] " & res.spec.path
+    else:
+      let skipTag = if res.skippedCases > 0: " (" & $res.skippedCases & " skipped)" else: ""
+      let statusTag = if res.ok: "PASS" else: "FAIL"
+      echo "[" & statusTag & " " & formatFloat(res.durationSec, ffDecimal, 2) & "s] " &
+           res.spec.path & skipTag
+    stdout.flushFile()
+    release(pool.lock)
 
 proc runBatch(repoRoot, outDir: string, specs: seq[TestSpec],
               maxWorkers, timeoutSec: int): seq[RunResult] =
   if specs.len == 0:
     return @[]
-  let workers = max(1, min(maxWorkers, specs.len))
-  let logDir = outDir / "run_logs"
-  createDir(logDir)
+  var specsCopy = specs
+  var results = newSeq[RunResult](specsCopy.len)
+  var pool = RunPool(
+    nextIdx: 0,
+    repoRoot: repoRoot,
+    outDir: outDir,
+    timeoutSec: timeoutSec,
+    specs: addr specsCopy,
+    results: addr results,
+  )
+  initLock(pool.lock)
+  initLock(pool.spawnLock)
+  defer:
+    deinitLock(pool.spawnLock)
+    deinitLock(pool.lock)
 
-  type ActiveRun = object
-    spec: TestSpec
-    procObj: Process
-    logPath: string
-    started: float
-
-  var active: seq[ActiveRun]
-  var nextIdx = 0
-
-  while nextIdx < specs.len or active.len > 0:
-    while active.len < workers and nextIdx < specs.len:
-      let spec = specs[nextIdx]
-      inc nextIdx
-      let binPath = binaryPathFor(outDir, spec)
-      let logPath = logDir / (spec.stem & ".log")
-      var p: Process
-      if spec.fixture.len == 0:
-        let cmd = quoteShell(binPath) & " > " & quoteShell(logPath) & " 2>&1"
-        p = startProcess(cmd, workingDir = repoRoot, options = {poEvalCommand})
-      else:
-        var env = newStringTable()
-        for k, v in envPairs():
-          env[k] = v
-        env["NIMI_TEST_BIN"] = binPath
-        let testDir = repoRoot / parentDir(spec.path)
-        let cmd = spec.fixture & " > " & quoteShell(logPath) & " 2>&1"
-        p = startProcess(cmd, workingDir = testDir, env = env, options = {poEvalCommand})
-      active.add ActiveRun(spec: spec, procObj: p, logPath: logPath,
-                           started: epochTime())
-
-    var still: seq[ActiveRun]
-    var progressed = false
-    let now = epochTime()
-    for item in active:
-      if running(item.procObj):
-        if now - item.started >= float(timeoutSec):
-          try: terminate(item.procObj)
-          except Exception: discard
-          sleep(100)
-          if running(item.procObj):
-            try: kill(item.procObj)
-            except Exception: discard
-          discard waitForExit(item.procObj)
-          close(item.procObj)
-          progressed = true
-          let outText = if fileExists(item.logPath): readFile(item.logPath) else: ""
-          if fileExists(item.logPath): removeFile(item.logPath)
-          let elapsed = epochTime() - item.started
-          let res = RunResult(spec: item.spec, ok: false, timedOut: true,
-                              skippedCases: countSkipped(outText),
-                              durationSec: elapsed, output: outText)
-          echo "[TIMEOUT " & formatFloat(elapsed, ffDecimal, 2) & "s] " & item.spec.path
-          stdout.flushFile()
-          result.add res
-        else:
-          still.add item
-      else:
-        let code = waitForExit(item.procObj)
-        close(item.procObj)
-        progressed = true
-        let outText = if fileExists(item.logPath): readFile(item.logPath) else: ""
-        if fileExists(item.logPath): removeFile(item.logPath)
-        let elapsed = epochTime() - item.started
-        let skipped = countSkipped(outText)
-        let ok = code == 0
-        let skipTag = if skipped > 0: " (" & $skipped & " skipped)" else: ""
-        let statusTag = if ok: "PASS" else: "FAIL"
-        echo "[" & statusTag & " " & formatFloat(elapsed, ffDecimal, 2) & "s] " &
-             item.spec.path & skipTag
-        stdout.flushFile()
-        result.add RunResult(spec: item.spec, ok: ok, timedOut: false,
-                             skippedCases: skipped, durationSec: elapsed,
-                             output: outText)
-    active = still
-    if not progressed and active.len > 0:
-      sleep(10)
+  let workers = max(1, min(maxWorkers, specsCopy.len))
+  var threads = newSeq[Thread[ptr RunPool]](workers)
+  for i in 0 ..< workers:
+    createThread(threads[i], runWorker, addr pool)
+  joinThreads(threads)
+  result = results
 
 proc main() =
   let totalStarted = epochTime()
