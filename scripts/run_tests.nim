@@ -207,29 +207,29 @@ proc compileTestsParallel(nimExe, outDir, target: string,
       if ((i + 1) mod 10 == 0) or (i + 1 == specs.len):
         echo "  compiled " & $(i + 1) & "/" & $specs.len
         stdout.flushFile()
-    return
-  var specsCopy = specs
-  var failed: seq[string]
-  var pool = CompilePool(
-    nextIdx: 0,
-    nimExe: nimExe,
-    outDir: outDir,
-    target: target,
-    specs: addr specsCopy,
-    failed: addr failed,
-  )
-  initLock(pool.lock)
-  initLock(pool.spawnLock)
-  defer:
-    deinitLock(pool.spawnLock)
-    deinitLock(pool.lock)
+  else:
+    var specsCopy = specs
+    var failed: seq[string]
+    var pool = CompilePool(
+      nextIdx: 0,
+      nimExe: nimExe,
+      outDir: outDir,
+      target: target,
+      specs: addr specsCopy,
+      failed: addr failed,
+    )
+    initLock(pool.lock)
+    initLock(pool.spawnLock)
+    defer:
+      deinitLock(pool.spawnLock)
+      deinitLock(pool.lock)
 
-  let workers = max(1, min(maxWorkers, specsCopy.len))
-  var threads = newSeq[Thread[CompileWorkerArg]](workers)
-  for i in 0 ..< workers:
-    createThread(threads[i], compileWorker, CompileWorkerArg(pool: addr pool, slot: i))
-  joinThreads(threads)
-  result = failed
+    let workers = max(1, min(maxWorkers, specsCopy.len))
+    var threads = newSeq[Thread[CompileWorkerArg]](workers)
+    for i in 0 ..< workers:
+      createThread(threads[i], compileWorker, CompileWorkerArg(pool: addr pool, slot: i))
+    joinThreads(threads)
+    result = failed
 
 type
   DrainArg = object

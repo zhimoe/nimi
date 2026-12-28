@@ -283,7 +283,8 @@ proc osFlagsForFile(path: string): string =
   elif "/platform/darwin/" in norm or norm.endsWith("/cg.nim") or
        norm.endsWith("/metal.nim") or "/test_darwin_" in norm or
        norm.startsWith("test_darwin_") or norm.endsWith("/test_metal.nim") or
-       norm.endsWith("/bench_metal_window.nim") or "/shred-metal/" in norm:
+       norm.endsWith("/bench_metal_window.nim") or norm.endsWith("/bench_scene.nim") or
+       "/shred-metal/" in norm:
     "--os:macosx --cpu:arm64"
   else:
     ""
@@ -355,27 +356,27 @@ proc runJobsParallel(jobs: seq[CheckJob], maxWorkers: int): seq[string] =
       if ((i + 1) mod 15 == 0) or (i + 1 == jobs.len):
         echo "  checked " & $(i + 1) & "/" & $jobs.len
         stdout.flushFile()
-    return
-  var jobsCopy = jobs
-  var outcomes = newSeq[CheckOutcome](jobsCopy.len)
-  var pool = CheckPool(nextIdx: 0, jobs: addr jobsCopy, outcomes: addr outcomes)
-  initLock(pool.lock)
-  initLock(pool.spawnLock)
-  defer:
-    deinitLock(pool.spawnLock)
-    deinitLock(pool.lock)
+  else:
+    var jobsCopy = jobs
+    var outcomes = newSeq[CheckOutcome](jobsCopy.len)
+    var pool = CheckPool(nextIdx: 0, jobs: addr jobsCopy, outcomes: addr outcomes)
+    initLock(pool.lock)
+    initLock(pool.spawnLock)
+    defer:
+      deinitLock(pool.spawnLock)
+      deinitLock(pool.lock)
 
-  let workers = max(1, min(maxWorkers, jobsCopy.len))
-  var threads = newSeq[Thread[ptr CheckPool]](workers)
-  for i in 0 ..< workers:
-    createThread(threads[i], checkWorker, addr pool)
-  joinThreads(threads)
+    let workers = max(1, min(maxWorkers, jobsCopy.len))
+    var threads = newSeq[Thread[ptr CheckPool]](workers)
+    for i in 0 ..< workers:
+      createThread(threads[i], checkWorker, addr pool)
+    joinThreads(threads)
 
-  for o in outcomes:
-    if o.code != 0:
-      result.add o.label
-      stderr.writeLine("=== FAIL: " & o.label & " ===")
-      stderr.write(o.output)
+    for o in outcomes:
+      if o.code != 0:
+        result.add o.label
+        stderr.writeLine("=== FAIL: " & o.label & " ===")
+        stderr.write(o.output)
 
 proc buildCheckJob(label, nimExe, flags, filePath: string): CheckJob =
   var args = @[
