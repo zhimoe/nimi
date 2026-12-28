@@ -40,7 +40,7 @@ proc runBuildWindowsCross*(dir, arch: string, portable, installer: bool) =
   let resources = buildWindowsResources(cfg, preferZig = true)
   echo "Cross-building " & cfg.name & " (" & zigTarget & ")…"
   discard runChecked("nim c " & nimCompilerFlags(cfg, release = true) &
-    " --os:windows --cpu:" & arch & " --cc:clang --app:gui" &
+    " --os:windows --cpu:" & arch & " --cc:clang" &
     " --passC:-Os --passL:-Wl,--subsystem,windows --passL:-s" & resources &
     " --clang.exe:" & quoteShell(wrapper) &
     " --clang.linkerexe:" & quoteShell(wrapper) &

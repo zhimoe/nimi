@@ -4,6 +4,8 @@ import std/tables
 
 import ../platform/contract
 
+export MenuRole, parseMenuRole
+
 type
   MenuItemKind* = enum
     miNormal
@@ -14,7 +16,7 @@ type
   MenuItem* = ref object
     label*: string
     kind*: MenuItemKind
-    role*: string
+    role*: MenuRole
     accelerator*: string
     checked*: bool
     enabled*: bool
@@ -25,15 +27,22 @@ type
     items*: seq[MenuItem]
 
 proc menuItem*(label: string, onSelect: proc() = nil,
-               accelerator: string = "", role: string = ""): MenuItem =
+               accelerator: string = "", role: MenuRole = mrNone): MenuItem =
   MenuItem(label: label, kind: miNormal, role: role,
            accelerator: accelerator, enabled: true, onSelect: onSelect)
+
+proc menuItem*(label: string, onSelect: proc() = nil,
+               accelerator: string = "", role: string): MenuItem =
+  menuItem(label, onSelect, accelerator, parseMenuRole(role))
 
 proc separator*(): MenuItem =
   MenuItem(kind: miSeparator, enabled: true)
 
-proc submenu*(label: string, items: seq[MenuItem], role: string = ""): MenuItem =
+proc submenu*(label: string, items: seq[MenuItem], role: MenuRole = mrNone): MenuItem =
   MenuItem(label: label, kind: miSubmenu, submenu: items, role: role, enabled: true)
+
+proc submenu*(label: string, items: seq[MenuItem], role: string): MenuItem =
+  submenu(label, items, parseMenuRole(role))
 
 proc checkItem*(label: string, checked: bool, onSelect: proc() = nil,
                 accelerator: string = ""): MenuItem =
@@ -46,31 +55,31 @@ proc newMenu*(items: seq[MenuItem]): Menu =
 proc defaultMenu*(appName: string): Menu =
   newMenu(@[
     submenu(appName, @[
-      menuItem("About " & appName, role = "about"),
+      menuItem("About " & appName, role = mrAbout),
       separator(),
-      menuItem("Hide " & appName, role = "hide", accelerator = "cmd+h"),
-      menuItem("Hide Others", role = "hideOthers", accelerator = "cmd+alt+h"),
-      menuItem("Show All", role = "showAll"),
+      menuItem("Hide " & appName, role = mrHide, accelerator = "cmd+h"),
+      menuItem("Hide Others", role = mrHideOthers, accelerator = "cmd+alt+h"),
+      menuItem("Show All", role = mrShowAll),
       separator(),
-      menuItem("Quit " & appName, role = "quit", accelerator = "cmd+q"),
+      menuItem("Quit " & appName, role = mrQuit, accelerator = "cmd+q"),
     ]),
     submenu("File", @[
-      menuItem("Close", role = "close", accelerator = "cmd+w"),
+      menuItem("Close", role = mrClose, accelerator = "cmd+w"),
     ]),
     submenu("Edit", @[
-      menuItem("Undo", role = "undo", accelerator = "cmd+z"),
-      menuItem("Redo", role = "redo", accelerator = "shift+cmd+z"),
+      menuItem("Undo", role = mrUndo, accelerator = "cmd+z"),
+      menuItem("Redo", role = mrRedo, accelerator = "shift+cmd+z"),
       separator(),
-      menuItem("Cut", role = "cut", accelerator = "cmd+x"),
-      menuItem("Copy", role = "copy", accelerator = "cmd+c"),
-      menuItem("Paste", role = "paste", accelerator = "cmd+v"),
-      menuItem("Select All", role = "selectAll", accelerator = "cmd+a"),
+      menuItem("Cut", role = mrCut, accelerator = "cmd+x"),
+      menuItem("Copy", role = mrCopy, accelerator = "cmd+c"),
+      menuItem("Paste", role = mrPaste, accelerator = "cmd+v"),
+      menuItem("Select All", role = mrSelectAll, accelerator = "cmd+a"),
     ]),
     submenu("Window", @[
-      menuItem("Minimize", role = "minimize", accelerator = "cmd+m"),
-      menuItem("Zoom", role = "zoom"),
+      menuItem("Minimize", role = mrMinimize, accelerator = "cmd+m"),
+      menuItem("Zoom", role = mrZoom),
       separator(),
-      menuItem("Bring All to Front", role = "bringAllToFront"),
+      menuItem("Bring All to Front", role = mrBringAllToFront),
     ]),
   ])
 

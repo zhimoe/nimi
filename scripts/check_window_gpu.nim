@@ -1,14 +1,19 @@
 ## Real window, resize, forced CPU, recovery, and recreation.
 import std/[os, strutils]
 import nimi
+import nimi/platform/contract
 import nimi/render/[gpu, presenter]
+import nimi/scene/scene
 
 when defined(macosx):
   import nimi/render/metal
   let probe = newMetalSceneRenderer()
-  if probe.error == "no Metal device" and getEnv("GITHUB_ACTIONS") == "true":
-    echo "::warning::Runner has no Metal device. Hardware check requires a local Mac."
-    quit(0)
+  if probe.error == "no Metal device":
+    if getEnv("NIMI_ALLOW_NO_GPU") == "1":
+      echo "::warning::Runner has no Metal device; skipped (exit 77)."
+      quit(77)
+    stderr.writeLine("Metal GPU check failed: no Metal device")
+    quit(1)
   doAssert probe.ok, probe.error
   probe.close()
 

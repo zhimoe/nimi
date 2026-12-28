@@ -26,6 +26,7 @@ typedef struct NimiWebResource {
     int64_t content_length;
     const char *mime;
     const char *content_range;
+    const char *cors_origin;
     int status;
     int accept_ranges;
 } NimiWebResource;
@@ -40,7 +41,8 @@ typedef struct NimiWebView2Callbacks {
     void (*error)(void *context, char *text);
     void (*finalized)(void *context);
     int (*serve_resource)(void *context, char *path, char *http_method,
-                          char *range_header, NimiWebResource *out_res);
+                          char *range_header, char *origin_header,
+                          NimiWebResource *out_res);
     void (*free_resource)(NimiWebResource *res);
     void *context;
 } NimiWebView2Callbacks;
@@ -57,6 +59,7 @@ void nimi_webview2_focus(NimiWebView2 *view);
 void nimi_webview2_load_html(NimiWebView2 *view, const wchar_t *html,
                              const wchar_t *base_url);
 void nimi_webview2_load_url(NimiWebView2 *view, const wchar_t *url);
+void nimi_webview2_set_bridge(NimiWebView2 *view, const wchar_t *bridge_script);
 void nimi_webview2_eval(NimiWebView2 *view, const wchar_t *js);
 int32_t nimi_webview2_eval_async(NimiWebView2 *view, uintptr_t request,
                                  const wchar_t *params_json, NimiEvalDone done);

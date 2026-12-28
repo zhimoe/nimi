@@ -3,7 +3,7 @@
 
 import std/strutils
 
-import ../contract
+import ../[contract, firewall]
 import ./[objc, types]
 
 const NimiDesktopObserverClass = "NimiDesktopObserver"
@@ -88,12 +88,14 @@ proc themeSnapshot(): PlatformTheme =
       result.accentB = float32(b)
 
 proc screenParamsChanged(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  if gState != nil and displayHandler != nil:
-    displayHandler()
+  ffiFirewall("darwin.desktop.screenParams"):
+    if gState != nil and displayHandler != nil:
+      displayHandler()
 
 proc appearanceChanged(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  if gState != nil and themeHandler != nil:
-    themeHandler()
+  ffiFirewall("darwin.desktop.appearance"):
+    if gState != nil and themeHandler != nil:
+      themeHandler()
 
 proc observerClass(): Id =
   registerClass(NimiDesktopObserverClass, loadClass("NSObject"), [

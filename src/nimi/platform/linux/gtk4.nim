@@ -1,16 +1,13 @@
-## GTK4 + WebKitGTK 6.0 Linux backend (A0-A4).
+## GTK4 + WebKitGTK 6.0 Linux backend.
 ## Native-only apps never load WebKitGTK 6.0 or libsoup 3.
 
 when not defined(linux):
   {.error: "The Linux GTK4 backend requires Linux".}
 
-when not defined(nimiCpuOnly): import ../../render/presenter
 import std/[tables, unicode]
 import ./[instance, shortcuts, nowplaying]
-import ./[ffi_core, ffi_gtk4, gtk4_desktop, gtk4_webview, login, tray_sni]
+import ./[ffi_glib, ffi_gtk4, gtk4_desktop, gtk4_webview, login, tray_sni]
 import ../[contract, desktopdata, unsupported]
-import ../../scene/scene
-import ../../render/cairo
 
 export requireLibrary, requireSymbol, verifyGtk4Version, initGtk4,
   webLoaded, tryWeb6, dmabufBuilderAvailable,
@@ -32,7 +29,8 @@ type
     handler*: WindowHandler
     messageId: culong
     onMessage*: proc(message: string)
-    scene*: Scene
+    width*, height*: int
+    onDraw*: proc(cr: pointer, width, height: float32) {.closure.}
     frames*: int
     tickId: cuint
     lastTick, interval: int64
@@ -41,6 +39,7 @@ type
     consumeActivation, swallowed: bool
     lastX*, lastY*: float32
     menuActions*: seq[Gtk4MenuAction]
+    popupActions*: seq[Gtk4MenuAction]
     onKey*: proc(key: uint32): bool
     onPress*: proc(x, y: float64)
 
@@ -59,7 +58,7 @@ include ./keyboard
 proc connect(obj: pointer, name: cstring, fn: pointer, w: SceneWindow) =
   discard g_signal_connect_data(obj, name, fn, cast[pointer](w), nil, 0)
 
-# --- IME (A3) --------------------------------------------------------------
+# --- IME -------------------------------------------------------------------
 
 proc updateImeCursor(w: SceneWindow) =
   if w == nil or w.imeContext == nil or w.closed: return
@@ -167,14 +166,16 @@ proc onImeDeleteSurrounding(ctx: pointer, offset, nChars: cint, data: pointer): 
   0
 
 proc onFocusEnter(ctrl, data: pointer) {.cdecl.} =
-  let w = cast[SceneWindow](data)
-  if w != nil and not w.closed and w.imeContext != nil:
-    gtk_im_context_focus_in(w.imeContext)
+  guardedGtk4:
+    let w = cast[SceneWindow](data)
+    if w != nil and not w.closed and w.imeContext != nil:
+      gtk_im_context_focus_in(w.imeContext)
 
 proc onFocusLeave(ctrl, data: pointer) {.cdecl.} =
-  let w = cast[SceneWindow](data)
-  if w != nil and not w.closed and w.imeContext != nil:
-    gtk_im_context_focus_out(w.imeContext)
+  guardedGtk4:
+    let w = cast[SceneWindow](data)
+    if w != nil and not w.closed and w.imeContext != nil:
+      gtk_im_context_focus_out(w.imeContext)
 
 proc attachIme(w: SceneWindow, keysCtrl: pointer) =
   let ctx = gtk_im_multicontext_new()
@@ -193,7 +194,7 @@ proc attachIme(w: SceneWindow, keysCtrl: pointer) =
   connect(focus, "leave", cast[pointer](onFocusLeave), w)
   gtk_widget_add_controller(w.area, focus)
 
-# --- Drag-and-Drop (A3) ----------------------------------------------------
+# --- Drag-and-Drop ---------------------------------------------------------
 
 proc onDropValue(target, value: pointer, x, y: cdouble, data: pointer): cint {.cdecl.} =
   guardedGtk4:
@@ -231,20 +232,24 @@ proc attachDropTarget(w: SceneWindow, widget: pointer) =
   connect(target, "drop", cast[pointer](onDropValue), w)
   gtk_widget_add_controller(widget, target)
 
-# --- Drawing & Input Controllers (A1) --------------------------------------
+# --- Drawing & Input Controllers -------------------------------------------
 
 proc paint(area, cr: pointer, width, height: cint, data: pointer) {.cdecl.} =
   guardedGtk4:
     let w = cast[SceneWindow](data)
-    w.scene.width = width.float32
-    w.scene.height = height.float32
-    if w.handler.surface.draw != nil:
-      template draw() = w.handler.surface.draw(cr, width.float32, height.float32)
-      when not defined(nimiCpuOnly):
-        withDestination(w.picture, cr, gtk_widget_get_scale_factor(area)): draw()
-      else: draw()
-    else:
-      drawScene(cr, w.scene)
+    w.width = int(width)
+    w.height = int(height)
+    let surface = w.handler.surface
+    if surface.drawTarget != nil:
+      let targetHandle = when not defined(nimiCpuOnly): w.picture else: pointer(nil)
+      surface.drawTarget(
+        SurfaceTarget(handle: targetHandle, context: cr,
+                      scale: max(1'f32, float32(gtk_widget_get_scale_factor(area)))),
+        width.float32, height.float32)
+    elif surface.draw != nil:
+      surface.draw(cr, width.float32, height.float32)
+    elif w.onDraw != nil:
+      w.onDraw(cr, width.float32, height.float32)
     updateImeCursor(w)
     inc w.frames
 
@@ -353,65 +358,65 @@ proc onActiveChanged(win, pspec, data: pointer) {.cdecl.} =
 proc close*(w: SceneWindow)
 
 proc requestClose(win, data: pointer): cint {.cdecl.} =
-  let w = cast[SceneWindow](data)
-  let h = w.handler
   guardedGtk4:
-    if h.shouldClose == nil or h.shouldClose(h.windowId): w.close()
+    let w = cast[SceneWindow](data)
+    if w != nil:
+      let h = w.handler
+      if h.shouldClose == nil or h.shouldClose(h.windowId): w.close()
   return 1
 
-# --- Window Menus & Roles (A3) ---------------------------------------------
+# --- Window Menus & Roles --------------------------------------------------
 
-proc invokeRole(target: SceneWindow, role: string) =
+proc invokeRole(target: SceneWindow, role: MenuRole) =
   let w = if target != nil and not target.closed: target else: lastFocused
   case role
-  of "quit":
+  of mrNone: discard
+  of mrQuit:
     if appHandler.quitRequested != nil and not appHandler.quitRequested():
       return
     quitting = true
-  of "close":
+  of mrClose:
     if w != nil and not w.closed:
       if w.handler.shouldClose == nil or w.handler.shouldClose(w.handler.windowId):
         w.close()
-  of "minimize":
+  of mrMinimize:
     if w != nil and not w.closed:
       w.minimized = true
       gtk_window_minimize(w.window)
-  of "zoom":
+  of mrZoom:
     if w != nil and not w.closed:
       if gtk_window_is_maximized(w.window) != 0: gtk_window_unmaximize(w.window)
       else: gtk_window_maximize(w.window)
-  of "fullscreen":
+  of mrFullScreen:
     if w != nil and not w.closed:
       if gtk_window_is_fullscreen(w.window) != 0: gtk_window_unfullscreen(w.window)
       else: gtk_window_fullscreen(w.window)
-  of "hide":
+  of mrHide:
     if w != nil and not w.closed: gtk_widget_set_visible(w.window, 0)
-  of "hideOthers":
+  of mrHideOthers:
     for item in liveWindows:
       if item != w and not item.closed: gtk_widget_set_visible(item.window, 0)
-  of "showAll", "bringAllToFront":
+  of mrShowAll, mrBringAllToFront:
     for item in liveWindows:
       if not item.closed: gtk_window_present(item.window)
     if w != nil and not w.closed: gtk_window_present(w.window)
-  of "about":
+  of mrAbout:
     let parent = if w != nil and not w.closed: w.window else: nil
     discard gtk4MessageDialog(parent, "About", appName & "\n\nBuilt with Nimi", @["OK"])
-  of "undo":
+  of mrUndo:
     if w != nil and w.handler.surface.undo != nil: w.handler.surface.undo()
-  of "redo":
+  of mrRedo:
     if w != nil and w.handler.surface.redo != nil: w.handler.surface.redo()
-  of "cut":
+  of mrCut:
     if w != nil and w.handler.surface.cut != nil: w.handler.surface.cut()
-  of "copy":
+  of mrCopy:
     if w != nil and w.handler.surface.copy != nil: w.handler.surface.copy()
-  of "paste":
+  of mrPaste:
     if w != nil and w.handler.surface.paste != nil: w.handler.surface.paste()
-  of "selectAll":
+  of mrSelectAll:
     if w != nil and w.handler.surface.selectAll != nil: w.handler.surface.selectAll()
-  of "delete":
+  of mrDelete:
     if w != nil and w.handler.surface.keyDown != nil: w.handler.surface.keyDown("delete", 0)
-  else:
-    discard
 
 proc installWindowMenu(w: SceneWindow) =
   if w == nil or w.closed or w.box == nil: return
@@ -421,9 +426,9 @@ proc installWindowMenu(w: SceneWindow) =
   w.menuActions.setLen(0)
   gtk_widget_insert_action_group(w.window, "win", nil)
   if currentMenu.items.len == 0: return
-  let captured = w
+  let captured {.cursor.} = w
   let (model, group) = buildGtk4MenuModel(currentMenu, "win", currentMenuHandler,
-    proc(role: string) = invokeRole(captured, role), w.menuActions)
+    proc(role: MenuRole) = invokeRole(captured, role), w.menuActions)
   gtk_widget_insert_action_group(w.window, "win", group)
   let bar = gtk_popover_menu_bar_new_from_model(model)
   g_object_unref(model)
@@ -434,16 +439,19 @@ proc installWindowMenu(w: SceneWindow) =
 
 # --- Public SceneWindow API ------------------------------------------------
 
-proc openScene*(title: string, scene: sink Scene): SceneWindow =
+proc openSurface*(title: string, width, height: int,
+                  onDraw: proc(cr: pointer, width, height: float32) {.closure.} = nil): SceneWindow =
   initGtk4()
   result = SceneWindow(
     window: gtk_window_new(),
     box: gtk_box_new(GtkOrientationVertical, 0),
     area: gtk_drawing_area_new(),
-    scene: scene)
+    width: max(1, width),
+    height: max(1, height),
+    onDraw: onDraw)
   GC_ref(result)
   gtk_window_set_title(result.window, title.cstring)
-  gtk_window_set_default_size(result.window, result.scene.width.cint, result.scene.height.cint)
+  gtk_window_set_default_size(result.window, result.width.cint, result.height.cint)
   gtk_widget_set_hexpand(result.area, 1)
   gtk_widget_set_vexpand(result.area, 1)
   gtk_widget_set_focusable(result.area, 1)
@@ -491,19 +499,6 @@ proc redraw*(w: SceneWindow) =
 proc resize*(w: SceneWindow, width, height: int) =
   if not w.closed: gtk_window_set_default_size(w.window, width.cint, height.cint)
 
-proc scaleFactor*(w: SceneWindow): int =
-  if w == nil or w.closed or w.window == nil: 1
-  else: max(1, int(gtk_widget_get_scale_factor(w.window)))
-
-proc received(manager, value, data: pointer) {.cdecl.} =
-  guardedGtk4:
-    let w = cast[SceneWindow](data)
-    if w.closed or w.onMessage == nil: return
-    let raw = jsc_value_to_string(value)
-    if raw != nil:
-      defer: g_free(raw)
-      w.onMessage($raw)
-
 proc evaluate*(w: SceneWindow, script: string) =
   if w.closed: return
   if w.webHost != nil:
@@ -518,17 +513,20 @@ proc stopTicks*(w: SceneWindow) =
     w.tickId = 0
 
 proc tick(widget, clock, data: pointer): cint {.cdecl.} =
-  let w = cast[SceneWindow](data)
-  let now = gdk_frame_clock_get_frame_time(clock)
-  let elapsed = now - w.lastTick
-  if w.lastTick == 0 or elapsed + 500 >= w.interval:
-    let dt = if w.lastTick == 0: w.interval else: elapsed
-    w.lastTick = now
-    let h = w.handler
-    guardedGtk4:
+  var keep = cint(0)
+  guardedGtk4:
+    let w = cast[SceneWindow](data)
+    if w == nil or w.closed: return 0
+    let now = gdk_frame_clock_get_frame_time(clock)
+    let elapsed = now - w.lastTick
+    if w.lastTick == 0 or elapsed + 500 >= w.interval:
+      let dt = if w.lastTick == 0: w.interval else: elapsed
+      w.lastTick = now
+      let h = w.handler
       if h.frame != nil: h.frame(h.windowId, now.float64 / 1e6, dt.float64 / 1e6)
-    w.redraw()
-  return cint(not w.closed and w.tickId != 0)
+      w.redraw()
+    keep = cint(not w.closed and w.tickId != 0)
+  keep
 
 proc startTicks*(w: SceneWindow, fps: int) =
   if w.closed: return
@@ -536,31 +534,6 @@ proc startTicks*(w: SceneWindow, fps: int) =
   w.interval = 1_000_000 div clamp(fps, 1, 240)
   w.lastTick = 0
   w.tickId = gtk_widget_add_tick_callback(w.window, tick, cast[pointer](w), nil)
-
-proc showHtml*(w: SceneWindow, html: string) =
-  ## For trusted local test content only. Reuse the manager on subsequent loads.
-  if w.closed: return
-  initWeb6()
-  if w.view == nil:
-    w.view = webkit_web_view_new()
-    gtk_widget_set_hexpand(w.view, 1)
-    gtk_widget_set_vexpand(w.view, 1)
-    if w.area != nil and w.box != nil:
-      when not defined(nimiCpuOnly):
-        presenter.detach(w.picture)
-        w.picture = nil
-        gtk_box_remove(w.box, w.overlay)
-      else: gtk_box_remove(w.box, w.area)
-      w.area = nil
-      gtk_box_append(w.box, w.view)
-    else:
-      gtk_window_set_child(w.window, w.view)
-    w.manager = webkit_web_view_get_user_content_manager(w.view)
-    w.messageId = g_signal_connect_data(w.manager, "script-message-received::nimi",
-      cast[pointer](received), cast[pointer](w), nil, 0)
-    if webkit_user_content_manager_register_script_message_handler(w.manager, "nimi", nil) == 0:
-      raise newException(BackendError, "WebKitGTK: cannot register nimi channel")
-  webkit_web_view_load_html(w.view, html.cstring, nil)
 
 proc postGtk4*(callback: GSourceFunc, data: pointer = nil) {.gcsafe.} =
   ## After initGtk4, queue a C callback from another thread. Return 0 to remove.
@@ -590,11 +563,15 @@ proc close*(w: SceneWindow) =
       gtk_widget_unparent(w.popup)
       w.popup = nil
     w.onMessage = nil
+    w.onDraw = nil
     w.onPress = nil
     w.onKey = nil
     w.menuActions.setLen(0)
+    w.popupActions.setLen(0)
     when not defined(nimiCpuOnly):
-      if w.picture != nil: presenter.detach(w.picture)
+      if w.picture != nil and w.handler.surface.detach != nil:
+        w.handler.surface.detach(w.picture)
+      w.picture = nil
     gtk_window_destroy(w.window)
     w.window = nil
     w.box = nil
@@ -635,7 +612,7 @@ proc createWindow(opts: PlatformWindowOptions, h: WindowHandler): NativeWindow =
   let height = max(1, opts.height)
   var w: SceneWindow
   if opts.content:
-    w = openScene(opts.title, Scene(width: width.float32, height: height.float32))
+    w = openSurface(opts.title, width, height)
     w.handler = h
     w.consumeActivation = opts.consumeActivationClick
     if opts.acceptDrops:
@@ -650,7 +627,8 @@ proc createWindow(opts: PlatformWindowOptions, h: WindowHandler): NativeWindow =
       manager: webHost.manager,
       webHost: webHost,
       handler: h,
-      scene: Scene(width: width.float32, height: height.float32))
+      width: width,
+      height: height)
     GC_ref(w)
     gtk_window_set_title(w.window, opts.title.cstring)
     gtk_window_set_default_size(w.window, width.cint, height.cint)
@@ -681,13 +659,13 @@ proc createWindow(opts: PlatformWindowOptions, h: WindowHandler): NativeWindow =
   result.setSize = proc(width, height: int) = w.resize(width, height)
   result.getSize = proc(width, height: var int) =
     if w.closed or w.window == nil:
-      width = w.scene.width.int
-      height = w.scene.height.int
+      width = w.width
+      height = w.height
     else:
       let cw = int(gtk_widget_get_width(w.window))
       let ch = int(gtk_widget_get_height(w.window))
-      width = if cw > 0: cw else: w.scene.width.int
-      height = if ch > 0: ch else: w.scene.height.int
+      width = if cw > 0: cw else: w.width
+      height = if ch > 0: ch else: w.height
   result.setResizable = proc(value: bool) =
     if not w.closed: gtk_window_set_resizable(w.window, cint(value))
   result.show = proc() =
@@ -738,9 +716,10 @@ proc createWindow(opts: PlatformWindowOptions, h: WindowHandler): NativeWindow =
       gtk_widget_unparent(w.popup)
       w.popup = nil
     var actions: seq[Gtk4MenuAction]
+    let captured {.cursor.} = w
     let (model, group) = buildGtk4MenuModel(menu, "popup", mh,
-      proc(role: string) = invokeRole(w, role), actions)
-    w.menuActions.add actions
+      proc(role: MenuRole) = invokeRole(captured, role), actions)
+    w.popupActions = actions
     let pop = gtk_popover_menu_new_from_model(model)
     g_object_unref(model)
     if pop != nil:
@@ -753,7 +732,9 @@ proc createWindow(opts: PlatformWindowOptions, h: WindowHandler): NativeWindow =
       w.popup = pop
     g_object_unref(group)
 
-  # WebView methods (A2)
+  # WebView methods
+  result.updatePageTrust = proc(trust: PageTrust) =
+    if w.webHost != nil: w.webHost.updatePageTrust(trust)
   result.loadHTML = proc(html: string, baseURL: string) =
     if w.webHost != nil: w.webHost.loadHtml(html, baseURL)
   result.loadURL = proc(url: string) =

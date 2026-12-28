@@ -7,6 +7,9 @@ import ./gpu
 when defined(linux):
   import ./cairo
   proc raster(s: Scene): seq[uint8] = renderSceneToPixels(s).pixels
+elif defined(macosx):
+  import ./cg
+  proc raster(s: Scene): seq[uint8] = renderSceneToPixels(s).pixels
 elif defined(windows):
   import ./gdi
   proc openDc(w,h: cint, owner, bits: ptr pointer): pointer {.cdecl, importc: "nimi_sprite_dc".}

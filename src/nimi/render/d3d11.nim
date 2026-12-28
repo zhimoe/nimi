@@ -5,11 +5,12 @@
 when not defined(windows):
   {.error: "D3D11 renderer requires Windows".}
 
-import std/[monotimes, times]
+import std/[monotimes, os, strutils, times]
 import ../scene/scene
 import ./sprites
 import ./[gpu, rectbatch]
 
+const d3dHeader = (currentSourcePath.parentDir / "d3d11_reference.h").replace('\\', '/')
 {.compile: "d3d11_reference.c".}
 {.passL: "-ld3d11 -ldxguid".}
 
@@ -17,15 +18,20 @@ const
   DxgiErrorDeviceRemoved = cint(-2005270523) # 0x887A0005
   DxgiErrorDeviceReset = cint(-2005270521)   # 0x887A0007
 
-proc nimi_d3d_dcomp_probe(): cint {.importc, cdecl.}
+proc nimi_d3d_dcomp_probe(): cint {.importc, cdecl, header: d3dHeader.}
 proc nimi_d3d_reference(width, height: uint32, clear, items: pointer,
-                        count: uint32, outPixels: pointer): cint {.importc, cdecl.}
-proc nimi_d3d_render_primitives(width, height: uint32, clear, items: pointer,
-                                count, draws: uint32, outPixels: pointer,
-                                forceWarp: cint, usedWarpOut: ptr cint): cint {.importc, cdecl.}
+                        count: uint32, outPixels: pointer): cint {.importc, cdecl, header: d3dHeader.}
+proc nimi_d3d_context_init(existingDevice: pointer, forceWarp: cint,
+                           usedWarpOut: ptr cint): pointer {.importc, cdecl, header: d3dHeader.}
+proc nimi_d3d_context_destroy(ctx: pointer) {.importc, cdecl, header: d3dHeader.}
+proc nimi_d3d_context_check_alive(ctx: pointer): cint {.importc, cdecl, header: d3dHeader.}
+proc nimi_d3d_context_draw(ctx, targetBuffer: pointer, width, height: uint32,
+                           clear, items: pointer, count, draws: uint32,
+                           outPixels: pointer): cint {.importc, cdecl, header: d3dHeader.}
 
 type
-  D3D11SceneRenderer* = ref object
+  D3D11SceneRendererObj = object
+    ctx: pointer
     forceWarp*: bool
     dcompAvailable*: bool
     scale*: float32
@@ -34,11 +40,38 @@ type
     lastPixels: seq[uint8]
     stats*: GpuFrameStats
 
+  D3D11SceneRenderer* = ref D3D11SceneRendererObj
+
+proc `=destroy`(r: D3D11SceneRendererObj) =
+  if r.ctx != nil:
+    nimi_d3d_context_destroy(r.ctx)
+
+proc close*(r: D3D11SceneRenderer) =
+  if r == nil: return
+  if r.ctx != nil:
+    nimi_d3d_context_destroy(r.ctx)
+    r.ctx = nil
+  r.hasPrevScene = false
+  r.lastPixels.setLen(0)
+
+proc ensureD3DContext(r: D3D11SceneRenderer): bool =
+  if r == nil: return false
+  if r.ctx != nil and nimi_d3d_context_check_alive(r.ctx) == 0:
+    return true
+  if r.ctx != nil:
+    nimi_d3d_context_destroy(r.ctx)
+    r.ctx = nil
+  var usedWarp: cint = 0
+  r.ctx = nimi_d3d_context_init(nil, cint(r.forceWarp), addr usedWarp)
+  r.ctx != nil and nimi_d3d_context_check_alive(r.ctx) == 0
+
 proc newD3D11SceneRenderer*(forceWarp = false): D3D11SceneRenderer =
-  D3D11SceneRenderer(
+  result = D3D11SceneRenderer(
     forceWarp: forceWarp or forceSoftwareRender(),
     dcompAvailable: nimi_d3d_dcomp_probe() != 0,
     scale: 1.0'f32)
+  if not forceSoftwareRender():
+    discard result.ensureD3DContext()
 
 proc renderOffscreen*(r: D3D11SceneRenderer, s: Scene,
                       pixels: var seq[uint8]): GpuErrorKind =
@@ -66,12 +99,13 @@ proc renderOffscreen*(r: D3D11SceneRenderer, s: Scene,
     return geUnsupportedScene
   pixels.setLen(w * h * 4)
   var clearColor = s.clear
-  var usedWarp: cint = 0
   let pPtr = if prims.len > 0: addr prims[0] else: nil
-  var hr = nimi_d3d_render_primitives(
-    w.uint32, h.uint32, addr clearColor, pPtr, prims.len.uint32, draws,
-    addr pixels[0], cint(r.forceWarp), addr usedWarp)
-  if hr != 0:
+  var hr: cint = -1
+  if r.ensureD3DContext():
+    hr = nimi_d3d_context_draw(
+      r.ctx, nil, w.uint32, h.uint32, addr clearColor, pPtr,
+      prims.len.uint32, draws, addr pixels[0])
+  if hr != 0 and hr != DxgiErrorDeviceRemoved and hr != DxgiErrorDeviceReset:
     # Fallback to ClearView solid batch if d3dcompiler_47.dll is unavailable.
     var solid: seq[SolidRect]
     if solidBatch(s, solid):
@@ -79,7 +113,7 @@ proc renderOffscreen*(r: D3D11SceneRenderer, s: Scene,
       hr = nimi_d3d_reference(w.uint32, h.uint32, addr clearColor, sPtr,
                               solid.len.uint32, addr pixels[0])
   if hr == DxgiErrorDeviceRemoved or hr == DxgiErrorDeviceReset:
-    r.hasPrevScene = false
+    r.close()
     r.stats.path = rpCpuFallback
     r.stats.fallbackReason = "DXGI device lost"
     return geDeviceLost
@@ -114,10 +148,10 @@ proc toGpuRenderer*(r: D3D11SceneRenderer): GpuRenderer =
       r.scale = scale
       r.hasPrevScene = false,
     handleDeviceLost: proc(): bool =
-      r.hasPrevScene = false
-      r.lastPixels.setLen(0)
-      true,
+      if r == nil: return false
+      r.close()
+      r.ensureD3DContext(),
     lastStats: proc(): GpuFrameStats = r.stats,
     close: proc() =
-      r.hasPrevScene = false
-      r.lastPixels.setLen(0))
+      if r != nil:
+        r.close())

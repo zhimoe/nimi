@@ -60,6 +60,22 @@ proc freeRawTaskResult(res: var RawTaskResult) {.nimcall, gcsafe.} =
   freeSharedBytes(res.value)
   freeSharedBytes(res.error)
 
+proc sendRawTaskRequest(q: var SharedQueue[RawTaskRequest],
+                        req: sink RawTaskRequest): bool {.gcsafe.} =
+  var copy = req
+  if not q.send(copy):
+    freeRawTaskRequest(copy)
+    return false
+  true
+
+proc sendRawTaskResult(q: var SharedQueue[RawTaskResult],
+                       res: sink RawTaskResult): bool {.gcsafe.} =
+  var copy = res
+  if not q.send(copy):
+    freeRawTaskResult(copy)
+    return false
+  true
+
 proc isCancelled*(context: TaskContext): bool {.inline.} =
   context.control != nil and context.control[].load()
 
@@ -68,18 +84,18 @@ proc newControl(): ptr Atomic[bool] =
   result[].store(false)
 
 proc workerMain(shared: ptr Shared) {.thread.} =
+  defer:
+    discard shared.finished.fetchAdd(1)
   while true:
     var request: RawTaskRequest
     if not shared.requests.recv(request):
-      discard shared.finished.fetchAdd(1)
       break
     if request.work == nil:
       freeRawTaskRequest(request)
-      discard shared.finished.fetchAdd(1)
       break
     let input = takeSharedString(request.input)
     if request.control != nil and request.control[].load():
-      shared.results.send(RawTaskResult(
+      discard sendRawTaskResult(shared.results, RawTaskResult(
         id: request.id,
         error: toSharedBytes("Task cancelled")))
       if shared.wakeMain:
@@ -90,7 +106,10 @@ proc workerMain(shared: ptr Shared) {.thread.} =
       value = request.work(input, TaskContext(control: request.control))
     except CatchableError as err:
       error = err.msg
-    shared.results.send(RawTaskResult(
+    except Exception as err:
+      value = ""
+      error = $err.name & ": " & err.msg
+    discard sendRawTaskResult(shared.results, RawTaskResult(
       id: request.id,
       value: toSharedBytes(value),
       error: toSharedBytes(error)))
@@ -129,8 +148,12 @@ proc submit*(executor: TaskExecutor, input: string, work: TaskWork,
   else:
     executor.pending[result] = Pending(callback: callback, control: control)
   inc executor.outstanding
-  executor.shared.requests.send(RawTaskRequest(
-    id: result, input: toSharedBytes(input), work: work, control: control))
+  if not sendRawTaskRequest(executor.shared.requests, RawTaskRequest(
+      id: result, input: toSharedBytes(input), work: work, control: control)):
+    dec executor.outstanding
+    executor.pending.del(result)
+    deallocShared(control)
+    return 0
 
 proc cancel*(executor: TaskExecutor, id: uint64) =
   ## Suppresses delivery and asks the worker to stop. Capacity is released

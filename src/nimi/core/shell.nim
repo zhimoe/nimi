@@ -19,7 +19,43 @@ when defined(windows):
       winShellExecuteW(nil, op, file, nil, nil, 1) > 32
 
   proc quoteCmdArg(s: string): string =
-    "\"" & s.replace("\"", "\"\"") & "\""
+    var bs = 0
+    result = "\""
+    for ch in s:
+      if ch == '\\':
+        inc bs
+        result.add ch
+      else:
+        bs = 0
+        result.add ch
+    for _ in 0 ..< bs:
+      result.add '\\'
+    result.add '"'
+
+proc isSafeCmdBatchArg*(s: string): bool =
+  ## Reject characters that `cmd.exe` expands or interprets even inside quotes
+  ## (defense against CVE-2024-24576 / batch argument injection).
+  for ch in s:
+    if ord(ch) < 0x20 or ch in {'"', '%', '!', '&', '|', '<', '>', '^'}:
+      return false
+  true
+
+proc formatEditorArgs*(path: string, line: int = 1, col: int = 1,
+                       editorArgs: openArray[string] = []): seq[string] =
+  var replaced = false
+  for raw in editorArgs:
+    if "{file}" in raw or "{line}" in raw or "{col}" in raw:
+      result.add raw
+        .replace("{file}", path)
+        .replace("{line}", $max(1, line))
+        .replace("{col}", $max(1, col))
+      replaced = true
+    else:
+      result.add raw
+  if not replaced:
+    if path.startsWith("-") and "--" notin result:
+      result.add "--"
+    result.add path
 
 var
   procLock: Lock
@@ -133,23 +169,18 @@ proc openInEditor*(path: string, line: int = 1, col: int = 1,
     return false
   let cmd = editorCommand.strip()
   if cmd.len > 0:
-    var args: seq[string]
-    var replaced = false
-    for raw in editorArgs:
-      if "{file}" in raw or "{line}" in raw or "{col}" in raw:
-        args.add raw
-          .replace("{file}", path)
-          .replace("{line}", $max(1, line))
-          .replace("{col}", $max(1, col))
-        replaced = true
-      else:
-        args.add raw
-    if not replaced:
-      args.add path
+    let args = formatEditorArgs(path, line, col, editorArgs)
     when defined(windows):
       let resolved = if fileExists(cmd): cmd else: findExe(cmd)
       let low = resolved.toLowerAscii()
       if low.endsWith(".cmd") or low.endsWith(".bat"):
+        var safe = isSafeCmdBatchArg(resolved)
+        for a in args:
+          if not isSafeCmdBatchArg(a):
+            safe = false
+            break
+        if not safe:
+          return openPath(path)
         var parts = @[quoteCmdArg(resolved)]
         for a in args:
           parts.add quoteCmdArg(a)

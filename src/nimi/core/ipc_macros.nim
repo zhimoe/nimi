@@ -191,31 +191,41 @@ macro bindService*(instance: typed, procs: varargs[typed]): untyped =
     callNode.add ident("inst")
 
     var argIndex = 0
+    var requiredArgs = 0
     for i in 2 ..< formal.len:
       let rawParamType = formal[i][^2]
       let paramType = typeNode(rawParamType)
+      let isOpt = rawParamType.kind == nnkBracketExpr and
+                  rawParamType.len == 2 and
+                  typeName(rawParamType[0]) in ["Option", "options.Option"]
       let tsParam = resolveTsTypeAndEmitSchemas(rawParamType, schemaRegs, visited)
       for j in 0 ..< formal[i].len - 2:
         let paramName = formal[i][j].strVal
         let decodeInst = newTree(nnkBracketExpr, bindSym"decodeArg", paramType)
-        let argNode = newCall(bindSym"argAt", ident("args"), newLit(argIndex))
+        let argNode = newCall(bindSym"argAt", ident("args"), newLit(argIndex),
+                              newLit(isOpt))
         callNode.add newCall(decodeInst, argNode)
         paramDefs.add newTree(nnkObjConstr, bindSym"ParamDef",
           newTree(nnkExprColonExpr, ident("name"), newLit(paramName)),
           newTree(nnkExprColonExpr, ident("typ"), newLit(typeName(rawParamType))),
           newTree(nnkExprColonExpr, ident("tsType"), newLit(tsParam)))
         inc argIndex
+        if not isOpt:
+          requiredArgs = argIndex
 
     let isVoid = retType.kind == nnkEmpty or retType.repr == "void"
     let tsRet = if isVoid: "void"
                 else: resolveTsTypeAndEmitSchemas(retType, schemaRegs, visited)
+    let fullMethodName = serviceName & "." & procName
+    let checkArgsStmt = newCall(bindSym"requireArgCount", newLit(fullMethodName),
+                                ident("args"), newLit(requiredArgs))
     let body =
       if isVoid:
-        newStmtList(callNode, newCall(bindSym"newJNull"))
+        newStmtList(checkArgsStmt, callNode, newCall(bindSym"newJNull"))
       else:
         let encInst = newTree(nnkBracketExpr, bindSym"encodeResult",
                               typeNode(retType))
-        newStmtList(newTree(nnkReturnStmt, newCall(encInst, callNode)))
+        newStmtList(checkArgsStmt, newTree(nnkReturnStmt, newCall(encInst, callNode)))
 
     let lambda = newProc(
       params = @[bindSym"JsonNode",
@@ -275,9 +285,12 @@ macro bindBackground*(serviceName: static[string],
     let parsedArgsSym = genSym(nskLet, "parsedArgs")
 
     var argIndex = 0
+    var requiredArgs = 0
     for i in 1 ..< formal.len:
       let pType = formal[i][^2]
       let pTypeName = typeName(pType)
+      let isOpt = pType.kind == nnkBracketExpr and pType.len == 2 and
+                  typeName(pType[0]) in ["Option", "options.Option"]
       for j in 0 ..< formal[i].len - 2:
         let pName = formal[i][j].strVal
         if pTypeName == "IpcCallContext":
@@ -285,17 +298,21 @@ macro bindBackground*(serviceName: static[string],
         else:
           let tsParam = resolveTsTypeAndEmitSchemas(pType, schemaRegs, visited)
           let decodeInst = newTree(nnkBracketExpr, bindSym"decodeArg", typeNode(pType))
-          let argNode = newCall(bindSym"argAt", parsedArgsSym, newLit(argIndex))
+          let argNode = newCall(bindSym"argAt", parsedArgsSym, newLit(argIndex),
+                                newLit(isOpt))
           callNode.add newCall(decodeInst, argNode)
           paramDefs.add newTree(nnkObjConstr, bindSym"ParamDef",
             newTree(nnkExprColonExpr, ident("name"), newLit(pName)),
             newTree(nnkExprColonExpr, ident("typ"), newLit(pTypeName)),
             newTree(nnkExprColonExpr, ident("tsType"), newLit(tsParam)))
           inc argIndex
+          if not isOpt:
+            requiredArgs = argIndex
 
     let isVoid = retType.kind == nnkEmpty or retType.repr == "void"
     let tsRet = if isVoid: "void"
                 else: resolveTsTypeAndEmitSchemas(retType, schemaRegs, visited)
+    let fullMethodName = serviceName & "." & procName
 
     let invokeStmt =
       if isVoid:
@@ -309,6 +326,8 @@ macro bindBackground*(serviceName: static[string],
       newTree(nnkLetSection,
         newIdentDefs(parsedArgsSym, newEmptyNode(),
           newCall(bindSym"parseArgsArray", rawArgsSym))),
+      newCall(bindSym"requireArgCount", newLit(fullMethodName),
+              parsedArgsSym, newLit(requiredArgs)),
       newTree(nnkPragmaBlock,
         newTree(nnkPragma, ident("gcsafe")),
         invokeStmt)

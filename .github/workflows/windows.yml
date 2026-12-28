@@ -37,22 +37,6 @@ jobs:
         with:
           nim-version: '2.4.0'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Enlarge the Nim compiler stack
-        run: |
-          # Nim 2.4.0's Windows compiler ships with a 2 MiB stack, which
-          # overflows while checking ui/context.nim. Patch the PE32+
-          # SizeOfStackReserve field directly so CI does not depend on
-          # Visual Studio's editbin.
-          $path = "$env:GITHUB_WORKSPACE\.nim_runtime\bin\nim.exe"
-          $bytes = [System.IO.File]::ReadAllBytes($path)
-          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
-          $magic = [BitConverter]::ToUInt16($bytes, $pe + 24)
-          if ($magic -ne 0x20B) { throw "nim.exe is not PE32+" }
-          $offset = $pe + 96
-          Write-Output "old stack reserve: $([BitConverter]::ToUInt64($bytes, $offset))"
-          [BitConverter]::GetBytes([UInt64]8388608).CopyTo($bytes, $offset)
-          [System.IO.File]::WriteAllBytes($path, $bytes)
-          Write-Output "new stack reserve: $([BitConverter]::ToUInt64([System.IO.File]::ReadAllBytes($path), $offset))"
       - name: Run static checks
         run: nim r --hints:off scripts/check.nim
       - name: Compare WARP to GDI and exercise DirectComposition windows

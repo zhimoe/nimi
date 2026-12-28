@@ -25,8 +25,11 @@ proc makeIcns(cfg: Config, resourcesDir: string): string =
       let name =
         if scale == 1: "icon_" & $sz & "x" & $sz & ".png"
         else: "icon_" & $sz & "x" & $sz & "@2x.png"
-      discard execCmdEx("sips -z " & $px & " " & $px & " " &
+      let (sipsOut, sipsCode) = execCmdEx("sips -z " & $px & " " & $px & " " &
         quoteShell(iconPath) & " --out " & quoteShell(iconset / name))
+      if sipsCode != 0:
+        echo "icon: sips failed (" & $sipsCode & "): " & sipsOut.strip()
+        return ""
   let icns = cfg.projectDir / ".nimi" / "AppIcon.icns"
   let (output, code) = execCmdEx("iconutil -c icns " & quoteShell(iconset) &
     " -o " & quoteShell(icns))
@@ -162,6 +165,41 @@ proc documentTypes(cfg: Config): string =
   result.add "  </array>\n  <key>UTExportedTypeDeclarations</key><array>\n" &
     declarations & "  </array>\n"
 
+proc infoPlist*(cfg: Config, iconFile = ""): string =
+  let name = xmltree.escape(cfg.name)
+  let ident = xmltree.escape(cfg.identifier)
+  let version = xmltree.escape(cfg.version)
+  result = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>""" & name & """</string>
+  <key>CFBundleDisplayName</key><string>""" & name & """</string>
+  <key>CFBundleIdentifier</key><string>""" & ident & """</string>
+  <key>CFBundleExecutable</key><string>""" & name & """</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>""" & version & """</string>
+  <key>CFBundleVersion</key><string>""" & version & """</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+"""
+  if iconFile.len > 0:
+    result = result.replace("</dict>\n</plist>",
+      "  <key>CFBundleIconFile</key><string>" & xmltree.escape(iconFile) &
+      "</string>\n</dict>\n</plist>")
+  if cfg.urlSchemes.len > 0:
+    var urlTypes = "  <key>CFBundleURLTypes</key>\n  <array>\n    <dict>\n" &
+      "      <key>CFBundleURLName</key><string>" & ident &
+      "</string>\n      <key>CFBundleURLSchemes</key>\n      <array>\n"
+    for scheme in cfg.urlSchemes:
+      urlTypes.add "        <string>" & xmltree.escape(scheme) & "</string>\n"
+    urlTypes.add "      </array>\n    </dict>\n  </array>\n"
+    result = result.replace("</dict>\n</plist>", urlTypes & "</dict>\n</plist>")
+  result = result.replace("</dict>\n</plist>", documentTypes(cfg) & "</dict>\n</plist>")
+
 proc notarize(cfg: Config, submitted, stapleTarget: string) =
   discard runChecked("xcrun notarytool submit " & quoteShell(submitted) &
     " --keychain-profile " & quoteShell(cfg.keychainProfile) & " --wait")
@@ -201,35 +239,7 @@ proc runBuildMacos*(dir: string) =
 
   let bundledDylibs = bundleMacosDylibs(exe, frameworksDir)
   let iconFile = makeIcns(cfg, resourcesDir)
-  var plist = """<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleName</key><string>""" & cfg.name & """</string>
-  <key>CFBundleDisplayName</key><string>""" & cfg.name & """</string>
-  <key>CFBundleIdentifier</key><string>""" & cfg.identifier & """</string>
-  <key>CFBundleExecutable</key><string>""" & cfg.name & """</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>""" & cfg.version & """</string>
-  <key>CFBundleVersion</key><string>""" & cfg.version & """</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
-  <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-"""
-  if iconFile.len > 0:
-    plist = plist.replace("</dict>\n</plist>",
-      "  <key>CFBundleIconFile</key><string>" & iconFile & "</string>\n</dict>\n</plist>")
-  if cfg.urlSchemes.len > 0:
-    var urlTypes = "  <key>CFBundleURLTypes</key>\n  <array>\n    <dict>\n" &
-      "      <key>CFBundleURLName</key><string>" & cfg.identifier &
-      "</string>\n      <key>CFBundleURLSchemes</key>\n      <array>\n"
-    for scheme in cfg.urlSchemes:
-      urlTypes.add "        <string>" & scheme & "</string>\n"
-    urlTypes.add "      </array>\n    </dict>\n  </array>\n"
-    plist = plist.replace("</dict>\n</plist>", urlTypes & "</dict>\n</plist>")
-  plist = plist.replace("</dict>\n</plist>", documentTypes(cfg) & "</dict>\n</plist>")
+  let plist = infoPlist(cfg, iconFile)
   writeFile(appPath / "Contents" / "Info.plist", plist)
   writeFile(appPath / "Contents" / "PkgInfo", "APPL????")
 

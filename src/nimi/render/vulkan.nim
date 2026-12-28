@@ -12,12 +12,14 @@
 when not defined(linux):
   {.error: "Linux Vulkan renderer requires Linux".}
 
-import std/[monotimes, posix, times]
+import std/[monotimes, os, posix, strutils, times]
+import ../platform/firewall
 import ../scene/scene
 import ./sprites
 import ./gpu
-import ../platform/linux/[ffi_core, ffi_gtk4]
+import ../platform/linux/[ffi_glib, ffi_gtk4]
 
+const vkHeader = (currentSourcePath.parentDir / "vulkan_reference.h").replace('\\', '/')
 {.compile: "vulkan_reference.c".}
 {.passL: "-lvulkan".}
 
@@ -25,20 +27,21 @@ const
   GdkMemoryR8G8B8A8 = cint(2) # GDK_MEMORY_R8G8B8A8
 
 type
-  VkDeviceInfo* {.bycopy.} = object
+  VkDeviceInfo* {.importc: "NimiVkDeviceInfo", header: vkHeader, bycopy.} = object
     deviceName*: array[256, char]
     deviceType*: uint32
     apiVersion*: uint32
     supportsDmabufExport*: cint
     available*: cint
 
-  VkDmabufExport* {.bycopy.} = object
+  VkDmabufExport* {.importc: "NimiVkDmabufExport", header: vkHeader, bycopy.} = object
     fd*: cint
     width*, height*, stride*, offset*, fourcc*: uint32
     modifier*: uint64
     exported*: cint
 
-  VulkanSceneRenderer* = ref object
+  VulkanSceneRendererObj = object
+    ctx: pointer
     info*: VkDeviceInfo
     driverName*: string
     scale*: float32
@@ -48,6 +51,8 @@ type
     windowPixels: seq[uint8]
     stats*: GpuFrameStats
 
+  VulkanSceneRenderer* = ref VulkanSceneRendererObj
+
   GdkFrameResult* = object
     texture*: pointer
     path*: RenderPath
@@ -56,11 +61,37 @@ type
     dmabufFourcc*: uint32
     dmabufModifier*: uint64
 
-proc nimi_vk_probe(outInfo: ptr VkDeviceInfo): cint {.importc, cdecl.}
-proc nimi_vk_render_primitives(width, height: uint32, clear, items: pointer,
-                               count, draws: uint32, outPixels: pointer,
-                               tryDmabufExport: cint,
-                               dmabufOut: ptr VkDmabufExport): cint {.importc, cdecl.}
+proc nimi_vk_probe(outInfo: ptr VkDeviceInfo): cint {.importc, cdecl, header: vkHeader.}
+proc nimi_vk_context_init(enableDmabuf: cint, outInfo: ptr VkDeviceInfo): pointer {.importc, cdecl, header: vkHeader.}
+proc nimi_vk_context_destroy(ctx: pointer) {.importc, cdecl, header: vkHeader.}
+proc nimi_vk_context_render(ctx: pointer, width, height: uint32, clear, items: pointer,
+                            count, draws: uint32, outPixels: pointer,
+                            tryDmabufExport: cint,
+                            dmabufOut: ptr VkDmabufExport): cint {.importc, cdecl, header: vkHeader.}
+
+proc `=destroy`(r: VulkanSceneRendererObj) =
+  if r.ctx != nil:
+    nimi_vk_context_destroy(r.ctx)
+
+proc close*(r: VulkanSceneRenderer) =
+  if r == nil: return
+  if r.ctx != nil:
+    nimi_vk_context_destroy(r.ctx)
+    r.ctx = nil
+  r.hasPrevScene = false
+  r.lastPixels.setLen(0)
+  r.windowPixels.setLen(0)
+
+proc ensureVkContext(r: VulkanSceneRenderer): bool =
+  if r == nil: return false
+  if r.ctx != nil: return true
+  if r.info.available == 0: return false
+  var info: VkDeviceInfo
+  r.ctx = nimi_vk_context_init(cint(r.info.supportsDmabufExport != 0), addr info)
+  if r.ctx != nil:
+    r.info = info
+    return true
+  false
 
 proc cstrFromBuf(buf: openArray[char]): string =
   for ch in buf:
@@ -113,10 +144,14 @@ proc renderOffscreen*(r: VulkanSceneRenderer, s: Scene,
     r.stats.path = rpCpuFallback
     r.stats.fallbackReason = "unsupported scene op"
     return geUnsupportedScene
+  if r == nil or not r.ensureVkContext():
+    r.stats.path = rpCpuFallback
+    r.stats.fallbackReason = "Vulkan device unavailable"
+    return geUnavailable
   pixels.setLen(w * h * 4)
   var clearCol = s.clear
   let pPtr = if prims.len > 0: addr prims[0] else: nil
-  let st = nimi_vk_render_primitives(
+  let st = nimi_vk_context_render(r.ctx,
     w.uint32, h.uint32, addr clearCol, pPtr, prims.len.uint32, draws,
     addr pixels[0], 0, nil)
   if st != 0:
@@ -133,8 +168,9 @@ proc renderOffscreen*(r: VulkanSceneRenderer, s: Scene,
   geNone
 
 proc closeFdDestroy(data: pointer) {.cdecl.} =
-  let fd = cint(cast[int](data))
-  if fd >= 0: discard posix.close(fd)
+  ffiFirewall("render.vulkan.closeFd"):
+    let fd = cint(cast[int](data))
+    if fd >= 0: discard posix.close(fd)
 
 proc memoryTexture(pixels: var seq[uint8], w, h: int): pointer =
   if gtk4Loaded and gdk_memory_texture_new != nil:
@@ -181,6 +217,11 @@ proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene, damage = Rect()): Gdk
     result.fallbackReason = "unsupported scene op"
     r.stats = GpuFrameStats(path: rpCpuFallback, fallbackReason: result.fallbackReason)
     return
+  if not r.ensureVkContext():
+    result.path = rpCpuFallback
+    result.fallbackReason = "Vulkan context initialization failed"
+    r.stats = GpuFrameStats(path: rpCpuFallback, fallbackReason: result.fallbackReason)
+    return
   let w = max(1, int(s.width))
   let h = max(1, int(s.height))
   var pixels = newSeq[uint8](w * h * 4)
@@ -188,7 +229,7 @@ proc renderToGdkTexture*(r: VulkanSceneRenderer, s: Scene, damage = Rect()): Gdk
   var dmabuf: VkDmabufExport
   let wantDmabuf = cint(r.info.supportsDmabufExport != 0 and dmabufBuilderAvailable())
   let pPtr = if prims.len > 0: addr prims[0] else: nil
-  let st = nimi_vk_render_primitives(
+  let st = nimi_vk_context_render(r.ctx,
     w.uint32, h.uint32, addr clearCol, pPtr, prims.len.uint32, draws,
     addr pixels[0], wantDmabuf, addr dmabuf)
   if st != 0:
@@ -282,13 +323,11 @@ proc toGpuRenderer*(r: VulkanSceneRenderer): GpuRenderer =
         r.hasPrevScene = false,
     handleDeviceLost: proc(): bool =
       if r == nil: return false
+      r.close()
       r.info = probeVulkan()
-      r.hasPrevScene = false
-      r.lastPixels.setLen(0)
-      r.info.available != 0,
+      r.ensureVkContext(),
     lastStats: proc(): GpuFrameStats =
       if r != nil: r.stats else: GpuFrameStats(path: rpCpuFallback),
     close: proc() =
       if r != nil:
-        r.hasPrevScene = false
-        r.lastPixels.setLen(0))
+        r.close())

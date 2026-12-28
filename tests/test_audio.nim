@@ -8,12 +8,13 @@ when defined(linux) or defined(windows):
   putEnv("NIMI_AUDIO_SINK", "fakesink")
 
 proc wav(): string =
-  # One second of silent mono PCM, no audio fixture dependency.
+  # 0.15 seconds of silent mono 8 kHz 16-bit PCM (1200 samples = 2400 bytes).
   proc le(value, bytes: int): string =
     for i in 0 ..< bytes: result.add(char((value shr (8 * i)) and 255))
-  result = "RIFF" & le(16036, 4) & "WAVEfmt " & le(16, 4) &
+  const dataBytes = 2400
+  result = "RIFF" & le(dataBytes + 36, 4) & "WAVEfmt " & le(16, 4) &
     le(1, 2) & le(1, 2) & le(8000, 4) & le(16000, 4) &
-    le(2, 2) & le(16, 2) & "data" & le(16000, 4) & newString(16000)
+    le(2, 2) & le(16, 2) & "data" & le(dataBytes, 4) & newString(dataBytes)
 
 suite "local audio":
   test "decode, seek, pause and close a real WAV":
@@ -23,9 +24,9 @@ suite "local audio":
     writeFile(path, wav())
     let p = openAudio(path)
     defer: p.close()
-    check abs(p.duration - 1.0) < 0.01
-    p.seek(0.5)
-    check abs(p.position - 0.5) < 0.01
+    check abs(p.duration - 0.15) < 0.01
+    p.seek(0.08)
+    check abs(p.position - 0.08) < 0.01
     p.seek(-1)
     check p.position == 0
     p.seek(NaN)

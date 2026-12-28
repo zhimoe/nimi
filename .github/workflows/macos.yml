@@ -44,7 +44,15 @@ jobs:
 
       - name: Exercise Metal windows on capable runners
         timeout-minutes: 3
-        run: nim r --hints:off -d:nimiGpu scripts/check_window_gpu.nim
+        run: |
+          set +e
+          NIMI_ALLOW_NO_GPU=1 nim r --hints:off -d:nimiGpu scripts/check_window_gpu.nim
+          code=$?
+          if [ "$code" -eq 77 ]; then
+            echo "::warning::Metal hardware check skipped (runner has no Metal device)."
+            exit 0
+          fi
+          exit "$code"
 
       - name: Run test suite
         run: ./scripts/test.sh

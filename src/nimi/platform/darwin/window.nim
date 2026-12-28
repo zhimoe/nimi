@@ -1,10 +1,9 @@
 ## NSWindow + WKWebView + the runtime-defined delegate that receives page
 ## messages and window close events.
 
-when not defined(nimiCpuOnly): import ../../render/presenter
 import std/[math, monotimes, strutils, tables]
 
-import ../[bridge, contract, pagepolicy, unsupported]
+import ../[bridge, contract, firewall, pagepolicy, unsupported]
 import ./[drop, menu, objc, page, protocol, surface, types]
 export surface.keyName
 
@@ -54,10 +53,7 @@ proc wkJsErrorString(err: Id): string =
   if desc.len > 0: desc else: "JavaScript evaluation failed"
 
 template windowGuard(body: untyped) =
-  try:
-    body
-  except CatchableError as e:
-    stderr.writeLine("nimi: uncaught error in darwin window callback: " & e.msg)
+  ffiFirewall("darwin.window", body)
 
 proc evalBlockDone(blk: ptr EvalBlock, res: Id, err: Id) {.cdecl.} =
   windowGuard:
@@ -143,10 +139,8 @@ proc windowWillClose(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
         release(ctx)
     let h = gState.windowHandlers.getOrDefault(id)
     if h.closed != nil:
-      try:
+      ffiFirewall("darwin.window.closed"):
         h.closed(id)
-      except CatchableError as e:
-        stderr.writeLine("nimi: uncaught error in window closed callback: " & e.msg)
     gState.windowHandlers.del(id)
     gState.delegateToId.del(self)
     let webView = gState.webViews.getOrDefault(id)
@@ -158,7 +152,8 @@ proc windowWillClose(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
     gState.windowDelegates.del(id)
     removePagePolicy(self)
     if surfaceView != nil:
-      when not defined(nimiCpuOnly): presenter.detach(surfaceView)
+      let sh = gState.surfaceHandlers.getOrDefault(id)
+      if sh.detach != nil: sh.detach(surfaceView)
       gState.surfaceToId.del(surfaceView)
     gState.surfaceViews.del(id)
     gState.surfaceHandlers.del(id)
@@ -213,10 +208,10 @@ proc windowDidResignKey(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
       h.blurred(id)
 
 proc windowDidBecomeMain(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  windowDidBecomeKey(self, cmd, notification)
+  windowGuard: windowDidBecomeKey(self, cmd, notification)
 
 proc windowDidResignMain(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  windowDidResignKey(self, cmd, notification)
+  windowGuard: windowDidResignKey(self, cmd, notification)
 
 proc primaryScreenFrame(): tuple[frame: NSRect, available: bool] =
   let list = send0(loadClass("NSScreen"), sel("screens"))
@@ -235,14 +230,14 @@ proc appKitOrigin(win: Id, x, y: int): NSPoint =
   result = NSPoint(x: CGFloat(x), y: CGFloat(y))
 
 proc webViewAcceptsFirstMouse(self: Id, cmd: SEL, event: Id): bool {.cdecl.} =
-  ## The page follows its host window: by default the activation click is
-  ## the page's, as it is native UI's; consumeActivationClick withholds it
-  ## so it only brings the window forward.
-  if gState == nil:
-    return true
-  let id = gState.webViewToId.getOrDefault(self, 0'u64)
-  result = id == 0 or
-    not gState.consumeActivationClicks.getOrDefault(id, false)
+  ffiFirewallVal("darwin.webView.acceptsFirstMouse", true):
+    ## The page follows its host window: by default the activation click is
+    ## the page's, as it is native UI's; consumeActivationClick withholds it
+    ## so it only brings the window forward.
+    if gState == nil:
+      return true
+    let id = gState.webViewToId.getOrDefault(self, 0'u64)
+    id == 0 or not gState.consumeActivationClicks.getOrDefault(id, false)
 
 proc webViewClass(): Id =
   registerClass("NimiWebView", loadClass("WKWebView"), [
@@ -312,6 +307,8 @@ proc keyTextForCode(keyCode: int): string =
 
 proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
                    h: WindowHandler): NativeWindow =
+  if not isMainThread():
+    raise newException(BackendError, "Create windows on the main thread")
   let id = h.windowId
   let trust = if opts.content: PageTrust() else: opts.pageTrust()
   var style = NSWindowStyleMaskTitled or NSWindowStyleMaskClosable or
@@ -367,7 +364,8 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
     if dataStore != nil:
       sendVoidId(config, sel("setWebsiteDataStore:"), dataStore)
     if opts.scheme.len > 0 and (opts.serveScheme != nil or opts.fileRoot.len > 0):
-      discard attachSchemeHandler(config, opts.scheme, opts.fileRoot, id, opts.serveScheme)
+      discard attachSchemeHandler(config, opts.scheme, opts.fileRoot, id,
+                                  opts.serveScheme, trust)
     let ucc = send0(config, sel("userContentController"))
     sendVoidId2(ucc, sel("addScriptMessageHandler:name:"), delegate,
                 nsString(NimiMessageHandlerName))
@@ -579,14 +577,29 @@ proc createWindow*(state: DarwinState, opts: PlatformWindowOptions,
       if event != nil:
         let mainMenu = send0(state.nsApp, sel("mainMenu"))
         if mainMenu != nil:
-          let ok = sendBoolId(mainMenu, sel("performKeyEquivalent:"), event)
           when defined(nimiClipDebug):
+            let ok = sendBoolId(mainMenu, sel("performKeyEquivalent:"), event)
             echo "performKeyEquivalent code=", keyCode, " ok=", ok,
                  " chars=", keyTextForCode(keyCode)
+          else:
+            discard sendBoolId(mainMenu, sel("performKeyEquivalent:"), event)
     result.destroy = proc() =
       sendVoidId(win, sel("setContentView:"), nil)
       sendVoid(win, sel("close"))
   else:
+    result.updatePageTrust = proc(newTrust: PageTrust) =
+      updatePagePolicyTrust(delegate, newTrust)
+      updateSchemeTrust(id, newTrust)
+      let u = state.userContentControllers.getOrDefault(id)
+      if u != nil:
+        sendVoid(u, sel("removeAllUserScripts"))
+        let scriptSource = trustedBridgeJs(opts, newTrust)
+        let userScript = cast[MsgSendInitUserScript](msgSend)(
+          send0(loadClass("WKUserScript"), sel("alloc")),
+          sel("initWithSource:injectionTime:forMainFrameOnly:"),
+          nsString(scriptSource), WKUserScriptInjectionTimeAtDocumentStart, true)
+        sendVoidId(u, sel("addUserScript:"), userScript)
+        release(userScript)
     result.loadHTML = proc(html: string, baseURL: string) =
       let base = if baseURL.len > 0: nsURL(baseURL) else: nil
       sendVoidId2(webView, sel("loadHTMLString:baseURL:"), nsString(html), base)

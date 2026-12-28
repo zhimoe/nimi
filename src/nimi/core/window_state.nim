@@ -2,7 +2,7 @@
 
 import std/[json, os]
 
-import ./paths
+import ./[log, paths]
 import ../platform/contract
 
 type
@@ -42,7 +42,8 @@ proc loadSavedWindowState*(autosaveName: string,
       y: node{"y"}.getInt(0),
       hasPosition: node.hasKey("x") and node.hasKey("y"),
       maximized: node{"maximized"}.getBool(false))
-  except CatchableError:
+  except CatchableError as e:
+    logWarn("window.state", "failed to load saved state: " & e.msg)
     return (false, SavedWindowState())
 
 proc saveWindowState*(autosaveName: string, state: SavedWindowState,
@@ -59,8 +60,8 @@ proc saveWindowState*(autosaveName: string, state: SavedWindowState,
     node["y"] = %state.y
   try:
     atomicWriteJson(windowStatePath(autosaveName, slug), node)
-  except CatchableError:
-    discard
+  except CatchableError as e:
+    logWarn("window.state", "failed to save state: " & e.msg)
 
 proc clampToDisplays*(x, y, w, h: int): tuple[ok: bool, x, y: int] =
   if w <= 0 or h <= 0:
@@ -84,6 +85,7 @@ proc clampToDisplays*(x, y, w, h: int): tuple[ok: bool, x, y: int] =
       let overlapY = min(float32(y + headerH), dy + dh) - max(float32(y), dy)
       if overlapX >= reqW and overlapY >= reqH:
         return (true, x, y)
-  except CatchableError:
+  except CatchableError as e:
+    logWarn("window.state", "failed to query displays: " & e.msg)
     return (true, x, y)
   (false, 0, 0)

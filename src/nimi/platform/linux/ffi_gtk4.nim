@@ -5,8 +5,10 @@
 ## WebView or cookie store is actually requested.
 
 import std/dynlib
-import ./ffi_core
-import ../contract
+import ./ffi_glib
+import ../[contract, firewall]
+
+export firewall
 
 type
   GtkTickCallback* = proc(widget, clock, data: pointer): cint {.cdecl.}
@@ -271,6 +273,7 @@ var
   webkit_user_content_manager_register_script_message_handler*: proc(
     manager: pointer, name, world: cstring): cint {.cdecl.}
   webkit_user_content_manager_add_script*: proc(manager, script: pointer) {.cdecl.}
+  webkit_user_content_manager_remove_all_scripts*: proc(manager: pointer) {.cdecl.}
   webkit_user_script_new*: proc(source: cstring, frames, injectionTime: cint,
     allowList, blockList: ptr cstring): pointer {.cdecl.}
   webkit_user_script_unref*: proc(script: pointer) {.cdecl.}
@@ -510,6 +513,7 @@ proc initWeb6*() =
       webkit_user_content_manager_new,
       webkit_user_content_manager_register_script_message_handler,
       webkit_user_content_manager_add_script,
+      webkit_user_content_manager_remove_all_scripts,
       webkit_user_script_new, webkit_user_script_unref, jsc_value_to_string,
       webkit_uri_scheme_request_get_uri, webkit_uri_scheme_request_get_web_view,
       webkit_uri_scheme_request_get_http_method,
@@ -557,8 +561,11 @@ proc tryWeb6*(): bool =
     false
 
 template guardedGtk4*(body: untyped) =
-  ## Keep Nim exceptions inside C callbacks until GLib finishes dispatching.
+  ## Keep Nim exceptions (including Defects) inside C callbacks until GLib finishes dispatching.
   try:
     body
   except CatchableError as error:
     if callbackFailure == nil: callbackFailure = error
+    platformLog(pllError, "gtk4", "uncaught error: " & error.msg)
+  except Exception as error:
+    platformLog(pllError, "gtk4", "uncaught defect (" & $error.name & "): " & error.msg)

@@ -671,13 +671,13 @@ suite "line-numbered no-wrap textarea":
         discard button(c, "Three", (proc() = discard), key = "b3")
       ))
     discard content.renderContent(200, 200)
-    check content.handleCommand("insertTab:")
+    check content.handleCommand(ecInsertTab)
     check content.engine.focusedKey == "b1"
-    check content.handleCommand("insertTab:")
+    check content.handleCommand(ecInsertTab)
     check content.engine.focusedKey == "b2"
-    check content.handleCommand("insertBacktab:")
+    check content.handleCommand(ecInsertBacktab)
     check content.engine.focusedKey == "b1"
-    check content.handleCommand("insertBacktab:")
+    check content.handleCommand(ecInsertBacktab)
     check content.engine.focusedKey == "b3"
 
   test "nkScroll viewport culling skips painting offscreen rows":

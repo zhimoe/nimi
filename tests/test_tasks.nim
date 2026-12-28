@@ -1,20 +1,25 @@
-import std/[unittest, monotimes, times, os]
+import std/[atomics, unittest, monotimes, times, os]
 import nimi/core/tasks
+
+var slowWorkFinished: Atomic[bool]
 
 proc echoWork(input: string, context: TaskContext): string {.gcsafe.} = input & "!"
 proc failingWork(input: string, context: TaskContext): string {.gcsafe.} =
   raise newException(ValueError, input)
 proc slowWork(input: string, context: TaskContext): string {.gcsafe.} =
-  for _ in 0 ..< 100:
-    if context.isCancelled(): return "cancelled"
+  for _ in 0 ..< 40:
+    if context.isCancelled():
+      slowWorkFinished.store(true)
+      return "cancelled"
     sleep(2)
+  slowWorkFinished.store(true)
   input
 proc waitForContext(input: string, context: TaskContext): string {.gcsafe.} =
   while not context.isCancelled():
     sleep(2)
   "stopped"
 proc stuckWork(input: string, context: TaskContext): string {.gcsafe.} =
-  sleep(500)
+  sleep(120)
   input
 
 proc finish(executor: TaskExecutor) =
@@ -67,13 +72,19 @@ suite "background tasks":
   test "timeout reports an error and discards the late result":
     let executor = newTaskExecutor()
     defer: executor.close()
+    slowWorkFinished.store(false)
     var results: seq[string]
     discard executor.submit("slow", slowWork,
       proc(r: TaskResult) = results.add(r.error), timeoutMs = 10)
-    sleep(40)
-    executor.poll()
+    let deadline = getMonoTime() + initDuration(seconds = 3)
+    while results.len == 0 and getMonoTime() < deadline:
+      executor.poll()
+      sleep(2)
     check results == @["Task timed out"]
-    sleep(300)
+    while not slowWorkFinished.load() and getMonoTime() < deadline:
+      executor.poll()
+      sleep(2)
+    check slowWorkFinished.load()
     executor.poll()
     check results == @["Task timed out"]
     executor.finish()

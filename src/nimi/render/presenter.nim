@@ -57,16 +57,18 @@ when defined(macosx):
       return rpMetal
 
 elif defined(windows):
+  import std/[os, strutils]
   import ./[d3d11, sprites]
+  const compHeader = (currentSourcePath.parentDir / "composition.h").replace('\\', '/')
   {.compile: "composition.cpp".}
   {.passL: "-ldcomp -ldxgi -lstdc++".}
-  proc releaseSurface(window: pointer) {.importc: "nimi_detach", cdecl.}
+  proc releaseSurface(window: pointer) {.importc: "nimi_detach", cdecl, header: compHeader.}
   proc detach*(window: pointer) =
     frames.del(window)
     releaseSurface(window)
   proc hide(window: pointer) = detach(window)
   proc present(window: pointer, width, height: uint32, clear, items: pointer,
-               count, draws, x, y, w, h: uint32): cint {.importc: "nimi_present", cdecl.}
+               count, draws, x, y, w, h: uint32): cint {.importc: "nimi_present", cdecl, header: compHeader.}
   proc submit(window: pointer, s: Scene, scale: float32, area: Rect): RenderPath =
     var items: seq[GpuPrimitive]
     var draws: uint32
@@ -79,23 +81,30 @@ elif defined(windows):
       return rpD3D11
 
 elif defined(linux):
-  import ../platform/linux/[ffi_core, ffi_gtk4]
+  import ../platform/firewall
+  import ../platform/linux/[ffi_glib, ffi_gtk4]
   import ./vulkan
   var renderers: Table[pointer, VulkanSceneRenderer]
   proc detach*(picture: pointer) =
     frames.del(picture)
-    renderers.del(picture)
+    var r: VulkanSceneRenderer
+    if renderers.pop(picture, r) and r != nil:
+      r.close()
   # Changing a GtkPicture during its parent's snapshot invalidates the
   # allocation. Transfer the texture only after GTK finishes the paint.
   type PendingFrame = object
     picture, texture: pointer
 
   proc applyFrame(data: pointer): cint {.cdecl.} =
-    let frame = cast[ptr PendingFrame](data)
-    gtk_picture_set_paintable(frame.picture, frame.texture)
-    if frame.texture != nil: g_object_unref(frame.texture)
-    g_object_unref(frame.picture)
-    dealloc(frame)
+    ffiFirewall("render.presenter.applyFrame"):
+      if data == nil: return 0
+      let frame = cast[ptr PendingFrame](data)
+      defer:
+        if frame.texture != nil: g_object_unref(frame.texture)
+        if frame.picture != nil: g_object_unref(frame.picture)
+        dealloc(frame)
+      if frame.picture != nil:
+        gtk_picture_set_paintable(frame.picture, frame.texture)
     return 0
 
   proc enqueue(picture, texture: pointer) =
@@ -123,6 +132,12 @@ type Paint = object
 var active {.threadvar.}: Paint
 var lastWindowPath*: RenderPath
 
+proc finishDestination(outer: Paint) =
+  if active.path == rpCpuFallback and frames.hasKey(active.target):
+    frames.del(active.target)
+    hide(active.target)
+  active = outer
+
 template withDestination*(dest, ctx, factor, body: untyped) =
   block:
     let outer = active
@@ -130,10 +145,7 @@ template withDestination*(dest, ctx, factor, body: untyped) =
     try:
       body
     finally:
-      if active.path == rpCpuFallback and active.target in frames:
-        frames.del(active.target)
-        hide(active.target)
-      active = outer
+      finishDestination(outer)
 
 proc submitChanged(target: pointer, s: Scene, scale: float32): RenderPath =
   var area = Rect(w: s.width, h: s.height)

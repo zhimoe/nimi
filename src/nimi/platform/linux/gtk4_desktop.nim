@@ -7,7 +7,7 @@ when not defined(linux):
 
 import std/[os, posix, strutils, tables, unicode]
 import ../[accel, contract, desktopdata]
-import ./[ffi_core, ffi_gtk4]
+import ./[ffi_glib, ffi_gtk4]
 
 const
   GdkShiftMask = 1'u32 shl 0
@@ -34,8 +34,6 @@ const
 proc inotify_init1(flags: cint): cint {.importc, header: "<sys/inotify.h>".}
 proc inotify_add_watch(fd: cint, path: cstring, mask: uint32): cint
   {.importc, header: "<sys/inotify.h>".}
-proc inotify_rm_watch(fd: cint, wd: cint): cint
-  {.importc, header: "<sys/inotify.h>".}
 
 type
   AsyncOp = ref object
@@ -50,7 +48,7 @@ type
   Gtk4MenuAction* = ref object
     name*: string
     label*: string
-    role*: string
+    role*: MenuRole
     callbackId*: uint32
     enabled*: bool
     checkable*: bool
@@ -58,7 +56,7 @@ type
     accelKey*: cuint
     accelMods*: cuint
     handler*: MenuHandler
-    roleDispatch*: proc(role: string) {.closure.}
+    roleDispatch*: proc(role: MenuRole) {.closure.}
 
   InotifyEvent {.bycopy.} = object
     wd: cint
@@ -99,13 +97,14 @@ proc removeTimeoutSafe(timer: cuint) =
     if src != nil: discard g_source_remove(timer)
 
 proc onTimeoutCancel(data: pointer): cint {.cdecl.} =
-  let op = cast[AsyncOp](data)
-  if op != nil and not op.done:
-    op.cancelled = true
-    op.done = true
-    if op.cancellable != nil:
-      g_cancellable_cancel(op.cancellable)
-  0
+  ffiFirewallVal("gtk4.desktop.timeoutCancel", cint(0)):
+    let op = cast[AsyncOp](data)
+    if op != nil and not op.done:
+      op.cancelled = true
+      op.done = true
+      if op.cancellable != nil:
+        g_cancellable_cancel(op.cancellable)
+    cint(0)
 
 proc waitAsync(op: AsyncOp, timeoutMs: cuint = 0) =
   let timer =
@@ -134,64 +133,83 @@ proc clipboardHandle(): pointer =
 
 proc onTextReady(board, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let raw = gdk_clipboard_read_text_finish(board, res, nil)
-  if raw != nil:
-    if not op.cancelled: op.textVal = $raw
-    g_free(raw)
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.textReady"):
+    if op == nil: return
+    let raw = gdk_clipboard_read_text_finish(board, res, nil)
+    if raw != nil:
+      if not op.cancelled: op.textVal = $raw
+      g_free(raw)
 
 proc onChunkReady(stream, res, data: pointer) {.cdecl.} =
+  var continued = false
   let op = cast[AsyncOp](data)
-  let chunk = g_input_stream_read_bytes_finish(stream, res, nil)
-  if chunk != nil:
-    var n: csize_t = 0
-    let ptrData = g_bytes_get_data(chunk, addr n)
-    if not op.cancelled and ptrData != nil and n > 0:
-      let oldLen = op.textVal.len
-      op.textVal.setLen(oldLen + int(n))
-      copyMem(addr op.textVal[oldLen], ptrData, int(n))
-    g_bytes_unref(chunk)
-    if not op.cancelled and n > 0:
+  defer:
+    if not continued and op != nil:
+      if op.stream != nil:
+        g_object_unref(op.stream)
+        op.stream = nil
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.chunkReady"):
+    if op == nil: return
+    let chunk = g_input_stream_read_bytes_finish(stream, res, nil)
+    if chunk != nil:
+      var n: csize_t = 0
+      let ptrData = g_bytes_get_data(chunk, addr n)
+      if not op.cancelled and ptrData != nil and n > 0:
+        let oldLen = op.textVal.len
+        op.textVal.setLen(oldLen + int(n))
+        copyMem(addr op.textVal[oldLen], ptrData, int(n))
+      g_bytes_unref(chunk)
+      if not op.cancelled and n > 0:
+        continued = true
+        g_input_stream_read_bytes_async(stream, 65536, 0, op.cancellable,
+                                        onChunkReady, cast[pointer](op))
+
+proc onMimeReady(board, res, data: pointer) {.cdecl.} =
+  var continued = false
+  let op = cast[AsyncOp](data)
+  defer:
+    if not continued and op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.mimeReady"):
+    if op == nil: return
+    var outMime: cstring = nil
+    let stream = gdk_clipboard_read_finish(board, res, addr outMime, nil)
+    if stream != nil and not op.cancelled:
+      op.stream = stream
+      continued = true
       g_input_stream_read_bytes_async(stream, 65536, 0, op.cancellable,
                                       onChunkReady, cast[pointer](op))
       return
-  if op.stream != nil:
-    g_object_unref(op.stream)
-    op.stream = nil
-  op.done = true
-  GC_unref(op)
-
-proc onMimeReady(board, res, data: pointer) {.cdecl.} =
-  let op = cast[AsyncOp](data)
-  var outMime: cstring = nil
-  let stream = gdk_clipboard_read_finish(board, res, addr outMime, nil)
-  if stream != nil and not op.cancelled:
-    op.stream = stream
-    g_input_stream_read_bytes_async(stream, 65536, 0, op.cancellable,
-                                    onChunkReady, cast[pointer](op))
-    return
-  if stream != nil:
-    g_object_unref(stream)
-  op.done = true
-  GC_unref(op)
+    if stream != nil:
+      g_object_unref(stream)
 
 proc onTextureReady(board, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let tex = gdk_clipboard_read_texture_finish(board, res, nil)
-  if tex != nil:
-    defer: g_object_unref(tex)
-    if not op.cancelled:
-      let pngBytes = gdk_texture_save_to_png_bytes(tex)
-      if pngBytes != nil:
-        defer: g_bytes_unref(pngBytes)
-        var n: csize_t = 0
-        let ptrData = g_bytes_get_data(pngBytes, addr n)
-        if ptrData != nil and n > 0:
-          op.textVal = newString(int(n))
-          copyMem(addr op.textVal[0], ptrData, int(n))
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.textureReady"):
+    if op == nil: return
+    let tex = gdk_clipboard_read_texture_finish(board, res, nil)
+    if tex != nil:
+      defer: g_object_unref(tex)
+      if not op.cancelled:
+        let pngBytes = gdk_texture_save_to_png_bytes(tex)
+        if pngBytes != nil:
+          defer: g_bytes_unref(pngBytes)
+          var n: csize_t = 0
+          let ptrData = g_bytes_get_data(pngBytes, addr n)
+          if ptrData != nil and n > 0:
+            op.textVal = newString(int(n))
+            copyMem(addr op.textVal[0], ptrData, int(n))
 
 proc readMimeSync(mimes: openArray[string]): string =
   initGtk4()
@@ -319,68 +337,88 @@ proc endDialogOp(op: AsyncOp) =
 
 proc onOpenSingleDone(dialog, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let file = gtk_file_dialog_open_finish(dialog, res, nil)
-  if file != nil:
-    defer: g_object_unref(file)
-    if not op.cancelled:
-      let p = g_file_get_path(file)
-      if p != nil:
-        op.filesVal.add $p
-        g_free(p)
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.openSingle"):
+    if op == nil: return
+    let file = gtk_file_dialog_open_finish(dialog, res, nil)
+    if file != nil:
+      defer: g_object_unref(file)
+      if not op.cancelled:
+        let p = g_file_get_path(file)
+        if p != nil:
+          op.filesVal.add $p
+          g_free(p)
 
 proc onOpenMultiDone(dialog, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let model = gtk_file_dialog_open_multiple_finish(dialog, res, nil)
-  if model != nil:
-    defer: g_object_unref(model)
-    if not op.cancelled:
-      let count = g_list_model_get_n_items(model)
-      for i in 0'u32 ..< count:
-        let file = g_list_model_get_item(model, i)
-        if file != nil:
-          let p = g_file_get_path(file)
-          if p != nil:
-            op.filesVal.add $p
-            g_free(p)
-          g_object_unref(file)
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.openMulti"):
+    if op == nil: return
+    let model = gtk_file_dialog_open_multiple_finish(dialog, res, nil)
+    if model != nil:
+      defer: g_object_unref(model)
+      if not op.cancelled:
+        let count = g_list_model_get_n_items(model)
+        for i in 0'u32 ..< count:
+          let file = g_list_model_get_item(model, i)
+          if file != nil:
+            let p = g_file_get_path(file)
+            if p != nil:
+              op.filesVal.add $p
+              g_free(p)
+            g_object_unref(file)
 
 proc onFolderDone(dialog, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let file = gtk_file_dialog_select_folder_finish(dialog, res, nil)
-  if file != nil:
-    defer: g_object_unref(file)
-    if not op.cancelled:
-      let p = g_file_get_path(file)
-      if p != nil:
-        op.filesVal.add $p
-        g_free(p)
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.folderDone"):
+    if op == nil: return
+    let file = gtk_file_dialog_select_folder_finish(dialog, res, nil)
+    if file != nil:
+      defer: g_object_unref(file)
+      if not op.cancelled:
+        let p = g_file_get_path(file)
+        if p != nil:
+          op.filesVal.add $p
+          g_free(p)
 
 proc onSaveDone(dialog, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let file = gtk_file_dialog_save_finish(dialog, res, nil)
-  if file != nil:
-    defer: g_object_unref(file)
-    if not op.cancelled:
-      let p = g_file_get_path(file)
-      if p != nil:
-        op.textVal = $p
-        g_free(p)
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.saveDone"):
+    if op == nil: return
+    let file = gtk_file_dialog_save_finish(dialog, res, nil)
+    if file != nil:
+      defer: g_object_unref(file)
+      if not op.cancelled:
+        let p = g_file_get_path(file)
+        if p != nil:
+          op.textVal = $p
+          g_free(p)
 
 proc onAlertDone(dialog, res, data: pointer) {.cdecl.} =
   let op = cast[AsyncOp](data)
-  let idx = gtk_alert_dialog_choose_finish(dialog, res, nil)
-  if not op.cancelled:
-    op.intVal = int(idx)
-  op.done = true
-  GC_unref(op)
+  defer:
+    if op != nil:
+      op.done = true
+      GC_unref(op)
+  ffiFirewall("gtk4.desktop.alertDone"):
+    if op == nil: return
+    let idx = gtk_alert_dialog_choose_finish(dialog, res, nil)
+    if not op.cancelled:
+      op.intVal = int(idx)
 
 proc attachFileFilters(dialog: pointer, filters: seq[string]) =
   var patterns: seq[string]
@@ -547,7 +585,7 @@ proc parseGtk4Accel*(text: string): tuple[keyval, mods: cuint, ok: bool] =
 
 proc dispatchGtk4MenuAction*(action: Gtk4MenuAction) =
   if action == nil or not action.enabled: return
-  if action.role.len > 0:
+  if action.role != mrNone:
     if action.roleDispatch != nil: action.roleDispatch(action.role)
   elif action.callbackId != 0 and action.handler.select != nil:
     action.handler.select(action.callbackId)
@@ -563,7 +601,7 @@ proc onGActionActivate(gaction, param, data: pointer) {.cdecl.} =
 
 proc populateGMenu(gmenu, actionGroup: pointer, prefix: string,
                    items: seq[PlatformMenuItem], handler: MenuHandler,
-                   roleDispatch: proc(role: string) {.closure.},
+                   roleDispatch: proc(role: MenuRole) {.closure.},
                    actions: var seq[Gtk4MenuAction], counter: var int) =
   var currentSection = g_menu_new()
   var sectionHasItems = false
@@ -619,7 +657,7 @@ proc populateGMenu(gmenu, actionGroup: pointer, prefix: string,
   g_object_unref(currentSection)
 
 proc buildGtk4MenuModel*(menu: PlatformMenu, prefix: string, handler: MenuHandler,
-                         roleDispatch: proc(role: string) {.closure.},
+                         roleDispatch: proc(role: MenuRole) {.closure.},
                          actions: var seq[Gtk4MenuAction]): tuple[model, group: pointer] =
   let model = g_menu_new()
   let group = g_simple_action_group_new()
@@ -750,9 +788,10 @@ proc shutdownGtk4Notifications*() =
     gtk4NotifyReady = false
 
 proc onNotifyClosed(n, data: pointer) {.cdecl.} =
-  if n in gtk4NotifyClicks:
-    gtk4NotifyClicks.del(n)
-    g_object_unref(n)
+  ffiFirewall("gtk4.desktop.notifyClosed"):
+    if n in gtk4NotifyClicks:
+      gtk4NotifyClicks.del(n)
+      g_object_unref(n)
 
 proc onNotifyActivated(n: pointer, action: cstring, data: pointer) {.cdecl.} =
   guardedGtk4:
@@ -779,55 +818,59 @@ proc sendGtk4Notification*(n: PlatformNotification) =
   if n.onClick == nil: g_object_unref(note)
   elif shown == 0: onNotifyClosed(note, nil)
 
-# --- inotify File Watcher (GLib main context, no GTK3 dependency) ----------
+# --- inotify File Watcher (GLib main context) ------------------------------
 
 proc emitWatch(st: Gtk4WatchState, path: string, kind: PlatformFileEventKind) =
   if st.handler != nil:
-    try: st.handler(PlatformFileEvent(path: path, kind: kind))
-    except CatchableError: discard
+    ffiFirewall("gtk4.watch.emit"):
+      st.handler(PlatformFileEvent(path: path, kind: kind))
 
 proc addWatchDir(st: Gtk4WatchState, path: string) =
   if not dirExists(path): return
   let wd = inotify_add_watch(st.fd, path.cstring, InWatchMask)
   if wd >= 0: st.watches[cint(wd)] = path
-  for kind, child in walkDir(path):
-    if kind == pcDir: addWatchDir(st, child)
+  try:
+    for kind, child in walkDir(path):
+      if kind == pcDir: addWatchDir(st, child)
+  except OSError:
+    discard
 
 proc drainWatch(fd, condition: cint, data: pointer): cint {.cdecl.} =
-  let st = cast[Gtk4WatchState](data)
-  if st == nil or st.fd < 0: return 0
-  var buffer = newSeq[byte](65536)
-  while true:
-    let count = posix.read(st.fd, addr buffer[0], buffer.len)
-    if count <= 0: break
-    var offset = 0
-    while offset + sizeof(InotifyEvent) <= count:
-      let ev = cast[ptr InotifyEvent](addr buffer[offset])
-      let nameLen = int(ev.length)
-      if offset + sizeof(InotifyEvent) + nameLen > count: break
-      var name = ""
-      if nameLen > 0:
-        name = $cast[cstring](addr buffer[offset + sizeof(InotifyEvent)])
-      offset += sizeof(InotifyEvent) + nameLen
-      let mask = ev.mask
-      if (mask and InQOverflow) != 0:
-        emitWatch(st, st.root, pfeModified)
-        continue
-      if (mask and InIgnored) != 0:
-        st.watches.del(ev.wd)
-        continue
-      let base = st.watches.getOrDefault(ev.wd, st.root)
-      let full = if name.len > 0: base / name else: base
-      if (mask and InCreate) != 0:
-        if (mask and InIsDir) != 0: addWatchDir(st, full)
-        emitWatch(st, full, pfeCreated)
-      elif (mask and (InDelete or InDeleteSelf)) != 0:
-        emitWatch(st, full, pfeRemoved)
-      elif (mask and (InMovedFrom or InMovedTo or InMoveSelf)) != 0:
-        emitWatch(st, full, pfeRenamed)
-      elif (mask and (InModify or InCloseWrite or InAttrib)) != 0:
-        emitWatch(st, full, pfeModified)
-  1
+  ffiFirewallVal("gtk4.watch.drain", cint(1)):
+    let st = cast[Gtk4WatchState](data)
+    if st == nil or st.fd < 0: return 0
+    var buffer = newSeq[byte](65536)
+    while true:
+      let count = posix.read(st.fd, addr buffer[0], buffer.len)
+      if count <= 0: break
+      var offset = 0
+      while offset + sizeof(InotifyEvent) <= count:
+        let ev = cast[ptr InotifyEvent](addr buffer[offset])
+        let nameLen = int(ev.length)
+        if offset + sizeof(InotifyEvent) + nameLen > count: break
+        var name = ""
+        if nameLen > 0:
+          name = $cast[cstring](addr buffer[offset + sizeof(InotifyEvent)])
+        offset += sizeof(InotifyEvent) + nameLen
+        let mask = ev.mask
+        if (mask and InQOverflow) != 0:
+          emitWatch(st, st.root, pfeModified)
+          continue
+        if (mask and InIgnored) != 0:
+          st.watches.del(ev.wd)
+          continue
+        let base = st.watches.getOrDefault(ev.wd, st.root)
+        let full = if name.len > 0: base / name else: base
+        if (mask and InCreate) != 0:
+          if (mask and InIsDir) != 0: addWatchDir(st, full)
+          emitWatch(st, full, pfeCreated)
+        elif (mask and (InDelete or InDeleteSelf)) != 0:
+          emitWatch(st, full, pfeRemoved)
+        elif (mask and (InMovedFrom or InMovedTo or InMoveSelf)) != 0:
+          emitWatch(st, full, pfeRenamed)
+        elif (mask and (InModify or InCloseWrite or InAttrib)) != 0:
+          emitWatch(st, full, pfeModified)
+    cint(1)
 
 proc gtk4WatchFiles*(path: string, h: proc(e: PlatformFileEvent)): NativeFileWatcher =
   initGtk4()

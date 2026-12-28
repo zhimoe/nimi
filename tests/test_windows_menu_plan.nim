@@ -7,11 +7,11 @@ suite "Windows menu planning":
     let plan = planMenu(PlatformMenu(items: @[
       PlatformMenuItem(label: "File", kind: pmiSubmenu, enabled: true, submenu: @[
         PlatformMenuItem(label: "打开", enabled: true, id: 100000, accelerator: "ctrl+o"),
-        PlatformMenuItem(label: "Close", enabled: true, role: "close", accelerator: "cmd+w"),
+        PlatformMenuItem(label: "Close", enabled: true, role: mrClose, accelerator: "cmd+w"),
         PlatformMenuItem(label: "Checked", kind: pmiCheckbox, checked: true, enabled: true, id: 8)])]))
     check plan.commands.len == 3
     check plan.commands[0].callbackId == 100000
-    check plan.commands[1].role == "close"
+    check plan.commands[1].role == mrClose
     check plan.shortcuts[0].key == uint16(ord('O'))
     check plan.shortcuts[0].flags == 9
     check plan.shortcuts[1].flags == 9 # cmd is the portable Ctrl alias on Windows
@@ -33,6 +33,9 @@ suite "Windows menu planning":
       discard planMenu(PlatformMenu(items: @[
         PlatformMenuItem(enabled: true, id: 1, accelerator: "ctrl+x"),
         PlatformMenuItem(enabled: true, id: 2, accelerator: "cmd+x")]))
-    expect UnsupportedBackendError:
-      discard planMenu(PlatformMenu(items: @[
-        PlatformMenuItem(enabled: true, role: "hideOthers")]))
+    let hideOthersPlan = planMenu(PlatformMenu(items: @[
+      PlatformMenuItem(label: "Hide Others", enabled: true, role: mrHideOthers)]))
+    check hideOthersPlan.commands.len == 1
+    check hideOthersPlan.commands[0].role == mrHideOthers
+    expect ValueError:
+      discard parseMenuRole("notARealRole")

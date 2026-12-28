@@ -21,31 +21,46 @@ Usage:
   nimi version
   nimi help
 
-A project has a nimi.json at its root. See docs/04-tooling-and-ipc.md.
+A project has a nimi.json at its root. See src/nimi/cli/README.md and docs/README.md.
 """
 
-proc runBuild(dir: string, args: seq[string]) =
-  var target = ""
-  var portable = false
-  var installer = false
+proc parseBuildArgs*(args: openArray[string]): tuple[
+    target: string, portable, installer: bool] =
+  var sawPositional = false
   for arg in args:
     if arg.startsWith("--target:"):
-      target = arg["--target:".len .. ^1]
+      result.target = arg["--target:".len .. ^1]
     elif arg.startsWith("--target="):
-      target = arg["--target=".len .. ^1]
+      result.target = arg["--target=".len .. ^1]
     elif arg == "--portable":
-      portable = true
+      result.portable = true
     elif arg == "--installer":
-      installer = true
+      result.installer = true
+    elif arg.startsWith("-"):
+      raise fail("unknown build option: " & arg)
+    elif not sawPositional:
+      sawPositional = true
+    else:
+      raise fail("unexpected build argument: " & arg)
+  if result.target.len > 0 and
+      result.target notin ["windows", "windows-amd64", "windows-x64", "windows-arm64"]:
+    raise fail("unsupported build target: " & result.target &
+               " (supported: windows-amd64, windows-arm64)")
+
+proc runBuild(dir: string, args: seq[string]) =
+  let parsed = parseBuildArgs(args)
+  let target = parsed.target
+  let portable = parsed.portable
+  let installer = parsed.installer
 
   if target in ["windows", "windows-amd64", "windows-x64"]:
-    when defined(windows):
+    when defined(windows) and defined(amd64):
       runBuildWindows(dir, portable, installer)
     else:
       runBuildWindowsCross(dir, "amd64", portable, installer)
     return
   elif target == "windows-arm64":
-    when defined(windows):
+    when defined(windows) and defined(arm64):
       runBuildWindows(dir, portable, installer)
     else:
       runBuildWindowsCross(dir, "arm64", portable, installer)

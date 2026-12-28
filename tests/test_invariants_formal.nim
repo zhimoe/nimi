@@ -168,7 +168,9 @@ suite "counterexample witnesses (v0.7.0 invariant fixes)":
     check eng.focusedKey != "behind"
 
   test "12. ipc_registry atomic registration and negative argAt":
-    check argAt(%*[1, 2], -1).kind == JNull
+    check argAt(%*[1, 2], -1, optional = true).kind == JNull
+    expect ValueError:
+      discard argAt(%*[1, 2], -1)
     var raised = false
     try:
       bindBackgroundService("AtomicTestSvc", [

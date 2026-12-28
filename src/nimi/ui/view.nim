@@ -4,10 +4,27 @@ import ../core/content
 import ../keys
 import ../platform/contract
 import ../scene/scene
+when not defined(nimiCpuOnly):
+  import ../render/presenter
+when defined(macosx):
+  import ../render/cg
+elif defined(windows):
+  import ../render/gdi
+elif defined(linux):
+  import ../render/cairo
 import ./context
 import ./retained
 
-export content
+export content, scene
+
+proc ensureDefaultUiRenderer() =
+  if defaultContentRenderer != nil:
+    return
+  when defined(macosx) or defined(windows) or defined(linux):
+    defaultContentRenderer = proc(ctx: pointer, scene: Scene) =
+      when not defined(nimiCpuOnly):
+        if presentScene(ctx, scene): return
+      drawScene(ctx, scene)
 
 type
   UiContent* = ref object of Content
@@ -136,44 +153,53 @@ proc caretRect*(content: Content): PlatformRect =
   let r = asUi(content).engine.caretRect()
   PlatformRect(x: r.x, y: r.y, w: r.w, h: r.h)
 
-proc handleCommand*(content: Content, selector: string): bool =
+proc handleCommand*(content: Content, cmd: EditCommand): bool =
   let eng = asUi(content).engine
-  case selector
-  of "moveLeft:", "moveBackward:": eng.handleKeyDown("left"); true
-  of "moveRight:", "moveForward:": eng.handleKeyDown("right"); true
-  of "moveUp:": eng.handleKeyDown("up"); true
-  of "moveDown:": eng.handleKeyDown("down"); true
-  of "moveLeftAndModifySelection:": eng.handleKeyDown("left", KeyShift); true
-  of "moveRightAndModifySelection:": eng.handleKeyDown("right", KeyShift); true
-  of "moveUpAndModifySelection:": eng.handleKeyDown("up", KeyShift); true
-  of "moveDownAndModifySelection:": eng.handleKeyDown("down", KeyShift); true
-  of "moveToBeginningOfLine:", "moveToBeginningOfDocument:",
-     "scrollToBeginningOfDocument:": eng.handleKeyDown("home"); true
-  of "moveToEndOfLine:", "moveToEndOfDocument:",
-     "scrollToEndOfDocument:": eng.handleKeyDown("end"); true
-  of "deleteBackward:", "deleteWordBackward:": eng.handleKeyDown("backspace"); true
-  of "deleteForward:", "deleteWordForward:": eng.handleKeyDown("delete"); true
-  of "insertNewline:", "insertParagraphSeparator:": eng.handleKeyDown("enter"); true
-  of "pageUp:", "scrollPageUp:": eng.handleKeyDown("pageup"); true
-  of "pageDown:", "scrollPageDown:": eng.handleKeyDown("pagedown"); true
-  of "insertTab:": eng.handleKeyDown("tab"); true
-  of "insertBacktab:": eng.handleKeyDown("tab", KeyShift); true
-  of "cancelOperation:", "complete:": eng.handleKeyDown("escape"); true
-  of "selectAll:": eng.selectAll(); true
-  of "copy:": eng.copySelection(); true
-  of "cut:": eng.cutSelection(); true
-  of "paste:": eng.paste(); true
-  of "undo:": eng.undo(); true
-  of "redo:": eng.redo(); true
-  else: false
+  case cmd
+  of ecNone: false
+  of ecMoveLeft: eng.handleKeyDown("left"); true
+  of ecMoveRight: eng.handleKeyDown("right"); true
+  of ecMoveUp: eng.handleKeyDown("up"); true
+  of ecMoveDown: eng.handleKeyDown("down"); true
+  of ecSelectLeft: eng.handleKeyDown("left", KeyShift); true
+  of ecSelectRight: eng.handleKeyDown("right", KeyShift); true
+  of ecSelectUp: eng.handleKeyDown("up", KeyShift); true
+  of ecSelectDown: eng.handleKeyDown("down", KeyShift); true
+  of ecMoveHome: eng.handleKeyDown("home"); true
+  of ecMoveEnd: eng.handleKeyDown("end"); true
+  of ecDeleteBackward: eng.handleKeyDown("backspace"); true
+  of ecDeleteForward: eng.handleKeyDown("delete"); true
+  of ecInsertNewline: eng.handleKeyDown("enter"); true
+  of ecPageUp: eng.handleKeyDown("pageup"); true
+  of ecPageDown: eng.handleKeyDown("pagedown"); true
+  of ecInsertTab: eng.handleKeyDown("tab"); true
+  of ecInsertBacktab: eng.handleKeyDown("tab", KeyShift); true
+  of ecCancel: eng.handleKeyDown("escape"); true
+  of ecSelectAll: eng.selectAll(); true
+  of ecCopy: eng.copySelection(); true
+  of ecCut: eng.cutSelection(); true
+  of ecPaste: eng.paste(); true
+  of ecUndo: eng.undo(); true
+  of ecRedo: eng.redo(); true
 
 proc wireUiContent(u: UiContent): UiContent =
   let uc {.cursor.} = u
   u.attachSurface = proc(windowId: uint64): SurfaceHandler =
+    ensureDefaultUiRenderer()
     SurfaceHandler(
       windowId: windowId,
       draw: proc(ctx: pointer, width, height: float32) =
         discard drawContent(uc, ctx, width, height),
+      drawTarget: proc(target: SurfaceTarget, width, height: float32) =
+        when not defined(nimiCpuOnly):
+          withDestination(target.handle, target.context, target.scale):
+            discard drawContent(uc, target.context, width, height)
+        else:
+          discard drawContent(uc, target.context, width, height),
+      detach: proc(targetHandle: pointer) =
+        when not defined(nimiCpuOnly):
+          if targetHandle != nil:
+            presenter.detach(targetHandle),
       mouseDown: proc(x, y: float32, clicks: int) =
         uc.handleMouseDown(x, y, clicks),
       mouseDownEx: proc(x, y: float32, clicks: int, button: MouseButton,
@@ -213,7 +239,7 @@ proc wireUiContent(u: UiContent): UiContent =
       characterIndexAt: proc(x, y: float32): int =
         uc.characterIndexAt(x, y),
       caretRect: proc(): PlatformRect = uc.caretRect(),
-      command: proc(selector: string): bool = uc.handleCommand(selector),
+      command: proc(cmd: EditCommand): bool = uc.handleCommand(cmd),
     )
   u.bindWindow = proc(requestFrame: proc(),
                       clipboardRead: proc(): string,
@@ -225,6 +251,9 @@ proc wireUiContent(u: UiContent): UiContent =
       uc.engine.clipboardWrite = clipboardWrite
   u.bindCursor = proc(setCursor: proc(cursor: CursorShape)) =
     uc.engine.setCursor = setCursor
+  u.dispose = proc() =
+    if uc.retainedTree != nil:
+      uc.retainedTree.dispose()
   result = u
 
 proc uiView*(view: proc(c: Context)): UiContent =

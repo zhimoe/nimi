@@ -2,7 +2,7 @@
 
 import std/[strutils, tables]
 
-import ../[contract, scheme]
+import ../[contract, firewall, pagepolicy, scheme]
 import ./[objc, types]
 
 const NimiSchemeHandlerClass = "NimiSchemeHandler"
@@ -18,6 +18,7 @@ var
   nextStreamId: uint
   schemeRoots: Table[pointer, string]
   schemeCallbacks: Table[pointer, PlatformSchemeHandler]
+  schemeTrusts: Table[pointer, PageTrust]
   schemeHandlers: Table[uint64, Id]
 
 proc headerValueCi(headers: Id, targetName: string): string =
@@ -54,30 +55,31 @@ proc closeStream(id: uint) =
     release(stream.task)
 
 proc streamChunk(context: pointer) {.cdecl.} =
-  let id = cast[uint](context)
-  let stream = streams.getOrDefault(id)
-  if stream == nil:
-    return
-  withPool(proc() =
-    try:
-      var chunk = newString(int(min(stream.remaining, 131072'i64)))
-      let count = stream.file.readBuffer(addr chunk[0], chunk.len)
-      if count == 0:
-        raise newException(IOError, "File changed during response")
-      chunk.setLen(count)
-      stream.remaining -= count
-      sendVoidId(stream.task, sel("didReceiveData:"), nsData(chunk))
-      if id notin streams:
-        return
-      if stream.remaining == 0:
-        sendVoid(stream.task, sel("didFinish"))
-        closeStream(id)
-      else:
-        dispatchAsyncMain(streamChunk, context)
-    except CatchableError:
-      if id in streams:
-        sendVoidId(stream.task, sel("didFailWithError:"), nsError("NimiFileServer", 500))
-        closeStream(id))
+  ffiFirewall("darwin.protocol.streamChunk"):
+    let id = cast[uint](context)
+    let stream = streams.getOrDefault(id)
+    if stream == nil:
+      return
+    withPool(proc() =
+      try:
+        var chunk = newString(int(min(stream.remaining, 131072'i64)))
+        let count = stream.file.readBuffer(addr chunk[0], chunk.len)
+        if count == 0:
+          raise newException(IOError, "File changed during response")
+        chunk.setLen(count)
+        stream.remaining -= count
+        sendVoidId(stream.task, sel("didReceiveData:"), nsData(chunk))
+        if id notin streams:
+          return
+        if stream.remaining == 0:
+          sendVoid(stream.task, sel("didFinish"))
+          closeStream(id)
+        else:
+          dispatchAsyncMain(streamChunk, context)
+      except Exception:
+        if id in streams:
+          sendVoidId(stream.task, sel("didFailWithError:"), nsError("NimiFileServer", 500))
+          closeStream(id))
 
 proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
                         task: Id) {.cdecl.} =
@@ -139,13 +141,15 @@ proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
         let reqOrigin = headerValueCi(reqHeaders, "Origin")
         let reqScheme = if url != nil: goString(send0(url, sel("scheme"))) else: ""
         let appOrigin = if reqScheme.len > 0: reqScheme & "://app" else: ""
-        if reqOrigin.len == 0 or reqOrigin == "null" or
-            (appOrigin.len > 0 and reqOrigin == appOrigin):
-          let corsVal = if reqOrigin.len > 0: reqOrigin else: appOrigin
-          if corsVal.len > 0:
-            sendVoidId2(respHeaders, sel("setObject:forKey:"),
-                        nsString(corsVal),
-                        nsString("Access-Control-Allow-Origin"))
+        let trust = schemeTrusts.getOrDefault(self)
+        let corsVal = trust.allowedCorsOrigin(reqOrigin, appOrigin)
+        if corsVal.len > 0:
+          sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                      nsString(corsVal),
+                      nsString("Access-Control-Allow-Origin"))
+          sendVoidId2(respHeaders, sel("setObject:forKey:"),
+                      nsString("Origin"),
+                      nsString("Vary"))
         if served.acceptRanges:
           sendVoidId2(respHeaders, sel("setObject:forKey:"),
                       nsString("bytes"),
@@ -185,19 +189,20 @@ proc startURLSchemeTask(self: Id, cmd: SEL, webView: Id,
         if not isHead and served.data.len > 0:
           sendVoidId(task, sel("didReceiveData:"), nsData(served.data))
         sendVoid(task, sel("didFinish")))
-  except CatchableError as e:
-    stderr.writeLine("nimi: uncaught error in darwin scheme task: " & e.msg)
-    withPool(proc() =
-      sendVoidId(task, sel("didFailWithError:"), nsError("NimiFileServer", 500)))
+  except Exception as e:
+    platformLog(pllError, "darwin.protocol", "uncaught error in scheme task: " & e.msg)
+    try:
+      withPool(proc() =
+        sendVoidId(task, sel("didFailWithError:"), nsError("NimiFileServer", 500)))
+    except Exception:
+      discard
 
 proc stopURLSchemeTask(self: Id, cmd: SEL, webView: Id,
                        task: Id) {.cdecl.} =
-  try:
+  ffiFirewall("darwin.protocol.stopTask"):
     let id = taskStreams.getOrDefault(task)
     if id != 0:
       closeStream(id)
-  except CatchableError:
-    discard
 
 proc schemeHandlerClass(): Id =
   registerClass(NimiSchemeHandlerClass, loadClass("NSObject"), [
@@ -209,7 +214,8 @@ proc schemeHandlerClass(): Id =
 
 proc attachSchemeHandler*(config: Id, scheme, root: string,
                           windowId: uint64,
-                          serveCb: PlatformSchemeHandler = nil): Id =
+                          serveCb: PlatformSchemeHandler = nil,
+                          trust: PageTrust = PageTrust()): Id =
   if gState == nil or config == nil or scheme.len == 0 or
       (serveCb == nil and root.len == 0):
     return nil
@@ -220,11 +226,16 @@ proc attachSchemeHandler*(config: Id, scheme, root: string,
     schemeRoots[handler] = root
   if serveCb != nil:
     schemeCallbacks[handler] = serveCb
-  retain(handler)
+  schemeTrusts[handler] = trust
   sendVoidId2(config, sel("setURLSchemeHandler:forURLScheme:"),
               handler, nsString(scheme))
   schemeHandlers[windowId] = handler
   result = handler
+
+proc updateSchemeTrust*(windowId: uint64, trust: PageTrust) =
+  let handler = schemeHandlers.getOrDefault(windowId)
+  if handler != nil:
+    schemeTrusts[handler] = trust
 
 proc releaseSchemeHandler*(windowId: uint64) =
   let handler = schemeHandlers.getOrDefault(windowId)
@@ -237,5 +248,6 @@ proc releaseSchemeHandler*(windowId: uint64) =
       closeStream(id)
     schemeRoots.del(handler)
     schemeCallbacks.del(handler)
+    schemeTrusts.del(handler)
     schemeHandlers.del(windowId)
     release(handler)

@@ -47,6 +47,7 @@ proc newUnsupportedNativeWindow*(platform: string): NativeWindow =
   fillUnsupported(result, platform, "NativeWindow")
   result.setAppearance = proc(dark: bool) = discard
   result.setCursor = proc(cursor: CursorShape) = discard
+  result.updatePageTrust = proc(trust: PageTrust) = discard
 
 proc newUnsupportedBackend*(platform: string): Backend =
   result = Backend()

@@ -36,7 +36,12 @@ proc main() =
   s.linearGradient(Rect(x: 120, y: 12, w: 80, h: 50), rgb(1, 0, 0), rgb(0, 1, 0), 6)
   s.roundedStroke(Rect(x: 12, y: 80, w: 90, h: 40), rgb(0.2, 0.2, 0.2), 2, 6)
   s.text("Nimi GTK4", 16, 130, 18, rgb(0, 0, 0))
-  let w = openScene("Nimi", s)
+  let w = openSurface("Nimi", int(s.width), int(s.height),
+                      proc(cr: pointer, width, height: float32) =
+                        var cur = s
+                        cur.width = width
+                        cur.height = height
+                        drawScene(cr, cur))
   defer: w.close()
   doAssert w.imeContext != nil, "GTK4 IME context should attach to SceneWindow"
   doAssert dmabufBuilderAvailable(), "GTK >= 4.14 should expose GdkDmabufTextureBuilder"
@@ -54,7 +59,7 @@ proc main() =
   waitFor(delivered)
   joinThread(thread)
   w.resize(480, 300)
-  waitFor(w.scene.width >= 480)
+  waitFor(w.width >= 480)
   let before = w.frames
   w.startTicks(60)
   waitFor(w.frames >= before + 2)

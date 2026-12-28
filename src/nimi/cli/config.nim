@@ -55,6 +55,15 @@ proc runChecked*(cmd: string, workingDir: string = ""): string =
     raise fail("command failed (" & $code & "): " & cmd)
   result = output
 
+const AllowedMemoryManagers* = [
+  "", "atomicArc", "arc", "orc", "refc", "markAndSweep", "none"
+]
+
+proc validateMemoryManager*(mm: string) =
+  if mm notin AllowedMemoryManagers:
+    raise fail("Invalid memory manager (mm): " & mm &
+               " (allowed: atomicArc, arc, orc, refc, markAndSweep, none)")
+
 proc strSeqField(node: JsonNode, key: string): seq[string] =
   let arr = node{key}
   if arr != nil and arr.kind == JArray:
@@ -82,6 +91,7 @@ proc loadConfig*(dir: string): Config =
   result.bindings = strField(node, "bindings", "frontend/nimi.ts")
   result.outDir = strField(node, "out", "dist")
   result.mm = strField(node, "mm", "")
+  validateMemoryManager(result.mm)
   result.nimFlags = strSeqField(node, "nimFlags")
   result.beforeBuildCommand = strField(node, "beforeBuildCommand", "")
   result.devCommand = strField(node, "devCommand", "")
@@ -139,7 +149,8 @@ proc nimCompilerFlags*(cfg: Config, release: bool): string =
     except CatchableError:
       discard
   if cfg.mm.len > 0:
-    flags.add "--mm:" & cfg.mm
+    validateMemoryManager(cfg.mm)
+    flags.add quoteShell("--mm:" & cfg.mm)
   elif not projectSetsMm:
     flags.add "--mm:atomicArc"
   for extra in cfg.nimFlags:

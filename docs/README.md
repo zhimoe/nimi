@@ -1,6 +1,6 @@
 # Nimi 设计文档
 
-> 更新于 2026-12-28 · 0.9.0 开发分支。[迁移说明](migration-0.9.md)
+> 更新于 2026-12-28 · v0.9.0（`main` 分支）。[迁移说明](migration-0.9.md)
 
 | 需求 | 入口 |
 |---|---|
@@ -8,7 +8,7 @@
 | 查询平台能力和验收状态 | [开发基线](28-remediation-status.md)、[macOS](14-macos-desktop-apis.md)、[Windows](32-windows-framework.md)、[Linux](33-linux-framework.md) |
 | 查阅历史缺陷与工程踩坑 | [代码缺陷与工程踩坑记录](pitfalls.md)、[Nim 实践参考](09-nim-practices.md) |
 | 了解后续优先级和未实现项 | [实施路线图](05-roadmap.md#当前执行计划)、[Backlog](backlog/README.md)、[三个框架的源码调研](research.md) |
-| 开发 WebView / 原生 UI | [异步 IPC](29-async-ipc.md)、[FileServer](15-m5-file-server.md)、[原生 UI](03-native-ui.md)、[输入法](24-m6-ime.md) |
+| 开发 WebView / 原生 UI | [异步 IPC](29-async-ipc.md)、[FileServer](15-m5-file-server.md)、[原生 UI 模块](../src/nimi/ui/README.md)、[输入法](24-m6-ime.md) |
 
 ## 源码模块导航
 
@@ -17,7 +17,7 @@
 | 模块目录 | 职责边界 |
 |---|---|
 | [`src/nimi/core/`](../src/nimi/core/README.md) | 应用生命周期、窗口与 WebView 桥接、同步/后台/流式 IPC、VFS 与桌面能力策略 |
-| [`src/nimi/ui/`](../src/nimi/ui/README.md) | 原生即时模式 UI 引擎、双遍布局、编辑/IME、虚拟列表与离线 `Tester` |
+| [`src/nimi/ui/`](../src/nimi/ui/README.md) | 原生保留式信号 UI 引擎、双遍布局、编辑/IME、虚拟列表与离线 `Tester` |
 | [`src/nimi/platform/`](../src/nimi/platform/README.md) | 跨平台契约（`contract`）与 macOS / Windows / Linux 三端宿主实现 |
 | [`src/nimi/render/`](../src/nimi/render/README.md) | `Scene` 显示列表渲染器（Metal / D3D11 / Vulkan 及 CoreGraphics / GDI / Cairo） |
 | [`src/nimi/cli/`](../src/nimi/cli/README.md) | `nimi` 命令行工具链（配置、脚手架、TS 生成、热重载与三端打包） |
@@ -50,22 +50,16 @@
 | [32 Windows 后端](32-windows-framework.md) | Win32/WebView2/GDI/IMM32/桌面 API 与交叉打包现状 | Windows 后端 |
 | [33 Linux 后端](33-linux-framework.md) | GTK4/Vulkan/Cairo/Pango、WebKitGTK、dlopen 架构与桌面 API 现状 | Linux 后端 |
 
-### 架构与初版设计参考
+### 架构概览
 
 | 文档 | 内容 | 适合谁 |
 |---|---|---|
-| [00 可行性分析](00-feasibility.md) | 代码规模、Nim 能力评估、原型结论与风险分析 | 决策者、评审者 |
-| [01 架构设计](01-architecture.md) | 分层、模块布局、线程/内存模型、平台契约与构建 | 所有实现者 |
-| [02 macOS 后端设计](02-macos-backend.md) | ObjC/AppKit/WKWebView/Surface/Metal/CoreText/打包设计 | macOS 后端 |
-| [03 原生 UI 设计](03-native-ui.md) | Element/arena、布局、scene、文本、输入、控件与 Tester 设计 | UI/渲染 |
-| [04 工具链与 IPC 设计](04-tooling-and-ipc.md) | CLI、配置、模板、TS 生成、打包、更新与插件设计 | 工具链 |
-| [06 Windows/Linux 设计](06-windows-linux.md) | 早期后端选型和交叉编译方案，现行实现见 32、33 | 平台后端 |
-| [07 API 映射](07-api-mapping.md) | MyGo → Nimi 命名与语义对照 | 迁移者、API 设计 |
+| [01 架构设计](01-architecture.md) | `v0.9.0` 分层边界、线程/内存模型、平台契约、GPU 呈现与静态门禁 | 所有实现者 |
 
 ## 阅读说明
 
-- `00`–`04`、`06`–`07` 为架构与目标设计参考；引用当前 API 或平台支持状态时请以源码与 [开发基线](28-remediation-status.md) 为准。
-- 早期已完成里程碑（M1–M7）的零散切片日志与历史回检记录已收敛清理，其中的工程经验统一归档至 [代码缺陷与工程踩坑记录](pitfalls.md)。
+- 引用当前 API、分层边界或平台支持状态时请以源码、[架构设计](01-architecture.md) 与 [开发基线](28-remediation-status.md) 为准。
+- 早期 M0 阶段设计草案（`00-feasibility`、`02-macos-backend`、`03-native-ui`、`04-tooling-and-ipc`、`06-windows-linux`、`07-api-mapping`）已移至 `docs/archive/` 归档，不再作为现行架构规范；历史工程经验统一沉淀在 [代码缺陷与工程踩坑记录](pitfalls.md)。
 - 早期可行性原型见 [spikes](../spikes/README.md)。
 
 ## 近期里程碑变更

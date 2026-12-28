@@ -2,8 +2,8 @@
 ## A private loopback endpoint serves the same FileServer for media elements.
 import std/[strutils, sysrand, tables]
 
-import ../[contract, scheme]
-import ./ffi_core
+import ../[contract, firewall, pagepolicy, scheme]
+import ./ffi_glib
 
 type
   MediaServer* = ref object
@@ -11,6 +11,7 @@ type
     host, route: string
     baseURL*: string
     resolve: PlatformSchemeHandler
+    trust*: PageTrust
 
   MediaTransfer = object
     owner: pointer
@@ -73,28 +74,30 @@ proc setResponseStatus(message: pointer, status: int) =
   setStatus(message, cuint(status), nil)
 
 proc finishTransfer(message, data: pointer) {.cdecl.} =
-  var transfer: MediaTransfer
-  if transfers.pop(message, transfer):
-    transfer.file.close()
+  ffiFirewall("linux.mediaServer.finish"):
+    var transfer: MediaTransfer
+    if transfers.pop(message, transfer):
+      transfer.file.close()
 
 proc writeChunk(message, data: pointer) {.cdecl.} =
-  if message notin transfers:
-    return
-  let transfer = addr transfers[message]
-  var bytes: array[65536, byte]
-  var read = 0
-  try:
-    read = transfer.file.readBuffer(addr bytes[0],
-      int(min(transfer.remaining, int64(bytes.len))))
-  except IOError:
-    discard
-  if read > 0:
-    appendBody(transfer.body, SoupMemoryCopy, addr bytes[0], csize_t(read))
-    transfer.remaining -= read
-  if read == 0 or transfer.remaining == 0:
-    let body = transfer.body
-    finishTransfer(message, nil)
-    completeBody(body)
+  ffiFirewall("linux.mediaServer.writeChunk"):
+    if message notin transfers:
+      return
+    let transfer = addr transfers[message]
+    var bytes: array[65536, byte]
+    var read = 0
+    try:
+      read = transfer.file.readBuffer(addr bytes[0],
+        int(min(transfer.remaining, int64(bytes.len))))
+    except IOError:
+      discard
+    if read > 0:
+      appendBody(transfer.body, SoupMemoryCopy, addr bytes[0], csize_t(read))
+      transfer.remaining -= read
+    if read == 0 or transfer.remaining == 0:
+      let body = transfer.body
+      finishTransfer(message, nil)
+      completeBody(body)
 
 proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
   if endpoint == nil:
@@ -134,12 +137,10 @@ proc serveMedia(message: pointer, path: cstring, endpoint: MediaServer) =
   setResponseStatus(message, if res.status > 0: res.status else: 404)
   let reqOrigin = headerGetOne(requestHeaders, "Origin")
   let originStr = if reqOrigin == nil: "" else: $reqOrigin
-  let isExternalHttp = (originStr.startsWith("http://") or originStr.startsWith("https://")) and
-    not originStr.startsWith("http://127.0.0.1:") and
-    not originStr.startsWith("http://localhost:")
-  if not isExternalHttp:
-    let allowOrigin = if originStr.len > 0 and originStr != "null": originStr else: "*"
+  let allowOrigin = endpoint.trust.allowedCorsOrigin(originStr)
+  if allowOrigin.len > 0:
     headerAppend(responseHeaders, "Access-Control-Allow-Origin", allowOrigin.cstring)
+    headerAppend(responseHeaders, "Vary", "Origin")
   headerAppend(responseHeaders, "Access-Control-Expose-Headers", "Accept-Ranges, Content-Range")
   headerAppend(responseHeaders, "X-Content-Type-Options", "nosniff")
   headerAppend(responseHeaders, "Cache-Control", "no-store")
@@ -167,8 +168,10 @@ proc onMediaRequest(server, message: pointer, path: cstring,
                     query, data: pointer) {.cdecl.} =
   try:
     serveMedia(message, path, cast[MediaServer](data))
-  except CatchableError:
-    setResponseStatus(message, 500)
+  except Exception as e:
+    platformLog(pllError, "linux.mediaServer", "request error: " & e.msg)
+    try: setResponseStatus(message, 500)
+    except Exception: discard
 
 proc close*(endpoint: MediaServer) =
   if endpoint == nil or endpoint.server == nil:
@@ -184,7 +187,8 @@ proc close*(endpoint: MediaServer) =
   g_object_unref(server)
   endpoint.server = nil
 
-proc newMediaServer*(handler: PlatformSchemeHandler): MediaServer =
+proc newMediaServer*(handler: PlatformSchemeHandler,
+                     trust: PageTrust = PageTrust()): MediaServer =
   bindServer()
   let entropy = urandom(16)
   if entropy.len != 16:
@@ -193,7 +197,7 @@ proc newMediaServer*(handler: PlatformSchemeHandler): MediaServer =
   for b in entropy:
     token.add toHex(b, 2).toLowerAscii()
   let endpoint = MediaServer(server: newServer(nil), route: "/" & token & "/",
-                             resolve: handler)
+                             resolve: handler, trust: trust)
   if endpoint.server == nil:
     raise newException(BackendError, "Cannot create the WebView media server")
   var error: pointer

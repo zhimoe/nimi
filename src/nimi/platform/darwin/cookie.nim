@@ -1,7 +1,7 @@
 ## WKHTTPCookieStore access using global Objective-C blocks.
 
 import std/deques
-import ../contract
+import ../[contract, firewall]
 import ./objc
 
 type
@@ -60,34 +60,32 @@ proc ensureBlocks() =
     descriptor: addr clearDescriptor)
 
 proc cookiesDone(blk: pointer, cookies: Id) {.cdecl.} =
-  var list: seq[PlatformCookie]
-  if cookies != nil:
-    let count = int(sendInt(cookies, sel("count")))
-    for i in 0 ..< count:
-      let c = sendIdUInt(cookies, sel("objectAtIndex:"), NSUInteger(i))
-      if c == nil:
-        continue
-      list.add PlatformCookie(
-        name: goString(send0(c, sel("name"))),
-        value: goString(send0(c, sel("value"))),
-        domain: goString(send0(c, sel("domain"))),
-        path: goString(send0(c, sel("path"))),
-        secure: sendBool(c, sel("isSecure")),
-        httpOnly: sendBool(c, sel("isHTTPOnly")))
-  let cb = pendingCookieCallback
-  pendingCookieCallback = nil
-  try:
+  ffiFirewall("darwin.cookie.cookiesDone"):
+    defer: advanceOperation()
+    var list: seq[PlatformCookie]
+    if cookies != nil:
+      let count = int(sendInt(cookies, sel("count")))
+      for i in 0 ..< count:
+        let c = sendIdUInt(cookies, sel("objectAtIndex:"), NSUInteger(i))
+        if c == nil:
+          continue
+        list.add PlatformCookie(
+          name: goString(send0(c, sel("name"))),
+          value: goString(send0(c, sel("value"))),
+          domain: goString(send0(c, sel("domain"))),
+          path: goString(send0(c, sel("path"))),
+          secure: sendBool(c, sel("isSecure")),
+          httpOnly: sendBool(c, sel("isHTTPOnly")))
+    let cb = pendingCookieCallback
+    pendingCookieCallback = nil
     if cb != nil: cb(list)
-  finally:
-    advanceOperation()
 
 proc clearDone(blk: pointer) {.cdecl.} =
-  let cb = pendingClearCallback
-  pendingClearCallback = nil
-  try:
+  ffiFirewall("darwin.cookie.clearDone"):
+    defer: advanceOperation()
+    let cb = pendingClearCallback
+    pendingClearCallback = nil
     if cb != nil: cb()
-  finally:
-    advanceOperation()
 
 proc getCookies(cb: proc(cookies: seq[PlatformCookie])) =
   ensureBlocks()

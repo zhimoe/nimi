@@ -62,7 +62,10 @@ initLock(instanceLock)
 
 proc onInstanceWake() {.cdecl.} =
   {.cast(gcsafe).}:
-    wakeMainThread()
+    try:
+      wakeMainThread()
+    except Exception:
+      discard
 
 when defined(windows):
   import std/widestrs

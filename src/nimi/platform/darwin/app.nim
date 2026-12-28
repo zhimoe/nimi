@@ -1,6 +1,6 @@
 ## NSApplication lifecycle and the macOS Backend implementation.
 
-import ../[contract, unsupported]
+import ../[contract, firewall, unsupported]
 import ./[clipboard, cookie, desktop, dialogs, login, menu, notification,
           nowplaying, objc, shortcuts, tray, types, watch, window]
 
@@ -8,8 +8,9 @@ const
   NimiAppDelegateClass = "NimiAppDelegate"
 
 proc dispatchTrampoline(ctx: pointer) {.cdecl.} =
-  if gState != nil and gState.handler.dispatch != nil:
-    gState.handler.dispatch()
+  ffiFirewall("darwin.dispatch"):
+    if gState != nil and gState.handler.dispatch != nil:
+      gState.handler.dispatch()
 
 proc wakeMain*() {.nimcall, gcsafe.} =
   ## Worker-safe wake without touching the closure queue. The cast only covers
@@ -34,59 +35,68 @@ proc stopApp(state: DarwinState) =
 # --- app delegate ----------------------------------------------------------
 
 proc appDidFinishLaunching(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  # AppKit handles the launch Apple Event while it sends this notification,
-  # so this is the first point where the login-item marker is readable.
-  detectOpenedAtLogin()
-  if gState != nil and gState.handler.ready != nil:
-    gState.handler.ready()
+  ffiFirewall("darwin.appDidFinishLaunching"):
+    # AppKit handles the launch Apple Event while it sends this notification,
+    # so this is the first point where the login-item marker is readable.
+    detectOpenedAtLogin()
+    if gState != nil and gState.handler.ready != nil:
+      gState.handler.ready()
 
 proc appShouldTerminate(self: Id, cmd: SEL, sender: Id): NSUInteger {.cdecl.} =
-  if gState == nil:
-    return NSTerminateNow
-  let allow =
-    if gState.handler.quitRequested != nil:
-      gState.handler.quitRequested()
-    else:
-      true
-  if not allow:
-    return NSTerminateCancel
-  # Stop our run loop, then tell AppKit not to terminate: App.Run returns and
-  # the core owns the final cleanup.
-  stopApp(gState)
-  result = NSTerminateCancel
+  ffiFirewallVal("darwin.appShouldTerminate", NSTerminateNow):
+    if gState == nil:
+      return NSTerminateNow
+    let allow =
+      if gState.handler.quitRequested != nil:
+        gState.handler.quitRequested()
+      else:
+        true
+    if not allow:
+      return NSTerminateCancel
+    # Stop our run loop, then tell AppKit not to terminate: App.Run returns and
+    # the core owns the final cleanup.
+    stopApp(gState)
+    NSTerminateCancel
 
 proc appWillTerminate(self: Id, cmd: SEL, notification: Id) {.cdecl.} =
-  if gState != nil and gState.handler.terminated != nil:
-    gState.handler.terminated()
+  ffiFirewall("darwin.appWillTerminate"):
+    if gState != nil and gState.handler.terminated != nil:
+      gState.handler.terminated()
 
 proc appOpenURLs(self: Id, cmd: SEL, application: Id, urls: Id) {.cdecl.} =
-  if gState == nil or gState.handler.openURL == nil or urls == nil:
-    return
-  let count = int(sendInt(urls, sel("count")))
-  for i in 0 ..< count:
-    let url = sendIdUInt(urls, sel("objectAtIndex:"), NSUInteger(i))
-    let text = goString(send0(url, sel("absoluteString")))
-    if text.len > 0:
-      gState.handler.openURL(text)
+  ffiFirewall("darwin.appOpenURLs"):
+    if gState == nil or gState.handler.openURL == nil or urls == nil:
+      return
+    let count = int(sendInt(urls, sel("count")))
+    for i in 0 ..< count:
+      let url = sendIdUInt(urls, sel("objectAtIndex:"), NSUInteger(i))
+      let text = goString(send0(url, sel("absoluteString")))
+      if text.len > 0:
+        gState.handler.openURL(text)
 
 proc appOpenFiles(self: Id, cmd: SEL, application, filenames: Id) {.cdecl.} =
-  if gState == nil or gState.handler.openFiles == nil:
-    sendVoidInt(application, sel("replyToOpenOrPrint:"), 2)
-    return
-  var paths: seq[string]
-  let count = int(sendInt(filenames, sel("count")))
-  for i in 0 ..< count:
-    let path = goString(sendIdUInt(filenames, sel("objectAtIndex:"), NSUInteger(i)))
-    if path.len > 0: paths.add path
-  try:
+  var replied = false
+  ffiFirewall("darwin.appOpenFiles"):
+    if gState == nil or gState.handler.openFiles == nil:
+      replied = true
+      sendVoidInt(application, sel("replyToOpenOrPrint:"), 2)
+      return
+    var paths: seq[string]
+    let count = int(sendInt(filenames, sel("count")))
+    for i in 0 ..< count:
+      let path = goString(sendIdUInt(filenames, sel("objectAtIndex:"), NSUInteger(i)))
+      if path.len > 0: paths.add path
     gState.handler.openFiles(paths)
+    replied = true
     sendVoidInt(application, sel("replyToOpenOrPrint:"), 0)
-  except CatchableError:
-    sendVoidInt(application, sel("replyToOpenOrPrint:"), 2)
+  if not replied:
+    try: sendVoidInt(application, sel("replyToOpenOrPrint:"), 2)
+    except Exception: discard
 
 proc appShouldTerminateAfterLastWindowClosed(self: Id, cmd: SEL,
                                             sender: Id): bool {.cdecl.} =
-  result = false
+  ffiFirewallVal("darwin.appShouldTerminateAfterLastWindowClosed", false):
+    false
 
 proc installMenu(state: DarwinState, appName: string) =
   let mainMenu = send0(loadClass("NSMenu"), sel("new"))

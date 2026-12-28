@@ -19,8 +19,10 @@ when defined(linux):
   suite "linux WebKitGTK":
     test "script messages, evaluation and custom scheme":
       if not tryWeb6():
-        echo "WebKitGTK runtime unavailable; skipping"
-        check true
+        if getEnv("CI") == "true" or getEnv("GITHUB_ACTIONS") == "true":
+          fail()
+        else:
+          skip()
       else:
         # WebKitGTK's sandbox and DMA-BUF renderer are unreliable in
         # containers and Xvfb. Tests opt out; applications keep the defaults.
@@ -128,4 +130,4 @@ window.webkit.messageHandlers.nimi.postMessage("ephemeral-ok");
 else:
   suite "linux WebKitGTK":
     test "requires Linux":
-      check true
+      skip()

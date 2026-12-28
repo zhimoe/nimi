@@ -13,12 +13,15 @@ proc poolFail(args: string, context: IpcCallContext): string {.gcsafe.} =
 proc poolInvalidJson(args: string, context: IpcCallContext): string {.gcsafe.} =
   "not json"
 
+var timeoutWorkDone: Atomic[bool]
+
 proc poolSlow(args: string, context: IpcCallContext): string {.gcsafe.} =
-  sleep(80)
+  sleep(25)
   poolEcho(args, context)
 
 proc poolTimeoutWork(args: string, context: IpcCallContext): string {.gcsafe.} =
-  sleep(350)
+  sleep(60)
+  timeoutWorkDone.store(true)
   poolEcho(args, context)
 
 var waitCancelled: Atomic[bool]
@@ -135,6 +138,7 @@ suite "background IPC pool":
     let w = Window(id: 503, secret: "", token: "",
                    native: NativeWindow(eval: proc(js: string) = evals.add js))
     windows[503'u64] = w
+    timeoutWorkDone.store(false)
     let msg = $(%*{"t": "call", "id": 12,
                    "method": "PoolTest.timeout", "args": ["slow"]})
     w.handleMessage(msg)
@@ -145,7 +149,12 @@ suite "background IPC pool":
     check evals.len == 1
     check "_reject(12" in evals[0]
     check "timed out" in evals[0]
-    sleep(400)
+    let finishDeadline = getMonoTime() + initDuration(seconds = 3)
+    while not timeoutWorkDone.load() and getMonoTime() < finishDeadline:
+      drainIpcPool()
+      sleep(2)
+    check timeoutWorkDone.load()
+    sleep(10)
     drainIpcPool()
     check evals.len == 1
     windows.del(503'u64)

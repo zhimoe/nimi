@@ -58,13 +58,6 @@ proc safeEcho*(msg: string) =
   except CatchableError:
     discard
 
-proc shortPathHash(p: string): string =
-  let norm = p.replace('\\', '/').strip(chars = {'/'}, leading = false)
-  var h: uint64 = 14695981039346656037'u64
-  for ch in norm:
-    h = (h xor uint64(ord(ch))) * 1099511628211'u64
-  toHex(h, 16).toLowerAscii()[0 ..< 8]
-
 proc redactTokens*(s: string): string =
   result = s
   for prefix in DefaultSecretPrefixes:
@@ -86,7 +79,11 @@ proc redactLogMessage*(message: string,
   for raw in sensitivePaths:
     let norm = raw.replace('\\', '/').strip(chars = {'/'}, leading = false)
     if norm.len >= 3:
-      result = result.replace(norm, "path#" & shortPathHash(norm))
+      var h: uint64 = 14695981039346656037'u64
+      for ch in norm:
+        h = (h xor uint64(ord(ch))) * 1099511628211'u64
+      let digest = toHex(h, 16).toLowerAscii()[0 ..< 8]
+      result = result.replace(norm, "path#" & digest)
   if redactHome:
     let home = (try: getHomeDir() except CatchableError: "")
       .replace('\\', '/').strip(chars = {'/'}, leading = false)

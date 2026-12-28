@@ -3,6 +3,7 @@ when not defined(windows):
   {.error: "Win32 host requires Windows".}
 
 import std/[os, strutils, widestrs]
+import ../firewall
 
 const hostHeader* = (currentSourcePath.parentDir / "host.h").replace('\\', '/')
 {.compile: "host.c".}
@@ -32,7 +33,9 @@ proc enableDrop*(window: pointer, callback: DropCallback): cint
 proc fileItems*(files: pointer, callback: FileItemCallback, context: pointer)
   {.cdecl, importc: "nimi_file_items", header: hostHeader.}
 proc appendFile*(context: pointer, path: WideCString) {.cdecl.} =
-  cast[ptr seq[string]](context)[].add $path
+  ffiFirewall("windows.host.appendFile"):
+    if context != nil and not path.isNil:
+      cast[ptr seq[string]](context)[].add $path
 
 proc hostScale*(w: pointer): cfloat {.cdecl, importc: "nimi_host_scale", header: hostHeader.}
 proc hostModifiers*(): cuint {.cdecl, importc: "nimi_host_modifiers", header: hostHeader.}

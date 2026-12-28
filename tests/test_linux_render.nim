@@ -1,4 +1,4 @@
-import std/[math, os, unittest]
+import std/[math, os, tempfiles, unittest]
 
 import nimi/ui
 import nimi/render/cairo
@@ -60,9 +60,9 @@ when defined(linux):
     test "png output":
       var scene = Scene(width: 80, height: 60, clear: rgb(0.95, 0.95, 0.95))
       scene.rect(Rect(x: 10, y: 10, w: 30, h: 20), rgb(0.2, 0.4, 0.9), 4)
-      let path = "/tmp/nimi_linux_render.png"
-      if fileExists(path):
-        removeFile(path)
+      let tmpDir = createTempDir("nimi-linux-render-", "")
+      defer: removeDir(tmpDir)
+      let path = tmpDir / "render.png"
       check renderSceneToPng(scene, path)
       check fileExists(path)
       check getFileSize(path) > 100
@@ -78,7 +78,9 @@ when defined(linux):
           else:
             source[offset + 2] = 255
             source[offset + 3] = 255
-      let sourcePath = "/tmp/nimi_linux_quad_source.png"
+      let tmpDir = createTempDir("nimi-linux-quad-", "")
+      defer: removeDir(tmpDir)
+      let sourcePath = tmpDir / "quad_source.png"
       check writeRgbaPng(source, 4, 4, sourcePath)
       var scene = Scene(width: 100, height: 100, clear: rgb(0, 0, 0))
       scene.imageQuad(sourcePath, Rect(x: 0, y: 0, w: 4, h: 4),
@@ -92,28 +94,28 @@ when defined(linux):
 
     test "image drawing and image quad":
       let icon = "examples/notes/resources/icon.png"
-      if fileExists(icon):
-        var scene = Scene(width: 100, height: 100, clear: rgb(0, 0, 0))
-        scene.image(icon, Rect(x: 4, y: 4, w: 48, h: 48))
-        var quad = Scene(width: 100, height: 100, clear: rgb(0, 0, 0))
-        quad.imageQuad(icon, Rect(x: 256, y: 256, w: 256, h: 256),
-          [Point(x: 50, y: 4), Point(x: 96, y: 10),
-           Point(x: 90, y: 60), Point(x: 52, y: 54)])
-        let first = renderSceneToPixels(scene)
-        let second = renderSceneToPixels(quad)
-        var painted = 0
-        for i in 0 ..< 100 * 100:
-          if first.pixels[i * 4] > 10 or first.pixels[i * 4 + 1] > 10 or
-              first.pixels[i * 4 + 2] > 10:
-            inc painted
-        check painted > 100
-        var quadPainted = 0
-        for i in 0 ..< 100 * 100:
-          if second.pixels[i * 4] > 10 or second.pixels[i * 4 + 1] > 10 or
-              second.pixels[i * 4 + 2] > 10:
-            inc quadPainted
-        check quadPainted > 100
+      require fileExists(icon)
+      var scene = Scene(width: 100, height: 100, clear: rgb(0, 0, 0))
+      scene.image(icon, Rect(x: 4, y: 4, w: 48, h: 48))
+      var quad = Scene(width: 100, height: 100, clear: rgb(0, 0, 0))
+      quad.imageQuad(icon, Rect(x: 256, y: 256, w: 256, h: 256),
+        [Point(x: 50, y: 4), Point(x: 96, y: 10),
+         Point(x: 90, y: 60), Point(x: 52, y: 54)])
+      let first = renderSceneToPixels(scene)
+      let second = renderSceneToPixels(quad)
+      var painted = 0
+      for i in 0 ..< 100 * 100:
+        if first.pixels[i * 4] > 10 or first.pixels[i * 4 + 1] > 10 or
+            first.pixels[i * 4 + 2] > 10:
+          inc painted
+      check painted > 100
+      var quadPainted = 0
+      for i in 0 ..< 100 * 100:
+        if second.pixels[i * 4] > 10 or second.pixels[i * 4 + 1] > 10 or
+            second.pixels[i * 4 + 2] > 10:
+          inc quadPainted
+      check quadPainted > 100
 else:
   suite "linux cairo render":
     test "requires Linux":
-      check true
+      skip()

@@ -223,11 +223,27 @@ proc parseArgsArray*(rawArgs: string): JsonNode =
   result = newJArray()
   result.add parsed
 
-proc argAt*(args: JsonNode, index: int): JsonNode =
+proc requireArgCount*(methodName: string, args: JsonNode,
+                      required: int, maxArgs: int = -1) =
+  if args == nil or args.kind != JArray:
+    raise newException(ValueError,
+      "IPC method " & methodName & " requires a JSON array of arguments")
+  if args.len < required:
+    raise newException(ValueError,
+      "IPC method " & methodName & " expects at least " & $required &
+      " argument(s), got " & $args.len)
+  if maxArgs >= 0 and args.len > maxArgs:
+    raise newException(ValueError,
+      "IPC method " & methodName & " accepts at most " & $maxArgs &
+      " argument(s), got " & $args.len)
+
+proc argAt*(args: JsonNode, index: int, optional = false): JsonNode =
   if args != nil and args.kind == JArray and index >= 0 and index < args.len:
-    args[index]
-  else:
-    newJNull()
+    return args[index]
+  if optional:
+    return newJNull()
+  raise newException(ValueError,
+    "Missing required IPC argument at index " & $index)
 
 proc decodeArg*[T](n: JsonNode): T =
   when T is JsonNode:

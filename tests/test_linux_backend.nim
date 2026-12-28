@@ -233,4 +233,4 @@ when defined(linux):
 else:
   suite "linux GTK backend":
     test "requires Linux":
-      check true
+      skip()

@@ -2,6 +2,7 @@
 
 import std/tables
 
+import ../firewall
 import ./[clipboard, objc, types]
 
 proc registerDropTypes*(view: Id) =
@@ -11,17 +12,17 @@ proc registerDropTypes*(view: Id) =
   sendVoidId(view, sel("registerForDraggedTypes:"), types)
 
 proc dropEntered*(self: Id, cmd: SEL, sender: Id): NSUInteger {.cdecl.} =
-  let mask = sendUInt(sender, sel("draggingSourceOperationMask"))
-  mask and 1  # NSDragOperationCopy
+  ffiFirewallVal("darwin.drop.entered", NSUInteger(0)):
+    let mask = sendUInt(sender, sel("draggingSourceOperationMask"))
+    mask and 1  # NSDragOperationCopy
 
 proc performDrop*(self: Id, cmd: SEL, sender: Id): bool {.cdecl.} =
-  if gState == nil: return false
-  let id = gState.surfaceToId.getOrDefault(self)
-  let callback = gState.windowHandlers.getOrDefault(id).drop
-  if callback != nil:
-    let data = dropData(send0(sender, sel("draggingPasteboard")))
-    try:
+  ffiFirewallVal("darwin.drop.perform", false):
+    if gState == nil: return false
+    let id = gState.surfaceToId.getOrDefault(self)
+    let callback = gState.windowHandlers.getOrDefault(id).drop
+    if callback != nil:
+      let data = dropData(send0(sender, sel("draggingPasteboard")))
       if data.files.len > 0 or data.urls.len > 0 or data.text.len > 0:
-        result = callback(data)
-    except CatchableError:
-      discard
+        return callback(data)
+    false

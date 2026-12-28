@@ -1,5 +1,6 @@
 ## Windows notification area icon and popup menus.
 import std/[os, strutils, widestrs]
+import ../firewall
 import ./menu
 
 const header = (currentSourcePath.parentDir / "tray.h").replace('\\', '/')
@@ -33,10 +34,10 @@ var nextId: uint64
 var notificationClick: proc() {.closure.}
 
 proc notificationDone(clicked: cint) {.cdecl.} =
-  let callback = move(notificationClick)
-  if clicked != 0 and callback != nil:
-    try: callback()
-    except CatchableError: discard
+  ffiFirewall("windows.tray.notificationDone"):
+    let callback = move(notificationClick)
+    if clicked != 0 and callback != nil:
+      callback()
 
 proc tooltip(title, text: string): WideCStringObj =
   if '\0' in title or '\0' in text:
@@ -44,21 +45,22 @@ proc tooltip(title, text: string): WideCStringObj =
   newWideCString(if text.len == 0: title else: text)
 
 proc activate(x, y: cint) {.cdecl.} =
-  let state = active
-  if state == nil or state.showing or state.menu.nodes.len == 0: return
-  state.showing = true
-  defer: state.showing = false
-  let plan = state.menu
-  let handler = state.handler
-  try:
-    let menu = buildPopup(plan)
-    defer: freeMenu(menu)
-    let choice = popup(menu, x, y)
-    if active == state and choice != 0 and choice <= cuint(plan.commands.len):
-      let item = plan.commands[int(choice) - 1]
-      if item.enabled: state.select(item, handler)
-  except Exception as error:
-    state.failed(error.msg)
+  ffiFirewall("windows.tray.activate"):
+    let state = active
+    if state == nil or state.showing or state.menu.nodes.len == 0: return
+    state.showing = true
+    defer: state.showing = false
+    let plan = state.menu
+    let handler = state.handler
+    try:
+      let menu = buildPopup(plan)
+      defer: freeMenu(menu)
+      let choice = popup(menu, x, y)
+      if active == state and choice != 0 and choice <= cuint(plan.commands.len):
+        let item = plan.commands[int(choice) - 1]
+        if item.enabled: state.select(item, handler)
+    except Exception as error:
+      if state.failed != nil: state.failed(error.msg)
 
 proc createTray*(options: PlatformTrayOptions, select: proc(item: MenuCommand,
                   handler: MenuHandler), failed: proc(error: string)): NativeTray =

@@ -4,13 +4,9 @@ import std/[os, strutils, uri]
 
 import ./contract
 
-type PageTrust* = object
-  origins*: seq[string]
-  scheme*: string
-  mappedScheme: string
-  allowBlank*: bool
+export PageTrust
 
-const VirtualAppOrigin = "https://app.local"
+const VirtualAppOrigin* = "https://app.local"
 
 proc httpOrigin(url: Uri): string =
   let scheme = url.scheme.toLowerAscii()
@@ -69,6 +65,22 @@ proc trusts*(policy: PageTrust, url: string): bool =
   let origin = pageOrigin(url)
   (policy.allowBlank and origin == "about:blank") or origin in policy.origins or
     (policy.scheme.len > 0 and origin == policy.scheme.toLowerAscii() & "://app")
+
+proc allowedCorsOrigin*(policy: PageTrust, origin: string,
+                        defaultOrigin = ""): string =
+  ## Return the exact `Access-Control-Allow-Origin` value permitted for a
+  ## request `Origin` header under `policy`, or `""` to omit the header.
+  ## Never falls back to `"*"`.
+  let clean = origin.strip()
+  if clean.len == 0:
+    return defaultOrigin
+  if clean == "null":
+    return if policy.allowBlank: "null" else: ""
+  if clean.find({'\0', '\r', '\n', ' ', '\t'}) >= 0:
+    return ""
+  if policy.trusts(clean):
+    return pageOrigin(clean)
+  ""
 
 proc appUrl*(policy: PageTrust, url: string): string =
   if policy.mappedScheme.len > 0 and

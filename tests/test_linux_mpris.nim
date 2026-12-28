@@ -21,8 +21,10 @@ when defined(linux):
     test "publishes metadata and receives media commands":
       if getEnv("DBUS_SESSION_BUS_ADDRESS").len == 0 or
           findExe("gdbus").len == 0:
-        echo "D-Bus session or gdbus unavailable; skipping"
-        check true
+        if getEnv("CI") == "true" or getEnv("GITHUB_ACTIONS") == "true":
+          fail()
+        else:
+          skip()
       else:
         let backend = newLinuxBackend()
         backend.init(AppHandler(), AppOptions(name: "Nimi MPRIS Test"))
@@ -49,13 +51,15 @@ when defined(linux):
           check mprisActive()
           discard pump(backend, proc(): bool = false, 400)
 
-          proc gdbusCall(args: seq[string]): string =
+          proc gdbusCall(args: seq[string]): tuple[stdout, stderr: string, code: int] =
             let process = startProcess("gdbus", args = args,
-                                       options = {poUsePath, poStdErrToStdOut})
+                                       options = {poUsePath})
             while running(process):
               backend.step()
               sleep(5)
-            result = process.outputStream.readAll()
+            result.stdout = process.outputStream.readAll()
+            result.stderr = process.errorStream.readAll()
+            result.code = waitForExit(process)
             close(process)
 
           let base = @["call", "--session", "--dest",
@@ -65,24 +69,26 @@ when defined(linux):
           let status = gdbusCall(base & @[
             "org.freedesktop.DBus.Properties.Get",
             "org.mpris.MediaPlayer2.Player", "PlaybackStatus"])
-          check "Playing" in status
+          check status.code == 0
+          check "Playing" in status.stdout
 
           let metadata = gdbusCall(base & @[
             "org.freedesktop.DBus.Properties.Get",
             "org.mpris.MediaPlayer2.Player", "Metadata"])
-          check "Song" in metadata
-          check "Artist" in metadata
-          check "Album" in metadata
+          check metadata.code == 0
+          check "Song" in metadata.stdout
+          check "Artist" in metadata.stdout
+          check "Album" in metadata.stdout
           if artwork.len > 0:
-            check "file://" in metadata
+            check "file://" in metadata.stdout
 
           let play = gdbusCall(base & @["org.mpris.MediaPlayer2.Player.Play"])
-          check play.len >= 0
+          check play.code == 0
           check pmcPlay in commands
 
           let seek = gdbusCall(base & @["org.mpris.MediaPlayer2.Player.Seek",
                                         "5000000"])
-          check seek.len >= 0
+          check seek.code == 0
           check commands.len >= 2
           check commands[^1] == pmcSeek
           check abs(positions[^1] - 17.0) < 0.01
@@ -92,11 +98,12 @@ when defined(linux):
           let stopped = gdbusCall(base & @[
             "org.freedesktop.DBus.Properties.Get",
             "org.mpris.MediaPlayer2.Player", "PlaybackStatus"])
-          check "Stopped" in stopped
+          check stopped.code == 0
+          check "Stopped" in stopped.stdout
         finally:
           backend.shutdown()
 
 else:
   suite "linux MPRIS":
     test "requires Linux":
-      check true
+      skip()

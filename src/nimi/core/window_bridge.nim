@@ -2,7 +2,7 @@
 
 import std/[json, strutils, tables]
 
-import ./[events, ipc, ipcpool, jsonfast, loop, pageevents, window_base]
+import ./[events, ipc, ipcpool, jsonfast, log, loop, pageevents, window_base]
 import ../platform/bridge
 
 proc evalBridge(w: Window, js: string) =
@@ -190,8 +190,8 @@ proc handleMessage*(w: Window, msg: string) =
       w.replyReject(callId, e.msg, pageId, e.kind, e.hint)
     except CatchableError as e:
       w.replyReject(callId, e.msg, pageId)
-  except CatchableError:
-    discard
+  except CatchableError as e:
+    logWarn("window.bridge", "ignoring malformed bridge message: " & e.msg)
 
 proc emitPage*(w: Window, name: string, payload: JsonNode) =
   ## Send a typed event to the page on the UI thread (`window.nimi.on(name, fn)`).

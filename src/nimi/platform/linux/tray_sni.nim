@@ -1,6 +1,6 @@
-## D-Bus StatusNotifierItem (SNI) + DBusMenu tray implementation (A4).
+## D-Bus StatusNotifierItem (SNI) + DBusMenu tray implementation.
 ##
-## Uses GIO GDBus directly (no GTK3 GtkStatusIcon dependency), works on both
+## Uses GIO GDBus directly, works on both
 ## X11 and Wayland (KDE Plasma, GNOME with AppIndicator extension), and
 ## degrades gracefully when org.kde.StatusNotifierWatcher is not running.
 
@@ -8,8 +8,8 @@ when not defined(linux):
   {.error: "Linux StatusNotifierItem tray requires Linux".}
 
 import std/[posix, tables]
-import ../contract
-import ./ffi_core
+import ../[contract, firewall]
+import ./ffi_glib
 
 const
   BusSessionType = 2
@@ -187,66 +187,79 @@ proc variantRootLayout(tray: SniTrayState): pointer =
 
 proc sniMethodCall(connection, sender, objectPath, interfaceName,
                    methodName, parameters, invocation, userData: pointer) {.cdecl.} =
-  g_dbus_method_invocation_return_value(invocation, nil)
+  ffiFirewall("linux.tray.sniMethodCall"):
+    g_dbus_method_invocation_return_value(invocation, nil)
 
 proc sniGetProperty(connection, sender, objectPath, interfaceName,
                     propertyName, error, userData: pointer): pointer {.cdecl.} =
-  let tray = cast[SniTrayState](userData)
-  if tray == nil or propertyName == nil: return nil
-  case $cast[cstring](propertyName)
-  of "Category": g_variant_new_string("ApplicationStatus")
-  of "Id": g_variant_new_string(tray.busName.cstring)
-  of "Title": g_variant_new_string(tray.title.cstring)
-  of "Status": g_variant_new_string("Active")
-  of "IconName": g_variant_new_string(tray.iconName.cstring)
-  of "ItemIsMenu": g_variant_new_boolean(1)
-  of "Menu": g_variant_new_object_path(SniMenuPath)
-  else: nil
+  ffiFirewallVal("linux.tray.sniGetProperty", pointer(nil)):
+    let tray = cast[SniTrayState](userData)
+    if tray == nil or propertyName == nil: return nil
+    case $cast[cstring](propertyName)
+    of "Category": g_variant_new_string("ApplicationStatus")
+    of "Id": g_variant_new_string(tray.busName.cstring)
+    of "Title": g_variant_new_string(tray.title.cstring)
+    of "Status": g_variant_new_string("Active")
+    of "IconName": g_variant_new_string(tray.iconName.cstring)
+    of "ItemIsMenu": g_variant_new_boolean(1)
+    of "Menu": g_variant_new_object_path(SniMenuPath)
+    else: nil
 
 proc menuMethodCall(connection, sender, objectPath, interfaceName,
                     methodName, parameters, invocation, userData: pointer) {.cdecl.} =
-  let tray = cast[SniTrayState](userData)
-  if tray == nil or methodName == nil:
-    g_dbus_method_invocation_return_value(invocation, nil)
-    return
-  case $cast[cstring](methodName)
-  of "GetLayout":
-    var parts = [g_variant_new_uint32(tray.revision), variantRootLayout(tray)]
-    let reply = g_variant_new_tuple(addr parts[0], 2)
-    g_dbus_method_invocation_return_value(invocation, reply)
-  of "AboutToShow":
-    var parts = [g_variant_new_boolean(0)]
-    let reply = g_variant_new_tuple(addr parts[0], 1)
-    g_dbus_method_invocation_return_value(invocation, reply)
-  of "Event":
-    if parameters != nil:
-      let idVar = g_variant_get_child_value(parameters, 0)
-      let evVar = g_variant_get_child_value(parameters, 1)
-      var itemId: int32 = 0
-      var evName = ""
-      if idVar != nil:
-        itemId = g_variant_get_int32(idVar)
-        g_variant_unref(idVar)
-      if evVar != nil:
-        let s = g_variant_get_string(evVar, nil)
-        if s != nil: evName = $s
-        g_variant_unref(evVar)
-      if evName == "clicked" and tray.byDbusId.hasKey(itemId):
-        let item = tray.byDbusId[itemId]
-        if item.enabled and item.callbackId != 0 and tray.handler.select != nil:
-          try: tray.handler.select(item.callbackId)
-          except CatchableError: discard
-    g_dbus_method_invocation_return_value(invocation, nil)
-  else:
-    g_dbus_method_invocation_return_value(invocation, nil)
+  var replied = false
+  ffiFirewall("linux.tray.menuMethodCall"):
+    let tray = cast[SniTrayState](userData)
+    if tray == nil or methodName == nil:
+      replied = true
+      g_dbus_method_invocation_return_value(invocation, nil)
+      return
+    case $cast[cstring](methodName)
+    of "GetLayout":
+      var parts = [g_variant_new_uint32(tray.revision), variantRootLayout(tray)]
+      let reply = g_variant_new_tuple(addr parts[0], 2)
+      replied = true
+      g_dbus_method_invocation_return_value(invocation, reply)
+    of "AboutToShow":
+      var parts = [g_variant_new_boolean(0)]
+      let reply = g_variant_new_tuple(addr parts[0], 1)
+      replied = true
+      g_dbus_method_invocation_return_value(invocation, reply)
+    of "Event":
+      if parameters != nil:
+        let idVar = g_variant_get_child_value(parameters, 0)
+        let evVar = g_variant_get_child_value(parameters, 1)
+        var itemId: int32 = 0
+        var evName = ""
+        if idVar != nil:
+          itemId = g_variant_get_int32(idVar)
+          g_variant_unref(idVar)
+        if evVar != nil:
+          let s = g_variant_get_string(evVar, nil)
+          if s != nil: evName = $s
+          g_variant_unref(evVar)
+        if evName == "clicked" and tray.byDbusId.hasKey(itemId):
+          let item = tray.byDbusId[itemId]
+          if item.enabled and item.callbackId != 0 and tray.handler.select != nil:
+            ffiFirewall("linux.tray.menuClick"):
+              tray.handler.select(item.callbackId)
+      replied = true
+      g_dbus_method_invocation_return_value(invocation, nil)
+    else:
+      replied = true
+      g_dbus_method_invocation_return_value(invocation, nil)
+  if not replied and invocation != nil:
+    try: g_dbus_method_invocation_return_value(invocation, nil)
+    except Exception: discard
 
 proc menuGetProperty(connection, sender, objectPath, interfaceName,
                      propertyName, error, userData: pointer): pointer {.cdecl.} =
-  if propertyName == nil: return nil
-  case $cast[cstring](propertyName)
-  of "Version": g_variant_new_uint32(3'u32)
-  of "Status": g_variant_new_string("normal")
-  else: nil
+  ffiFirewallVal("linux.tray.menuGetProperty", pointer(nil)):
+    if propertyName == nil: return nil
+    case $cast[cstring](propertyName)
+    of "Version": g_variant_new_uint32(3'u32)
+    of "Status": g_variant_new_string("normal")
+    else: nil
 
 var
   sniVTable = GDBusVTable(methodCall: sniMethodCall, getProperty: sniGetProperty)

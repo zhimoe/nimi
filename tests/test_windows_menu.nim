@@ -9,8 +9,8 @@ suite "Win32 native menus":
     let menu = PlatformMenu(items: @[
       PlatformMenuItem(label: "File", kind: pmiSubmenu, enabled: true, submenu: @[
         PlatformMenuItem(label: "Action", enabled: true, id: 70000, accelerator: "ctrl+k"),
-        PlatformMenuItem(label: "Copy", enabled: true, role: "copy", accelerator: "ctrl+c"),
-        PlatformMenuItem(label: "Close", enabled: true, role: "close", accelerator: "ctrl+w")])])
+        PlatformMenuItem(label: "Copy", enabled: true, role: mrCopy, accelerator: "ctrl+c"),
+        PlatformMenuItem(label: "Close", enabled: true, role: mrClose, accelerator: "ctrl+w")])])
     backend.init(AppHandler(ready: proc() =
       let first = backend.newWindow(PlatformWindowOptions(title: "First", width: 400, height: 300),
         WindowHandler(windowId: 10, surface: SurfaceHandler(copy: proc() = inc copied),

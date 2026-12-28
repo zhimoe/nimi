@@ -2,7 +2,7 @@
 ## change detection via the file watcher. UI policy stays in the application;
 ## this layer owns the file lifecycle.
 
-import std/[os, tables, times, tempfiles]
+import std/[locks, os, tables, times, tempfiles]
 
 import ./watch
 
@@ -14,6 +14,7 @@ type
     dirty*: bool
     conflict*: bool
     modifiedAt*: int64
+    modifiedNs*: int64
     fileSize*: int64
     watcher*: FileWatcher
     changeListeners*: seq[proc(doc: Document) {.closure.}]
@@ -23,12 +24,17 @@ type
   Document* = ref DocumentObj
 
 var
+  docLock: Lock
   activeDocuments: Table[uint64, pointer]
   nextDocumentId: uint64
 
+initLock(docLock)
+
 proc `=destroy`(doc: var DocumentObj) =
   if doc.id != 0:
+    acquire(docLock)
     activeDocuments.del(doc.id)
+    release(docLock)
     doc.id = 0
   if doc.watcher != nil:
     try:
@@ -42,11 +48,13 @@ proc `=destroy`(doc: var DocumentObj) =
   `=destroy`(doc.conflictListeners)
   `=destroy`(doc.saveListeners)
 
-proc stamp(path: string): tuple[modifiedAt, fileSize: int64] =
+proc stamp(path: string): tuple[modifiedAt, modifiedNs, fileSize: int64] =
   if not fileExists(path):
-    return (0'i64, 0'i64)
+    return (0'i64, 0'i64, 0'i64)
   let info = getFileInfo(path)
-  (info.lastWriteTime.toUnix, info.size.int64)
+  let sec = info.lastWriteTime.toUnix
+  let ns = int64(info.lastWriteTime.nanosecond)
+  (sec, sec * 1_000_000_000'i64 + ns, info.size.int64)
 
 proc notifyChanged(doc: Document) =
   for fn in doc.changeListeners:
@@ -78,7 +86,7 @@ proc checkExternal*(doc: Document) =
       doc.notifyConflict()
     return
   let s = stamp(doc.path)
-  if s.modifiedAt == doc.modifiedAt and s.fileSize == doc.fileSize:
+  if s.modifiedNs == doc.modifiedNs and s.fileSize == doc.fileSize:
     return
   if doc.dirty:
     if not doc.conflict:
@@ -88,6 +96,7 @@ proc checkExternal*(doc: Document) =
     try:
       doc.text = readFile(doc.path)
       doc.modifiedAt = s.modifiedAt
+      doc.modifiedNs = s.modifiedNs
       doc.fileSize = s.fileSize
       doc.conflict = false
       doc.notifyChanged()
@@ -98,15 +107,19 @@ proc checkExternal*(doc: Document) =
 proc watchDocument(doc: Document) =
   if doc.path.len == 0:
     return
+  acquire(docLock)
   if doc.id == 0:
     inc nextDocumentId
     doc.id = nextDocumentId
   let docId = doc.id
   activeDocuments[docId] = cast[pointer](doc)
+  release(docLock)
   let parent = parentDir(doc.path)
   let target = doc.path
   doc.watcher = watch(parent, proc(e: FileEvent) =
+    acquire(docLock)
     let raw = activeDocuments.getOrDefault(docId, nil)
+    release(docLock)
     if raw == nil:
       return
     let targetDoc {.cursor.} = cast[Document](raw)
@@ -118,6 +131,7 @@ proc openDocument*(path: string): Document =
   let s = stamp(doc.path)
   doc.text = readFile(doc.path)
   doc.modifiedAt = s.modifiedAt
+  doc.modifiedNs = s.modifiedNs
   doc.fileSize = s.fileSize
   doc.watchDocument()
   result = doc
@@ -164,6 +178,7 @@ proc save*(doc: Document, path: string = ""): bool =
     doc.watchDocument()
   let s = stamp(target)
   doc.modifiedAt = s.modifiedAt
+  doc.modifiedNs = s.modifiedNs
   doc.fileSize = s.fileSize
   doc.dirty = false
   doc.conflict = false
@@ -176,6 +191,7 @@ proc reload*(doc: Document) =
   doc.text = readFile(doc.path)
   let s = stamp(doc.path)
   doc.modifiedAt = s.modifiedAt
+  doc.modifiedNs = s.modifiedNs
   doc.fileSize = s.fileSize
   doc.dirty = false
   doc.conflict = false
@@ -185,7 +201,9 @@ proc close*(doc: Document) =
   if doc == nil:
     return
   if doc.id != 0:
+    acquire(docLock)
     activeDocuments.del(doc.id)
+    release(docLock)
     doc.id = 0
   if doc.watcher != nil:
     doc.watcher.close()

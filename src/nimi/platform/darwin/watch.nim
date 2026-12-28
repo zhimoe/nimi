@@ -2,7 +2,7 @@
 
 import std/[dynlib, tables]
 
-import ../contract
+import ../[contract, firewall]
 import ./[objc, types]
 
 type
@@ -54,23 +54,24 @@ var
 proc eventCallback(streamRef: pointer, clientInfo: pointer, numEvents: uint,
                    eventPaths: pointer, eventFlags: ptr uint32,
                    eventIds: ptr uint64) {.cdecl.} =
-  if gState == nil or clientInfo == nil:
-    return
-  let id = cast[uint64](clientInfo)
-  let handler = watchHandlers.getOrDefault(id)
-  if handler == nil:
-    return
-  let paths = cast[ptr UncheckedArray[cstring]](eventPaths)
-  let flagsArray = cast[ptr UncheckedArray[uint32]](eventFlags)
-  for i in 0 ..< int(numEvents):
-    let flags = flagsArray[i]
-    let kind =
-      if (flags and KFSEventStreamEventFlagItemCreated) != 0: pfeCreated
-      elif (flags and KFSEventStreamEventFlagItemRemoved) != 0: pfeRemoved
-      elif (flags and KFSEventStreamEventFlagItemRenamed) != 0: pfeRenamed
-      else: pfeModified
-    let path = if paths != nil and paths[i] != nil: $paths[i] else: ""
-    handler(PlatformFileEvent(path: path, kind: kind))
+  ffiFirewall("darwin.watch"):
+    if gState == nil or clientInfo == nil:
+      return
+    let id = cast[uint64](clientInfo)
+    let handler = watchHandlers.getOrDefault(id)
+    if handler == nil:
+      return
+    let paths = cast[ptr UncheckedArray[cstring]](eventPaths)
+    let flagsArray = cast[ptr UncheckedArray[uint32]](eventFlags)
+    for i in 0 ..< int(numEvents):
+      let flags = flagsArray[i]
+      let kind =
+        if (flags and KFSEventStreamEventFlagItemCreated) != 0: pfeCreated
+        elif (flags and KFSEventStreamEventFlagItemRemoved) != 0: pfeRemoved
+        elif (flags and KFSEventStreamEventFlagItemRenamed) != 0: pfeRenamed
+        else: pfeModified
+      let path = if paths != nil and paths[i] != nil: $paths[i] else: ""
+      handler(PlatformFileEvent(path: path, kind: kind))
 
 proc watchFiles*(path: string, handler: proc(e: PlatformFileEvent)): NativeFileWatcher =
   if gState == nil:

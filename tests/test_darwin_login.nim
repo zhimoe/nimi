@@ -19,8 +19,7 @@ when defined(macosx):
 
     test "an unbundled process reports no login item and refuses changes":
       if darwinLogin.bundlePath().endsWith(".app"):
-        echo "running from an app bundle; skipping the unbundled checks"
-        check true
+        skip()
       else:
         check not darwinLogin.openAtLogin()
         check not darwinLogin.wasOpenedAtLogin()
@@ -30,4 +29,4 @@ when defined(macosx):
 else:
   suite "darwin login items":
     test "requires macOS":
-      check true
+      skip()

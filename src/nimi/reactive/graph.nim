@@ -5,6 +5,8 @@
 ## dependency links with zero allocations and flush in owner-depth order so
 ## disposed subtrees never recompute.
 
+import ../platform/[firewall, loop]
+
 type
   NodeKind* = enum
     rnSignal
@@ -27,7 +29,7 @@ type
     reader*: ReactiveNode
     version*: uint64
     nextDep*: Link
-    prevSub*: Link
+    prevSub* {.cursor.}: Link
     nextSub*: Link
 
   ReactiveNode* = ref object of RootObj
@@ -38,16 +40,16 @@ type
     runId*: uint64
     depth*: int32
     label*: string
-    owner*: Owner
+    owner* {.cursor.}: Owner
     inner*: Owner
     subs*: Link
-    subsTail*: Link
+    subsTail* {.cursor.}: Link
     deps*: Link
-    depsTail*: Link
+    depsTail* {.cursor.}: Link
     compute*: proc(): bool {.closure.}  ## Memo: returns true if value changed; Effect: runs side effect
 
   Owner* = ref object
-    parent*: Owner
+    parent* {.cursor.}: Owner
     children*: seq[Owner]
     cleanups*: seq[proc() {.closure.}]
     nodes*: seq[ReactiveNode]
@@ -66,6 +68,7 @@ type
     inViewBuild*: bool
     queue*: seq[ReactiveNode]
     onNotify*: proc() {.closure.}
+    cycleOverflows*: int
     trackDiagnostics*: bool
     untrackedReads*: seq[DiagnosticEntry]
     staticEffects*: seq[DiagnosticEntry]
@@ -358,6 +361,7 @@ proc runComputation(rt: ReactiveRuntime, n: ReactiveNode): bool =
     n.epoch = rt.epoch
 
 proc flush*(rt: ReactiveRuntime = currentRuntime()) =
+  requireMainThread("reactive.flush")
   if rt.flushing or rt.batchDepth > 0:
     return
   rt.flushing = true
@@ -367,7 +371,13 @@ proc flush*(rt: ReactiveRuntime = currentRuntime()) =
     while rt.queue.len > 0:
       inc safety
       if safety > 100_000:
+        for pending in rt.queue:
+          if pending != nil:
+            excl(pending.flags, nfQueued)
         rt.queue.setLen(0)
+        inc rt.cycleOverflows
+        platformLog(pllError, "reactive.flush",
+          "reactive flush exceeded 100000 iterations (possible reactive cycle); cleared pending queue")
         break
       # Pick shallowest depth first (owners flush before owned children).
       var bestIdx = 0
@@ -413,6 +423,7 @@ proc batch*(body: proc()) =
 
 proc newSignal*[T](initial: T, label: string = "",
                    eq: proc(a, b: T): bool {.closure.} = nil): Signal[T] =
+  requireMainThread("newSignal")
   let rt = currentRuntime()
   result = Signal[T](
     kind: rnSignal,
@@ -437,6 +448,7 @@ proc get*[T](s: Signal[T]): T {.inline.} =
   s.val
 
 proc set*[T](s: Signal[T], value: T) =
+  requireMainThread("Signal.set")
   let rt = currentRuntime()
   if rt.trackDiagnostics and nfWritable notin s.flags and
      (rt.currentObserver != nil or rt.inViewBuild):
@@ -520,6 +532,7 @@ proc get*[T](m: Memo[T]): T =
 # --- Effect & Watch --------------------------------------------------------
 
 proc createEffect*(fn: proc() {.closure.}, label: string = ""): ReactiveNode {.discardable.} =
+  requireMainThread("createEffect")
   let rt = currentRuntime()
   let e = ReactiveNode(
     kind: rnEffect,

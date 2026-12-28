@@ -1,6 +1,6 @@
 ## `nimi dev`: source watcher, rebuild loop, and frontend devCommand supervisor.
 
-import std/[algorithm, os, osproc, strtabs, strutils, times]
+import std/[algorithm, atomics, os, osproc, strtabs, strutils, times]
 
 import ../env
 import ./[config, generate]
@@ -30,14 +30,16 @@ proc sourceSignature*(cfg: Config): string =
       of pcFile:
         if path.endsWith(".nim") or path.endsWith(".nims"):
           let info = getFileInfo(path)
-          parts.add path & ":" & $info.lastWriteTime.toUnix & ":" & $info.size
+          parts.add path & ":" & $info.lastWriteTime.toUnix & "." &
+            $info.lastWriteTime.nanosecond & ":" & $info.size
       else:
         discard
   for name in ["nimi.json", "nimi.nims", "config.nims"]:
     let p = projectDir / name
     if fileExists(p):
       let info = getFileInfo(p)
-      parts.add p & ":" & $info.lastWriteTime.toUnix & ":" & $info.size
+      parts.add p & ":" & $info.lastWriteTime.toUnix & "." &
+        $info.lastWriteTime.nanosecond & ":" & $info.size
   parts.sort()
   result = parts.join("|")
 
@@ -63,7 +65,7 @@ proc tryBuildDev(cfg: Config, exe: string): bool =
 var
   devProcess: Process
   frontendProcess: Process
-  devStopping = false
+  devStopping: Atomic[bool]
 
 proc stopProcessSafe(p: var Process, killTree = false) =
   if p != nil:
@@ -83,9 +85,9 @@ proc stopProcessSafe(p: var Process, killTree = false) =
     p = nil
 
 proc stopDev() {.noconv.} =
-  devStopping = true
-  stopProcessSafe(devProcess)
-  stopProcessSafe(frontendProcess, killTree = true)
+  # Signal handlers must remain async-signal-safe: only flip the atomic flag
+  # and let the main loop tear down child processes cleanly.
+  devStopping.store(true)
 
 proc spawnDevApp(cfg: Config, exe: string): Process =
   var env = newStringTable()
@@ -122,9 +124,10 @@ proc runDev*(dir: string) =
     devProcess = spawnDevApp(cfg, exe)
   else:
     echo "Watching sources and nimi.json for fixes (Ctrl+C to stop)…"
+  devStopping.store(false)
   setControlCHook(stopDev)
   try:
-    while not devStopping:
+    while not devStopping.load():
       if devProcess != nil:
         let code = peekExitCode(devProcess)
         if code != -1:

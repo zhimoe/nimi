@@ -1,7 +1,7 @@
 ## Overlapped directory notifications. The wait thread only posts a Win32
 ## message. Path decoding and application callbacks run on the owning thread.
 import std/[os, strutils, tables, widestrs]
-import ../contract
+import ../[contract, firewall]
 
 const header = (currentSourcePath.parentDir / "watch.h").replace('\\', '/')
 {.compile: "watch.c".}
@@ -50,19 +50,21 @@ proc watchFiles*(path: string, callback: proc(event: PlatformFileEvent)): Native
   result = NativeFileWatcher(id: uint64(id), close: proc() = closeWatch(id))
 
 proc collect(context: pointer, name: WideCString, length, action: cint) {.cdecl.} =
-  let watcher = cast[Watch](context)
-  let kind = case action
-    of 1: pfeCreated
-    of 2: pfeRemoved
-    of 4, 5: pfeRenamed
-    else: pfeModified
-  var path = watcher.path
-  if watcher.isDirectory and length > 0:
-    let wide = newWideCString(int(length))
-    copyMem(cast[pointer](WideCString(wide)), cast[pointer](name),
-            int(length) * sizeof(Utf16Char))
-    path = path / $wide
-  watcher.events.add PlatformFileEvent(path: path, kind: kind)
+  ffiFirewall("windows.watch.collect"):
+    let watcher = cast[Watch](context)
+    if watcher == nil: return
+    let kind = case action
+      of 1: pfeCreated
+      of 2: pfeRemoved
+      of 4, 5: pfeRenamed
+      else: pfeModified
+    var path = watcher.path
+    if watcher.isDirectory and length > 0 and not name.isNil:
+      let wide = newWideCString(int(length))
+      copyMem(cast[pointer](WideCString(wide)), cast[pointer](name),
+              int(length) * sizeof(Utf16Char))
+      path = path / $wide
+    watcher.events.add PlatformFileEvent(path: path, kind: kind)
 
 proc dispatchWatch*(id: uint) =
   let watcher = watches.getOrDefault(id)

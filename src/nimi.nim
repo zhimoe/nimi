@@ -9,9 +9,21 @@ import nimi/core/[clipboard, content, cookie, dialog, document, events, fileserv
                   ipc, ipcpool, loop, menu, notification, nowplaying,
                   pageevents, screen, shortcut, theme, tray, watch, window]
 import nimi/keys
-import nimi/platform/contract
+from nimi/platform/contract import
+  PlatformCapability, AppOptions, PlatformPoint, PlatformRect,
+  MouseButton, CursorShape, PlatformDisplay, PlatformTheme,
+  PageNavigation, PagePermissionKind, PagePermissionRequest,
+  PageDownloadRequest, PageOptions, DropData,
+  MenuRole, parseMenuRole, EditCommand,
+  BackendError, ClipboardError, UnsupportedBackendError
 
 export appModule, clipboard, content, cookie, dialog, document, events, fileserver,
        ipc, ipcpool, loop, menu, notification, nowplaying,
        pageevents, screen, shortcut, theme, tray, watch, window
-export contract, keys
+export keys
+export PlatformCapability, AppOptions, PlatformPoint, PlatformRect,
+       MouseButton, CursorShape, PlatformDisplay, PlatformTheme,
+       PageNavigation, PagePermissionKind, PagePermissionRequest,
+       PageDownloadRequest, PageOptions, DropData,
+       MenuRole, parseMenuRole, EditCommand,
+       BackendError, ClipboardError, UnsupportedBackendError

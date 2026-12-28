@@ -4,7 +4,7 @@
 
 import std/[dynlib, tables]
 
-import ../[accel, contract]
+import ../[accel, contract, firewall]
 import ./[objc, types]
 
 type
@@ -56,7 +56,7 @@ let
     symAddr(carbon, "GetEventParameter"))
 
 var
-  shortcutRefs: Table[string, pointer]
+  shortcutRefs: Table[string, tuple[hotKeyRef: EventHotKeyRef, id: uint32]]
   shortcutCallbacks: Table[uint32, proc()]
   nextShortcutId: uint32
   shortcutHandler: pointer
@@ -64,16 +64,17 @@ var
 
 proc hotKeyHandler(callRef: pointer, event: EventRef,
                    userData: pointer): OSStatus {.cdecl.} =
-  var hotKeyID: EventHotKeyID
-  let status = getEventParameter(event, KEventParamDirectObject,
-                                 TypeEventHotKeyID, nil,
-                                 uint32(sizeof(EventHotKeyID)), nil,
-                                 addr hotKeyID)
-  if status == 0 and gState != nil:
-    let cb = shortcutCallbacks.getOrDefault(hotKeyID.id)
-    if cb != nil:
-      cb()
-  result = 0
+  ffiFirewallVal("darwin.shortcuts.hotKey", OSStatus(0)):
+    var hotKeyID: EventHotKeyID
+    let status = getEventParameter(event, KEventParamDirectObject,
+                                   TypeEventHotKeyID, nil,
+                                   uint32(sizeof(EventHotKeyID)), nil,
+                                   addr hotKeyID)
+    if status == 0 and gState != nil:
+      let cb = shortcutCallbacks.getOrDefault(hotKeyID.id)
+      if cb != nil:
+        cb()
+    OSStatus(0)
 
 proc ensureHandler(): bool =
   if gState == nil:
@@ -197,24 +198,23 @@ proc registerShortcut(accel: string, fn: proc()): bool =
                                    getApplicationEventTarget(), 0, addr hotKeyRef)
   if status != 0 or hotKeyRef == nil:
     return false
-  shortcutRefs[accel] = hotKeyRef
+  shortcutRefs[accel] = (hotKeyRef: hotKeyRef, id: id)
   shortcutCallbacks[id] = fn
   result = true
 
 proc unregisterShortcut(accel: string): bool =
   if gState == nil:
     return false
-  let hotKeyRef = shortcutRefs.getOrDefault(accel)
-  if hotKeyRef == nil:
+  var entry: tuple[hotKeyRef: EventHotKeyRef, id: uint32]
+  if not shortcutRefs.pop(accel, entry):
     return false
-  result = unregisterEventHotKey(hotKeyRef) == 0
-  shortcutRefs.del(accel)
-  if shortcutCallbacks.len > 64:
-    shortcutCallbacks.clear()
+  shortcutCallbacks.del(entry.id)
+  result = entry.hotKeyRef != nil and unregisterEventHotKey(entry.hotKeyRef) == 0
 
 proc unregisterAllShortcuts*() =
-  for _, hotKeyRef in shortcutRefs:
-    discard unregisterEventHotKey(hotKeyRef)
+  for _, entry in shortcutRefs:
+    if entry.hotKeyRef != nil:
+      discard unregisterEventHotKey(entry.hotKeyRef)
   shortcutRefs.clear()
   shortcutCallbacks.clear()
 

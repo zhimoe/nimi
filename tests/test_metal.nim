@@ -1,5 +1,5 @@
 ## @platforms: darwin
-import std/[os, unittest]
+import std/[os, tempfiles, unittest]
 
 import nimi/ui
 import nimi/effects/shred
@@ -13,7 +13,7 @@ suite "metal layer effect":
     let m = newMetalShred(px.pixels, px.width, px.height)
     if not m.ok:
       echo "metal unavailable: ", m.error
-      check true
+      skip()
     else:
       let sim = newShredSim()
       for _ in 0 ..< 160:
@@ -27,9 +27,9 @@ suite "metal layer effect":
         if frame[i * 4] > 180:
           inc paperPixels
       check paperPixels > 1000
-      let path = "/tmp/nimi_test_metal.png"
-      if fileExists(path):
-        removeFile(path)
+      let tmpDir = createTempDir("nimi-metal-", "")
+      defer: removeDir(tmpDir)
+      let path = tmpDir / "test_metal.png"
       check writeRgbaPng(frame, 900, 720, path)
       check fileExists(path)
       check getFileSize(path) > 100

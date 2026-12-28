@@ -2,7 +2,7 @@
 ## lazily so apps that never play media do not touch MediaPlayer.
 import std/dynlib
 
-import ../contract
+import ../[contract, firewall]
 import ./objc
 
 type
@@ -42,8 +42,9 @@ proc dispatchCommand(cmd: PlatformMediaCommand, event: Id) =
 
 template defineHandler(name, command) =
   proc name(blk: pointer, event: Id): NSInteger {.cdecl.} =
-    dispatchCommand(command, event)
-    0
+    ffiFirewallVal("darwin.nowplaying", NSInteger(0)):
+      dispatchCommand(command, event)
+      NSInteger(0)
 
 defineHandler(playHandler, pmcPlay)
 defineHandler(pauseHandler, pmcPause)
@@ -54,13 +55,14 @@ defineHandler(previousHandler, pmcPrevious)
 defineHandler(seekHandler, pmcSeek)
 
 proc artworkHandler(blk: pointer, width, height: cdouble): Id {.cdecl.} =
-  if artworkBytes.len == 0:
-    return nil
-  let image = sendId1(send0(loadClass("NSImage"), sel("alloc")),
-                      sel("initWithData:"), nsData(artworkBytes))
-  if image != nil:
-    autorelease(image)
-  image
+  ffiFirewallVal("darwin.nowplaying.artwork", Id(nil)):
+    if artworkBytes.len == 0:
+      return nil
+    let image = sendId1(send0(loadClass("NSImage"), sel("alloc")),
+                        sel("initWithData:"), nsData(artworkBytes))
+    if image != nil:
+      autorelease(image)
+    image
 
 proc ensureArtworkBlock() =
   if artworkBlock.isa != nil:

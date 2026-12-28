@@ -1,6 +1,6 @@
 # 实施路线图
 
-> 更新于 2026-12-28 · 0.9.0 开发分支。[迁移说明](migration-0.9.md)
+> 更新于 2026-12-28 · v0.9.0（`main` 分支）。[迁移说明](migration-0.9.md)
 > 已实现的平台能力与验收证据见 [开发基线](28-remediation-status.md)，分平台待办清单见 [Backlog](backlog/README.md)，工程避坑指南见 [踩坑记录](pitfalls.md)。
 
 ---

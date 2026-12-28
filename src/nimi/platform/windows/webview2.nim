@@ -8,8 +8,7 @@ when not defined(windows):
 
 import std/[json, os, strutils, tables, tempfiles, uri, widestrs]
 
-import ../../paths
-import ../[bridge, contract, loop, pagepolicy, scheme]
+import ../[bridge, contract, firewall, loop, pagepolicy, scheme]
 
 const
   header = (currentSourcePath.parentDir / "webview2" / "webview2.h")
@@ -29,6 +28,7 @@ type
     file_offset, content_length: int64
     mime: pointer
     content_range: pointer
+    cors_origin: pointer
     status: cint
     accept_ranges: cint
 
@@ -41,7 +41,8 @@ type
     free_string: proc(text: pointer) {.cdecl.}
     error: proc(context: pointer, text: cstring) {.cdecl.}
     finalized: proc(context: pointer) {.cdecl.}
-    serve_resource: proc(context: pointer, path, httpMethod, rangeHeader: cstring,
+    serve_resource: proc(context: pointer, path, httpMethod, rangeHeader,
+                         originHeader: cstring,
                          outRes: ptr NativeWebResource): cint {.cdecl.}
     free_resource: proc(res: ptr NativeWebResource) {.cdecl.}
     context: pointer
@@ -60,6 +61,7 @@ type
     owner: pointer
     userId: uint64
     handler: WindowHandler
+    windowOpts: PlatformWindowOptions
     serveScheme: PlatformSchemeHandler
     pageOptions: PageOptions
     trust: PageTrust
@@ -92,6 +94,8 @@ proc cLoadHTML(view: pointer, html, baseUrl: WideCString)
   {.cdecl, importc: "nimi_webview2_load_html", header: header.}
 proc cLoadURL(view: pointer, url: WideCString)
   {.cdecl, importc: "nimi_webview2_load_url", header: header.}
+proc cSetBridge(view: pointer, bridge: WideCString)
+  {.cdecl, importc: "nimi_webview2_set_bridge", header: header.}
 proc cEval(view: pointer, js: WideCString)
   {.cdecl, importc: "nimi_webview2_eval", header: header.}
 proc cEvalAsync(view: pointer, id: uint, paramsJson: WideCString,
@@ -131,49 +135,52 @@ proc completeReadiness(view: WebView2, ok: bool) =
         for callback in pending: callback(view, ok))
 
 proc onReady(context: pointer) {.cdecl.} =
-  let view = webviews.getOrDefault(context)
-  if view != nil: completeReadiness(view, true)
+  ffiFirewall("windows.webview2.ready"):
+    let view = webviews.getOrDefault(context)
+    if view != nil: completeReadiness(view, true)
 
 proc onMessage(context: pointer, source, text: cstring) {.cdecl.} =
-  let webview = cast[WebView2](context)
-  if webview == nil or source == nil or text == nil or not webview.trust.trusts($source):
-    return
-  let message = $text
-  if webview.handler.message != nil:
-    try:
+  ffiFirewall("windows.webview2.message"):
+    let webview = cast[WebView2](context)
+    if webview == nil or source == nil or text == nil or not webview.trust.trusts($source):
+      return
+    let message = $text
+    if webview.handler.message != nil:
       webview.handler.message(webview.userId, message)
-    except CatchableError:
-      discard
 
 proc onNavigation(context: pointer, url: cstring,
                   userInitiated, popup: cint): cint {.cdecl.} =
-  let webview = cast[WebView2](context)
-  let request = PageNavigation(url: webview.trust.appUrl($url), userInitiated: userInitiated != 0)
-  if popup != 0:
-    webview.pageOptions.requestNewWindow(request)
-    return 0
-  cint(webview.pageOptions.allowsNavigation(request))
+  ffiFirewallVal("windows.webview2.navigation", cint(0)):
+    let webview = cast[WebView2](context)
+    if webview == nil or url == nil: return 0
+    let request = PageNavigation(url: webview.trust.appUrl($url), userInitiated: userInitiated != 0)
+    if popup != 0:
+      webview.pageOptions.requestNewWindow(request)
+      return 0
+    cint(webview.pageOptions.allowsNavigation(request))
 
 proc onPermission(context: pointer, source, origin: cstring, kind: cint): cint {.cdecl.} =
-  let webview = cast[WebView2](context)
-  let permission = case kind
-    of 1: ppMicrophone
-    of 2: ppCamera
-    of 3: ppGeolocation
-    of 4: ppNotifications
-    of 6: ppClipboardRead
-    else: ppOther
-  cint(webview.pageOptions.allowsPermission(webview.trust, $source,
-    PagePermissionRequest(origin: $origin, kinds: {permission})))
+  ffiFirewallVal("windows.webview2.permission", cint(0)):
+    let webview = cast[WebView2](context)
+    if webview == nil or source == nil or origin == nil: return 0
+    let permission = case kind
+      of 1: ppMicrophone
+      of 2: ppCamera
+      of 3: ppGeolocation
+      of 4: ppNotifications
+      of 6: ppClipboardRead
+      else: ppOther
+    cint(webview.pageOptions.allowsPermission(webview.trust, $source,
+      PagePermissionRequest(origin: $origin, kinds: {permission})))
 
 proc onError(context: pointer, text: cstring) {.cdecl.} =
-  let webview = cast[WebView2](context)
-  if webview == nil:
-    return
-  webview.error = if text == nil: "WebView2 error" else: $text
-  try: stderr.writeLine("webview2: " & webview.error)
-  except IOError: discard
-  completeReadiness(webview, false)
+  ffiFirewall("windows.webview2.error"):
+    let webview = cast[WebView2](context)
+    if webview == nil:
+      return
+    webview.error = if text == nil: "WebView2 error" else: $text
+    platformLog(pllError, "webview2", webview.error)
+    completeReadiness(webview, false)
 
 proc allocCStringShared(s: string): pointer =
   let buf = cast[ptr UncheckedArray[char]](allocShared(s.len + 1))
@@ -183,28 +190,35 @@ proc allocCStringShared(s: string): pointer =
   buf
 
 proc onDownload(context: pointer, source, url, filename: cstring): cstring {.cdecl.} =
-  let webview = cast[WebView2](context)
-  if not webview.trust.trusts($source): return nil
-  let path = webview.pageOptions.downloadDestination(
-    PageDownloadRequest(url: webview.trust.appUrl($url), suggestedFilename: $filename))
-  if path.len > 0:
-    result = cast[cstring](allocCStringShared(path))
+  ffiFirewallVal("windows.webview2.download", cstring(nil)):
+    let webview = cast[WebView2](context)
+    if webview == nil or source == nil or url == nil or filename == nil: return nil
+    if not webview.trust.trusts($source): return nil
+    let path = webview.pageOptions.downloadDestination(
+      PageDownloadRequest(url: webview.trust.appUrl($url), suggestedFilename: $filename))
+    if path.len > 0:
+      return cast[cstring](allocCStringShared(path))
+    nil
 
 proc freeString(text: pointer) {.cdecl.} =
-  deallocShared(text)
+  ffiFirewall("windows.webview2.freeString"):
+    if text != nil:
+      deallocShared(text)
 
-proc onServeResource(context: pointer, rawPath, rawMethod, rawRange: cstring,
+proc onServeResource(context: pointer, rawPath, rawMethod, rawRange,
+                     rawOrigin: cstring,
                      outRes: ptr NativeWebResource): cint {.cdecl.} =
-  if outRes == nil:
-    return 0
-  let webview = webviews.getOrDefault(context)
-  if webview == nil or webview.serveScheme == nil:
-    return 0
-  try:
+  ffiFirewallVal("windows.webview2.serveResource", cint(0)):
+    if outRes == nil:
+      return 0
+    let webview = webviews.getOrDefault(context)
+    if webview == nil or webview.serveScheme == nil:
+      return 0
     let path = if rawPath == nil: "/"
       else: decodeUrl(parseUri($rawPath).path, decodePlus = false)
     let httpMethod = if rawMethod == nil or ($rawMethod).len == 0: "GET" else: $rawMethod
     let rangeHeader = if rawRange == nil: "" else: $rawRange
+    let originHeader = if rawOrigin == nil: "" else: $rawOrigin
     let served = webview.serveScheme(PlatformSchemeRequest(
       path: path,
       httpMethod: httpMethod,
@@ -215,6 +229,10 @@ proc onServeResource(context: pointer, rawPath, rawMethod, rawRange: cstring,
     outRes.accept_ranges = cint(served.acceptRanges)
     outRes.content_range =
       if served.contentRange.len > 0: allocCStringShared(served.contentRange)
+      else: nil
+    let corsOrigin = webview.trust.allowedCorsOrigin(originHeader, VirtualAppOrigin)
+    outRes.cors_origin =
+      if corsOrigin.len > 0: allocCStringShared(corsOrigin)
       else: nil
     outRes.content_length = served.resourceLength()
     if served.filePath.len > 0 and httpMethod.toUpperAscii() != "HEAD":
@@ -228,44 +246,60 @@ proc onServeResource(context: pointer, rawPath, rawMethod, rawRange: cstring,
       let body = allocShared(served.data.len)
       copyMem(body, unsafeAddr served.data[0], served.data.len)
       outRes.data = body
-    return 1
-  except CatchableError:
-    return 0
+    cint(1)
 
 proc onFreeResource(res: ptr NativeWebResource) {.cdecl.} =
-  if res == nil:
-    return
-  if res.data != nil:
-    deallocShared(res.data)
-    res.data = nil
-  if res.file_path != nil:
-    deallocShared(res.file_path)
-    res.file_path = nil
-  if res.mime != nil:
-    deallocShared(res.mime)
-    res.mime = nil
-  if res.content_range != nil:
-    deallocShared(res.content_range)
-    res.content_range = nil
-  res.length = 0
+  ffiFirewall("windows.webview2.freeResource"):
+    if res == nil:
+      return
+    if res.data != nil:
+      deallocShared(res.data)
+      res.data = nil
+    if res.file_path != nil:
+      deallocShared(res.file_path)
+      res.file_path = nil
+    if res.mime != nil:
+      deallocShared(res.mime)
+      res.mime = nil
+    if res.content_range != nil:
+      deallocShared(res.content_range)
+      res.content_range = nil
+    if res.cors_origin != nil:
+      deallocShared(res.cors_origin)
+      res.cors_origin = nil
+    res.length = 0
 
 proc onFinalized(context: pointer) {.cdecl.} =
-  let webview = webviews.getOrDefault(context)
-  if webview == nil:
-    return
-  if webview.ephemeralDir and webview.userDataDir.len > 0:
-    try:
-      removeDir(webview.userDataDir)
-    except CatchableError:
-      discard
-  webview.owner = nil
-  webviews.del(context)
+  ffiFirewall("windows.webview2.finalized"):
+    let webview = webviews.getOrDefault(context)
+    if webview == nil:
+      return
+    if webview.ephemeralDir and webview.userDataDir.len > 0:
+      try:
+        removeDir(webview.userDataDir)
+      except CatchableError:
+        discard
+    webview.owner = nil
+    webviews.del(context)
+
+proc sanitizeWebViewSlug(name: string): string =
+  for ch in name.toLowerAscii():
+    if ch in {'a'..'z', '0'..'9', '-', '_'}:
+      result.add ch
+    elif ch in {' ', '.'} and result.len > 0 and result[^1] != '-':
+      result.add '-'
+  result = result.strip(chars = {'-'})
+  if result.len == 0:
+    result = "nimi"
 
 proc resolveDefaultUserDataDir(): string =
   if getEnv("WEBVIEW2_USER_DATA_FOLDER").len > 0:
     return ""
-  let slug = sanitizeSlug(try: splitFile(getAppFilename()).name except CatchableError: "nimi")
-  result = appCacheDir(slug) / "webview2"
+  let slug = sanitizeWebViewSlug(
+    try: splitFile(getAppFilename()).name except CatchableError: "nimi")
+  let base = getEnv("LOCALAPPDATA")
+  let root = if base.len > 0: base else: getTempDir()
+  result = root / slug / "Cache" / "webview2"
   try:
     createDir(result)
   except CatchableError:
@@ -288,6 +322,7 @@ proc newWebView2*(parent: pointer, userId: uint64, handler: WindowHandler,
   result = WebView2(
     userId: userId,
     handler: handler,
+    windowOpts: opts,
     serveScheme: effectiveServe, pageOptions: page, trust: trust)
   if ephemeral:
     result.userDataDir = createTempDir("nimi-webview2-", "")
@@ -348,6 +383,13 @@ proc loadURL*(webview: WebView2, url: string) =
   if webview != nil and webview.owner != nil:
     cLoadURL(webview.owner, newWideCString(url))
 
+proc updatePageTrust*(webview: WebView2, trust: PageTrust) =
+  if webview == nil or webview.owner == nil:
+    return
+  webview.trust = trust
+  let js = trustedBridgeJs(webview.windowOpts, trust, webView2Shim)
+  cSetBridge(webview.owner, newWideCString(js))
+
 proc eval*(webview: WebView2, js: string) =
   if webview != nil and webview.owner != nil:
     cEval(webview.owner, newWideCString(js))
@@ -378,20 +420,21 @@ proc parseCdpEvalResult(cdpJson: string): tuple[rawValue, err: string] =
 
 proc onEvalDone(context: pointer, id: uint, resultJson: cstring,
                 errorText: cstring) {.cdecl.} =
-  let view = webviews.getOrDefault(context)
-  if view == nil:
-    return
-  var cb: PlatformEvalCallback
-  if not view.evalCallbacks.pop(id, cb) or cb == nil:
-    return
-  let rawCdp = if resultJson == nil: "" else: $resultJson
-  let rawErr = if errorText == nil: "" else: $errorText
-  discard postMain(proc() =
-    if rawErr.len > 0:
-      cb("", rawErr)
-    else:
-      let parsed = parseCdpEvalResult(rawCdp)
-      cb(parsed.rawValue, parsed.err))
+  ffiFirewall("windows.webview2.evalDone"):
+    let view = webviews.getOrDefault(context)
+    if view == nil:
+      return
+    var cb: PlatformEvalCallback
+    if not view.evalCallbacks.pop(id, cb) or cb == nil:
+      return
+    let rawCdp = if resultJson == nil: "" else: $resultJson
+    let rawErr = if errorText == nil: "" else: $errorText
+    discard postMain(proc() =
+      if rawErr.len > 0:
+        cb("", rawErr)
+      else:
+        let parsed = parseCdpEvalResult(rawCdp)
+        cb(parsed.rawValue, parsed.err))
 
 proc evalWithResult*(webview: WebView2, js: string, cb: PlatformEvalCallback) =
   if cb == nil:
@@ -435,21 +478,22 @@ proc cookieString(value: WideCString): string =
 
 proc onCookies(context: pointer, id: uint, items: ptr NativeCookie, count: cuint,
                status: int32) {.cdecl.} =
-  let view = webviews.getOrDefault(context)
-  if view == nil: return
-  let callback = view.cookieCallbacks.getOrDefault(id)
-  if callback == nil: return
-  view.cookieCallbacks.del(id)
-  var cookies: seq[PlatformCookie]
-  let list = cast[ptr UncheckedArray[NativeCookie]](items)
-  for i in 0..<int(count):
-    let item = list[i]
-    cookies.add PlatformCookie(name: cookieString(item.name), value: cookieString(item.value),
-      domain: cookieString(item.domain), path: cookieString(item.path), secure: item.secure != 0,
-      httpOnly: item.http_only != 0)
-  discard postMain(proc() =
-    if status < 0: stderr.writeLine(cookieError(status))
-    callback(cookies))
+  ffiFirewall("windows.webview2.cookies"):
+    let view = webviews.getOrDefault(context)
+    if view == nil: return
+    let callback = view.cookieCallbacks.getOrDefault(id)
+    if callback == nil: return
+    view.cookieCallbacks.del(id)
+    var cookies: seq[PlatformCookie]
+    let list = cast[ptr UncheckedArray[NativeCookie]](items)
+    for i in 0..<int(count):
+      let item = list[i]
+      cookies.add PlatformCookie(name: cookieString(item.name), value: cookieString(item.value),
+        domain: cookieString(item.domain), path: cookieString(item.path), secure: item.secure != 0,
+        httpOnly: item.http_only != 0)
+    discard postMain(proc() =
+      if status < 0: platformLog(pllWarn, "webview2", cookieError(status))
+      callback(cookies))
 
 proc getCookies*(view: WebView2, callback: CookieCallback) =
   if callback == nil: return
@@ -468,7 +512,7 @@ proc clearCookies*(view: WebView2, callback: proc()) =
   view.whenReady(proc(store: WebView2, ready: bool) =
     if ready:
       let status = cClearCookies(store.owner)
-      if status < 0: stderr.writeLine(cookieError(status))
+      if status < 0: platformLog(pllWarn, "webview2", cookieError(status))
     if callback != nil: callback())
 
 proc close*(webview: WebView2) =

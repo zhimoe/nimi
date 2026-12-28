@@ -15,7 +15,7 @@
 | 首次激活点击 | `WindowOptions.consumeActivationClick` | 运行时子类 `NimiWebView` / `NimiSurfaceView` 覆盖 `acceptsFirstMouse:` |
 | 菜单与右键弹出 | `setMenu`、`setMenuItemEnabled/Checked`、`popupMenu` | `NSMenu` + 运行时 target 按实例隔离回调 |
 | 托盘 | `newTray`、`Tray.setTitle/setTooltip/setMenu/remove` | `NSStatusItem` + `NSMenu`（文字标题） |
-| 通知 | `notify`、`onNotificationClick` | 打包应用优先 `UNUserNotificationCenter`（授权与点击回调），非打包环境回退 |
+| 通知 | `notify`、`NotificationOptions.onClick` | 打包应用优先 `UNUserNotificationCenter`（授权与点击回调），非打包环境回退 |
 | 全局快捷键 | `registerGlobalShortcut` / `unregister*` | Carbon `RegisterEventHotKey`（无需 Input Monitoring 权限） |
 | 对话框 | `dialog.open/save/message/confirm` | `NSOpenPanel` / `NSSavePanel` / `NSAlert`（统一 0-based 按钮索引） |
 | 剪贴板与拖放 | 文本 / HTML / 文件 / PNG 剪贴板、原生文件/文本/链接拖入 | `NSPasteboard`、`NSDraggingDestination` |

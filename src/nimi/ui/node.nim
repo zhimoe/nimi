@@ -220,12 +220,6 @@ type
     parent*, root*: Node
     overlays*: seq[Node]
 
-converter toPlainClosure*(fn: proc() {.closure.}):
-    proc() {.closure.} = fn
-
-converter toPlainPaint*(fn: proc(c: Context, r: Rect) {.closure.}):
-    proc(c: Context, r: Rect) {.closure.} = fn
-
 const
   inputScrollbarSize* = 8.0'f32
   inputScrollbarInset* = 2.0'f32

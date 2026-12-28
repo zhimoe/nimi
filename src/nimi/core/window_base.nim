@@ -2,11 +2,9 @@
 
 import std/[asyncfutures, json, tables]
 
-import ./[content, fileserver, ipcpool, menu, window_state]
+import ./[content, fileserver, ipcpool, log, loop, menu, window_state]
 import ../platform/contract
 import ../platform/pagepolicy
-
-export asyncfutures, json
 
 type
   EvalError* = object of CatchableError
@@ -92,8 +90,8 @@ proc captureAndSaveGeometry*(w: Window) =
       saveWindowState(w.options.autosaveName, SavedWindowState(
         width: width, height: height, x: x, y: y,
         hasPosition: hasPos, maximized: maximized))
-  except CatchableError:
-    discard
+  except CatchableError as e:
+    logWarn("window.geometry", "failed to save geometry: " & e.msg)
 
 proc fireClosed*(w: Window) =
   ## Idempotent. Runs callbacks once, then drops every per-window listener so
@@ -120,6 +118,10 @@ proc fireClosed*(w: Window) =
   w.jsErrorListeners.setLen(0)
   w.frameListeners.setLen(0)
   w.animationActive = false
+  if w.options.content != nil and w.options.content.dispose != nil:
+    let disposeFn = w.options.content.dispose
+    w.options.content.dispose = nil
+    disposeFn()
 
 proc isClosed*(w: Window): bool =
   w == nil or w.closed
@@ -147,6 +149,7 @@ proc focusedWindow*(): Window =
 
 proc startAnimation*(w: Window, fps: int = 60,
                      fn: proc(time, dt: float64)) =
+  requireMainThread("Window.startAnimation")
   if w.closed:
     return
   if fn != nil:
@@ -164,6 +167,7 @@ proc startAnimation*(w: Window, fps: int = 60,
   w.invalidate()
 
 proc stopAnimation*(w: Window) =
+  requireMainThread("Window.stopAnimation")
   w.frameListeners.setLen(0)
   w.animationActive = false
   if w.native != nil and w.native.stopAnimation != nil:
@@ -173,6 +177,7 @@ proc isAnimating*(w: Window): bool =
   not w.closed and w.animationActive
 
 proc setTitle*(w: Window, title: string) =
+  requireMainThread("Window.setTitle")
   if w.closed:
     return
   w.options.title = title
@@ -183,10 +188,12 @@ proc title*(w: Window): string =
   w.options.title
 
 template nativeCall(w: Window, field: untyped, args: varargs[untyped]) =
+  requireMainThread("Window." & astToStr(field))
   if w != nil and not w.closed and w.native != nil and w.native.field != nil:
     w.native.field(args)
 
 template nativeQuery(w: Window, field: untyped): bool =
+  requireMainThread("Window." & astToStr(field))
   w != nil and not w.closed and w.native != nil and w.native.field != nil and w.native.field()
 
 proc show*(w: Window) = nativeCall(w, show)
@@ -218,17 +225,20 @@ proc getPosition*(w: Window): tuple[x, y: int] =
 proc popupMenu*(w: Window, m: Menu, x: int = -1, y: int = -1) =
   ## Open a native context menu anchored at `(x, y)` in logical client coordinates
   ## (or at the current pointer position when `x < 0` or `y < 0`).
+  requireMainThread("Window.popupMenu")
   if w == nil or w.closed or m == nil or w.native == nil or w.native.popupMenu == nil:
     return
   let (pm, handler) = toPlatformMenu(m)
   w.native.popupMenu(pm, handler, x, y)
 
 proc close*(w: Window) =
+  requireMainThread("Window.close")
   if not w.closed and w.native != nil:
     w.captureAndSaveGeometry()
     w.native.close()
 
 proc destroy*(w: Window) =
+  requireMainThread("Window.destroy")
   if w.closed:
     return
   w.captureAndSaveGeometry()
@@ -238,12 +248,14 @@ proc destroy*(w: Window) =
   windows.del(w.id)
 
 proc eval*(w: Window, js: string) =
+  requireMainThread("Window.eval")
   if w != nil and not w.closed and w.native != nil:
     w.native.eval(js)
 
 proc evalRaw*(w: Window, js: string, cb: EvalRawCallback) =
   ## Evaluate `js` in the window's page (awaiting Promises) and deliver either
   ## `(rawJson, "")` or `("", errorMessage)` on the main thread.
+  requireMainThread("Window.evalRaw")
   if cb == nil:
     w.eval(js)
     return
@@ -324,13 +336,20 @@ proc evalAsFuture*[T](w: Window, js: string): Future[T] =
   fut
 
 proc loadHTML*(w: Window, html: string, baseURL: string = "") =
+  requireMainThread("Window.loadHTML")
   if w != nil and not w.closed and w.native != nil:
-    if baseURL.len == 0:
-      w.bridgeTrust.allowBlank = true
+    w.bridgeTrust.allowBlank =
+      baseURL.len == 0 or pageOrigin(baseURL) == "about:blank"
+    if w.native.updatePageTrust != nil:
+      w.native.updatePageTrust(w.bridgeTrust)
     w.native.loadHTML(html, baseURL)
 
 proc loadURL*(w: Window, url: string) =
-  if not w.closed and w.native != nil:
+  requireMainThread("Window.loadURL")
+  if w != nil and not w.closed and w.native != nil:
+    w.bridgeTrust.allowBlank = pageOrigin(url) == "about:blank"
+    if w.native.updatePageTrust != nil:
+      w.native.updatePageTrust(w.bridgeTrust)
     w.native.loadURL(url)
 
 proc page*(w: Window): Page =

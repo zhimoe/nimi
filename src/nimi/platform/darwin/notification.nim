@@ -2,7 +2,7 @@
 
 import std/[dynlib, strutils, tables]
 
-import ../contract
+import ../[contract, firewall]
 import ./objc
 
 type
@@ -27,33 +27,41 @@ var
 proc invokeClick(identifier: Id) =
   var callback: proc() {.closure.}
   if clicks.pop(goString(identifier), callback):
-    try: callback()
-    except CatchableError: discard
+    ffiFirewall("darwin.notification.click"):
+      callback()
 
 proc legacyActivated(self: Id, cmd: SEL, manager, note: Id) {.cdecl.} =
-  invokeClick(send0(note, sel("identifier")))
+  ffiFirewall("darwin.notification.legacyActivated"):
+    invokeClick(send0(note, sel("identifier")))
 
-proc showLegacy(self: Id, cmd: SEL, manager, note: Id): bool {.cdecl.} = true
+proc showLegacy(self: Id, cmd: SEL, manager, note: Id): bool {.cdecl.} =
+  ffiFirewallVal("darwin.notification.showLegacy", true):
+    true
 
 proc deliverClick(context: pointer) {.cdecl.} =
-  let identifier = cast[Id](context)
-  defer: release(identifier)
-  invokeClick(identifier)
+  ffiFirewall("darwin.notification.deliverClick"):
+    let identifier = cast[Id](context)
+    defer: release(identifier)
+    invokeClick(identifier)
 
 proc activated(self: Id, cmd: SEL, manager, response: Id,
                completion: ptr NativeBlock) {.cdecl.} =
-  let note = send0(response, sel("notification"))
-  let request = send0(note, sel("request"))
-  let identifier = send0(request, sel("identifier"))
-  if identifier != nil:
-    discard send0(identifier, sel("retain"))
-    dispatchAsyncMain(deliverClick, identifier)
-  cast[proc(blockPtr: pointer) {.cdecl.}](completion.invoke)(completion)
+  ffiFirewall("darwin.notification.activated"):
+    let note = send0(response, sel("notification"))
+    let request = send0(note, sel("request"))
+    let identifier = send0(request, sel("identifier"))
+    if identifier != nil:
+      discard send0(identifier, sel("retain"))
+      dispatchAsyncMain(deliverClick, identifier)
+  if completion != nil and completion.invoke != nil:
+    cast[proc(blockPtr: pointer) {.cdecl.}](completion.invoke)(completion)
 
 proc present(self: Id, cmd: SEL, manager, note: Id, completion: ptr NativeBlock) {.cdecl.} =
-  # UNNotificationPresentationOptionSound | List | Banner
-  cast[proc(blockPtr: pointer, options: NSUInteger) {.cdecl.}](completion.invoke)(
-    completion, 2 or 8 or 16)
+  ffiFirewall("darwin.notification.present"):
+    # UNNotificationPresentationOptionSound | List | Banner
+    if completion != nil and completion.invoke != nil:
+      cast[proc(blockPtr: pointer, options: NSUInteger) {.cdecl.}](completion.invoke)(
+        completion, 2 or 8 or 16)
 
 proc initialize(): bool =
   if center != nil: return true
@@ -119,12 +127,18 @@ proc finishAuthorization(context: pointer, granted: bool) =
   if granted:
     for note in queued: deliver(note)
 
-proc authGranted(context: pointer) {.cdecl.} = finishAuthorization(context, true)
-proc authDenied(context: pointer) {.cdecl.} = finishAuthorization(context, false)
+proc authGranted(context: pointer) {.cdecl.} =
+  ffiFirewall("darwin.notification.authGranted"):
+    finishAuthorization(context, true)
+
+proc authDenied(context: pointer) {.cdecl.} =
+  ffiFirewall("darwin.notification.authDenied"):
+    finishAuthorization(context, false)
 
 proc authDone(blk: ptr NativeBlock, granted: bool, error: Id) {.cdecl.} =
-  let callback = if granted: authGranted else: authDenied
-  dispatchAsyncMain(callback, cast[pointer](blk.generation))
+  ffiFirewall("darwin.notification.authDone"):
+    let callback = if granted: authGranted else: authDenied
+    dispatchAsyncMain(callback, cast[pointer](blk.generation))
 
 proc sendNotification*(note: PlatformNotification) =
   try:

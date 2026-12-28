@@ -2,8 +2,8 @@
 
 import std/os
 
-import ../contract
-import ./[ffi_core, instance]
+import ../[contract, firewall]
+import ./[ffi_glib, instance]
 var mprisAppName*: string
 
 const
@@ -207,43 +207,40 @@ proc playerProperty(state: MprisState, name: string): pointer =
 proc getProperty(connection: pointer, sender: pointer, objectPath: pointer,
                  interfaceName: pointer, propertyName: pointer,
                  error: pointer, userData: pointer): pointer {.cdecl.} =
-  let state = cast[MprisState](userData)
-  if state == nil or interfaceName == nil or propertyName == nil:
-    return nil
-  try:
+  ffiFirewallVal("linux.mpris.getProperty", pointer(nil)):
+    let state = cast[MprisState](userData)
+    if state == nil or interfaceName == nil or propertyName == nil:
+      return nil
     let interfaceText = $cast[cstring](interfaceName)
     let propertyText = $cast[cstring](propertyName)
     if interfaceText == RootInterface:
       return rootProperty(state, propertyText)
     elif interfaceText == PlayerInterface:
       return playerProperty(state, propertyText)
-  except CatchableError:
-    discard
-  nil
+    pointer(nil)
 
 proc setProperty(connection: pointer, sender: pointer, objectPath: pointer,
                  interfaceName: pointer, propertyName: pointer, value: pointer,
                  error: pointer, userData: pointer): cint {.cdecl.} =
-  let state = cast[MprisState](userData)
-  if state == nil or propertyName == nil:
-    return 0
-  let name = $cast[cstring](propertyName)
-  case name
-  of "LoopStatus", "Rate", "Shuffle", "Volume":
-    # Accepted for MPRIS client compatibility; audio state is owned by the
-    # application, not the D-Bus layer.
-    return 1
-  else:
-    return 0
+  ffiFirewallVal("linux.mpris.setProperty", cint(0)):
+    let state = cast[MprisState](userData)
+    if state == nil or propertyName == nil:
+      return 0
+    let name = $cast[cstring](propertyName)
+    case name
+    of "LoopStatus", "Rate", "Shuffle", "Volume":
+      # Accepted for MPRIS client compatibility; audio state is owned by the
+      # application, not the D-Bus layer.
+      cint(1)
+    else:
+      cint(0)
 
 proc dispatchCommand(state: MprisState, command: PlatformMediaCommand,
                      position: float64) =
   if state == nil or state.handler == nil:
     return
-  try:
+  ffiFirewall("linux.mpris.command"):
     state.handler(command, position)
-  except CatchableError:
-    discard
 
 proc finish(invocation: pointer) =
   g_dbus_method_invocation_return_value(invocation, nil)
@@ -311,8 +308,10 @@ proc methodCall(connection: pointer, sender: pointer, objectPath: pointer,
       fail(invocation, "Unknown method")
       return
     finish(invocation)
-  except CatchableError:
-    fail(invocation, "Internal error")
+  except Exception as e:
+    platformLog(pllError, "linux.mpris", "method call error: " & e.msg)
+    try: fail(invocation, "Internal error")
+    except Exception: discard
 
 proc emptyStringArray(): pointer =
   let typeInfo = g_variant_type_new("as".cstring)

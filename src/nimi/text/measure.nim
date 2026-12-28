@@ -66,25 +66,23 @@ proc hash(k: FontKey): Hash {.inline.} =
 
 proc makeMeasureKey(text: string, size: float32, bold: bool,
                     family: string): MeasureKey {.inline.} =
-  MeasureKey(text: text, sizeBits: cast[uint32](size), bold: bold, family: family)
+  let normalizedSize = max(1'f32, size)
+  MeasureKey(text: text, sizeBits: cast[uint32](normalizedSize),
+             bold: bold, family: family)
 
 var measureCache = initLruCache[MeasureKey, TextMetrics](measureCacheLimit)
 
 when defined(windows):
-  import ../platform/windows/graphics
+  import ../platform/textmeasure
 
   proc measureText*(text: string, size: float32, bold: bool,
                     family: string = ""): TextMetrics =
     let key = makeMeasureKey(text, size, bold, family)
     if measureCache.get(key, result):
       return
-    let wide = newWideCString(text)
-    let face = newWideCString(family)
-    var m: array[5, cfloat]
-    gdiMeasure(wide, cint(wide.len), max(1'f32, size), cint(bold), face,
-               addr m[0])
-    result = TextMetrics(width: m[0], height: m[1], ascent: m[2],
-                         descent: m[3], leading: m[4])
+    let m = measurePlatformText(text, max(1'f32, size), bold, family)
+    result = TextMetrics(width: m.width, height: m.height, ascent: m.ascent,
+                         descent: m.descent, leading: m.leading)
     measureCache.put(key, result)
 elif defined(macosx):
   type CFRef = pointer
@@ -228,7 +226,7 @@ elif defined(macosx):
     measureCache.put(key, result)
 
 else:
-  import ../platform/linux/pangohelper
+  import ../platform/textmeasure
 
   proc measureText*(text: string, size: float32, bold: bool,
                     family: string = ""): TextMetrics =
@@ -236,13 +234,13 @@ else:
     let key = makeMeasureKey(text, size, bold, family)
     if measureCache.get(key, result):
       return
-    let metrics = measurePango(text, size, bold, family)
+    let metrics = measurePlatformText(text, max(1'f32, size), bold, family)
     result = TextMetrics(
       width: metrics.width,
       height: metrics.height,
       ascent: metrics.ascent,
       descent: metrics.descent,
-      leading: 0)
+      leading: metrics.leading)
     measureCache.put(key, result)
 
 var layoutCache = initLruCache[string, TextLayout](layoutCacheLimit)

@@ -1,46 +1,69 @@
-## Fast cross-platform static type & unused-import check across macOS, Linux, and Windows.
+## Fast cross-platform static type, boundary, security, and C/C++ check across
+## macOS, Linux, and Windows.
 ##
 ## Usage:
-##   nim r --hints:off scripts/check.nim              # check all 3 OS targets (~2s)
+##   nim r --hints:off scripts/check.nim              # full static gate
 ##   nim r --hints:off scripts/check.nim <file.nim>   # check specific module(s)
 
-import std/[os, osproc, strutils]
+import std/[algorithm, os, osproc, strutils, times]
 
 import ../src/nimi/version
 
 const WarningFlags =
   " --hints:off" &
-  " --warningAsError:UnusedImport:on"
+  " --warningAsError:UnusedImport:on" &
+  " --warningAsError:Deprecated:on"
 
 const TargetUmbrellas = [
   (label: "darwin", flags: "--os:macosx --cpu:arm64", imports: """
 import nimi
 import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
-import nimi/render/[cg, metal, gpu]
-import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
+import nimi/render/[cg, metal, gpu, presenter, rectbatch, sprites]
+import nimi/platform/[accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend]
 import nimi/platform/darwin/app as darwinBackendApp
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
-export cg, metal, gpu, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, darwinBackendApp
+export cg, metal, gpu, presenter, rectbatch, sprites
+export accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend, darwinBackendApp
 """),
   (label: "linux", flags: "--os:linux --cpu:amd64", imports: """
 import nimi
 import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
-import nimi/render/[cairo, gpu, vulkan]
-import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
+import nimi/render/[cairo, gpu, vulkan, presenter, rectbatch, sprites]
+import nimi/platform/[accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend]
 import nimi/platform/linux/app as linuxBackendApp
 import nimi/platform/linux/gtk4
 export gtk4
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
-export cairo, gpu, vulkan, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, linuxBackendApp
+export cairo, gpu, vulkan, presenter, rectbatch, sprites
+export accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend, linuxBackendApp
 """),
   (label: "windows", flags: "--os:windows --cpu:amd64", imports: """
 import nimi
 import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
-import nimi/render/[gdi, gpu, d3d11]
-import nimi/platform/[accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs]
+import nimi/render/[gdi, gpu, d3d11, presenter, rectbatch, sprites]
+import nimi/platform/[accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend]
 import nimi/platform/windows/app as windowsBackendApp
 export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
-export gdi, gpu, d3d11, accel, bridge, contract, loop, scheme, singleinstance, unsupported, loginargs, windowsBackendApp
+export gdi, gpu, d3d11, presenter, rectbatch, sprites
+export accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend, windowsBackendApp
+"""),
+  (label: "darwin-cpuOnly", flags: "--os:macosx --cpu:arm64 -d:nimiCpuOnly", imports: """
+import nimi
+import nimi/[ui, reactive, style]
+import nimi/render/[cg, gpu, presenter]
+export nimi, ui, reactive, style, cg, gpu, presenter
+"""),
+  (label: "linux-cpuOnly", flags: "--os:linux --cpu:amd64 -d:nimiCpuOnly", imports: """
+import nimi
+import nimi/[ui, reactive, style]
+import nimi/render/[cairo, gpu, presenter]
+export nimi, ui, reactive, style, cairo, gpu, presenter
+"""),
+  (label: "windows-cpuOnly", flags: "--os:windows --cpu:amd64 -d:nimiCpuOnly", imports: """
+import nimi
+import nimi/[ui, reactive, style]
+import nimi/render/[gdi, gpu, presenter]
+export nimi, ui, reactive, style, gdi, gpu, presenter
 """),
 ]
 
@@ -58,59 +81,349 @@ proc verifyVersionSync(repoRoot: string): bool =
   stderr.writeLine("Could not parse version in nimi.nimble")
   false
 
-proc runCheck(nimExe, flags, filePath: string): bool =
-  let cmd = quoteShell(nimExe) & " check --path:src" & WarningFlags & " " &
-            flags & " " & quoteShell(filePath)
-  let (output, code) = execCmdEx(cmd)
-  if code != 0:
-    stderr.write(output)
+proc stripComment(line: string): string =
+  var inStr = false
+  var escaped = false
+  for i, ch in line:
+    if escaped:
+      escaped = false
+      continue
+    if inStr:
+      if ch == '\\':
+        escaped = true
+      elif ch == '"':
+        inStr = false
+      continue
+    if ch == '"':
+      inStr = true
+    elif ch == '#':
+      return line[0 ..< i]
+  line
+
+proc collectNimFiles(dir: string): seq[string] =
+  if not dirExists(dir):
+    return @[]
+  for path in walkDirRec(dir):
+    if path.endsWith(".nim"):
+      result.add path.replace('\\', '/')
+  result.sort()
+
+proc verifyStaticGates(repoRoot: string): bool =
+  var errors: seq[string]
+
+  let srcFiles = collectNimFiles(repoRoot / "src" / "nimi")
+  for absPath in srcFiles:
+    let rel = relativePath(absPath, repoRoot).replace('\\', '/')
+    let content = readFile(absPath)
+    let fileLines = content.splitLines()
+
+    # 1. Module line-count guard (tight limit on ui/ to prevent monoliths).
+    let maxLines = if rel.startsWith("src/nimi/ui/"): 600 else: 1300
+    if fileLines.len > maxLines:
+      errors.add rel & ": exceeds line limit (" & $fileLines.len & " > " & $maxLines & ")"
+
+    # 2. Import layer boundaries & forbidden patterns.
+    let isPlatform = rel.startsWith("src/nimi/platform/")
+    let isCore = rel.startsWith("src/nimi/core/")
+    let isCli = rel.startsWith("src/nimi/cli/")
+
+    for idx, rawLine in fileLines:
+      let code = stripComment(rawLine)
+      let trimmed = code.strip()
+      if trimmed.len == 0:
+        continue
+      let lineNo = idx + 1
+
+      if trimmed.startsWith("import ") or trimmed.startsWith("from ") or trimmed.startsWith("include "):
+        if isPlatform:
+          for forbidden in ["core", "ui", "render", "effects", "paths"]:
+            if ("/" & forbidden) in trimmed or (" " & forbidden & " ") in (trimmed & " ") or
+               ("[" & forbidden) in trimmed or (", " & forbidden) in trimmed or
+               (trimmed.endsWith("." & forbidden)):
+              errors.add rel & ":" & $lineNo & ": platform layer must not import `" & forbidden & "` (" & trimmed & ")"
+        if isCore:
+          if "../render/" in trimmed or "nimi/render/" in trimmed:
+            errors.add rel & ":" & $lineNo & ": core layer must not import render (" & trimmed & ")"
+
+      if "Channel[" in code:
+        errors.add rel & ":" & $lineNo & ": forbidden stdlib Channel[T]; use nimi/core/sharedqueue"
+
+      if isCli and "--app:gui" in code:
+        errors.add rel & ":" & $lineNo & ": forbidden --app:gui flag (breaks cross-compilation / stdout)"
+
+      if isPlatform and "Access-Control-Allow-Origin: *" in code:
+        errors.add rel & ":" & $lineNo & ": forbidden wildcard CORS header"
+
+    # 3. `=destroy` hooks must catch Exception (not narrow CatchableError).
+    var inDestroy = false
+    for idx, rawLine in fileLines:
+      let code = stripComment(rawLine)
+      let trimmed = code.strip()
+      if trimmed.startsWith("proc `=destroy`"):
+        inDestroy = true
+        continue
+      if inDestroy:
+        if rawLine.len > 0 and rawLine[0] != ' ' and rawLine[0] != '\t' and trimmed.len > 0:
+          inDestroy = false
+        elif "except CatchableError" in code and "Exception" notin code:
+          errors.add rel & ":" & $(idx + 1) & ": `=destroy` must catch Exception, not only CatchableError"
+
+    # 4. Every non-importc `{.cdecl.}` callback proc definition in src/nimi/ must have a firewall.
+    var i = 0
+    while i < fileLines.len:
+      let line = stripComment(fileLines[i])
+      let trimmed = line.strip()
+      if trimmed.startsWith("proc ") and "{." in line:
+        # Gather full proc header across continuation lines up to '=' or blank/next decl.
+        var sig = trimmed
+        var headerEnd = i
+        while headerEnd + 1 < fileLines.len and not sig.endsWith("=") and
+              not sig.endsWith("= discard") and "importc" notin sig and
+              fileLines[headerEnd + 1].len > 0 and fileLines[headerEnd + 1][0] in {' ', '\t'}:
+          inc headerEnd
+          sig.add " " & stripComment(fileLines[headerEnd]).strip()
+          if sig.endsWith("="):
+            break
+        let lastParen = sig.rfind(')')
+        let pragmaPart = if lastParen >= 0: sig[lastParen .. ^1] else: sig
+        if "cdecl" in pragmaPart and "importc" notin pragmaPart and sig.endsWith("="):
+          # Scan body until next top-level declaration.
+          var bodyHasGuard = false
+          var j = headerEnd + 1
+          while j < fileLines.len:
+            let bLine = fileLines[j]
+            if bLine.len > 0 and bLine[0] notin {' ', '\t'} and stripComment(bLine).strip().len > 0:
+              break
+            let bc = stripComment(bLine)
+            if "ffiFirewall" in bc or "guardedGtk4" in bc or "surfaceGuard" in bc or
+               "windowGuard" in bc or "except Exception" in bc:
+              bodyHasGuard = true
+              break
+            inc j
+          if not bodyHasGuard:
+            errors.add rel & ":" & $(i + 1) & ": {.cdecl.} callback missing FFI exception firewall"
+          i = j
+          continue
+      inc i
+
+  # Also check C/C++ files in platform/ for wildcard CORS.
+  for path in walkDirRec(repoRoot / "src" / "nimi" / "platform"):
+    if path.endsWith(".c") or path.endsWith(".cpp") or path.endsWith(".h"):
+      let rel = relativePath(path, repoRoot).replace('\\', '/')
+      let cLines = readFile(path).splitLines()
+      for idx, rawLine in cLines:
+        if "Access-Control-Allow-Origin: *" in rawLine:
+          errors.add rel & ":" & $(idx + 1) & ": forbidden wildcard CORS header"
+
+  if errors.len > 0:
+    for err in errors:
+      stderr.writeLine("GATE FAIL: " & err)
     return false
   true
 
+proc verifyCSyntax(repoRoot: string): bool =
+  let cc = findExe(getEnv("CC", "cc"))
+  let cxx = findExe(getEnv("CXX", "c++"))
+  if cc.len == 0:
+    return true
+  result = true
+  var cFiles: seq[string]
+  var cppFiles: seq[string]
+
+  when defined(macosx):
+    cFiles.add repoRoot / "src/nimi/platform/posix_instance.c"
+    cFiles.add repoRoot / "src/nimi/render/vulkan_reference.h"
+    cFiles.add repoRoot / "src/nimi/render/d3d11_reference.h"
+    cFiles.add repoRoot / "src/nimi/render/composition.h"
+  elif defined(linux):
+    cFiles.add repoRoot / "src/nimi/platform/posix_instance.c"
+    cFiles.add repoRoot / "src/nimi/render/vulkan_reference.h"
+    cFiles.add repoRoot / "src/nimi/render/d3d11_reference.h"
+    cFiles.add repoRoot / "src/nimi/render/composition.h"
+    if fileExists("/usr/include/vulkan/vulkan.h"):
+      cFiles.add repoRoot / "src/nimi/render/vulkan_reference.c"
+  elif defined(windows):
+    for p in walkDirRec(repoRoot / "src/nimi/platform/windows"):
+      if p.endsWith(".c"):
+        cFiles.add p
+    cFiles.add repoRoot / "src/nimi/render/d3d11_reference.c"
+    cppFiles.add repoRoot / "src/nimi/render/composition.cpp"
+
+  for f in cFiles:
+    if not fileExists(f):
+      continue
+    let extra = if f.endsWith(".h"): "-x c " else: ""
+    let cmd = quoteShell(cc) & " -fsyntax-only -Wall " & extra & quoteShell(f)
+    let (outp, code) = execCmdEx(cmd)
+    if code != 0:
+      stderr.writeLine("C syntax check failed for " & f & ":\n" & outp)
+      result = false
+
+  if cxx.len > 0:
+    for f in cppFiles:
+      if not fileExists(f):
+        continue
+      let cmd = quoteShell(cxx) & " -fsyntax-only -std=c++17 " & quoteShell(f)
+      let (outp, code) = execCmdEx(cmd)
+      if code != 0:
+        stderr.writeLine("C++ syntax check failed for " & f & ":\n" & outp)
+        result = false
+
+proc osFlagsForFile(path: string): string =
+  let norm = path.replace('\\', '/')
+  if "/platform/linux/" in norm or norm.endsWith("/cairo.nim") or
+     norm.endsWith("/vulkan.nim") or "/test_linux_" in norm or
+     norm.startsWith("test_linux_"):
+    "--os:linux --cpu:amd64"
+  elif "/platform/windows/" in norm or norm.endsWith("/gdi.nim") or
+       norm.endsWith("/d3d11.nim") or "/test_windows_" in norm or
+       norm.startsWith("test_windows_") or "windows.nim" in norm:
+    "--os:windows --cpu:amd64"
+  elif "/platform/darwin/" in norm or norm.endsWith("/cg.nim") or
+       norm.endsWith("/metal.nim") or "/test_darwin_" in norm or
+       norm.startsWith("test_darwin_") or norm.endsWith("/test_metal.nim") or
+       norm.endsWith("/bench_metal_window.nim"):
+    "--os:macosx --cpu:arm64"
+  else:
+    ""
+
+type CheckJob = object
+  label: string
+  cmd: string
+
+proc runJobsParallel(jobs: seq[CheckJob], maxWorkers: int): seq[string] =
+  if jobs.len == 0:
+    return @[]
+  let workers = max(1, min(maxWorkers, jobs.len))
+  var nextIdx = 0
+  type Active = object
+    job: CheckJob
+    procObj: Process
+    outFile: string
+  var active: seq[Active]
+  let tmpLogDir = getTempDir() / "nimi_check_logs"
+  createDir(tmpLogDir)
+
+  while nextIdx < jobs.len or active.len > 0:
+    while active.len < workers and nextIdx < jobs.len:
+      let job = jobs[nextIdx]
+      let logPath = tmpLogDir / ("job_" & $nextIdx & ".log")
+      inc nextIdx
+      let wrapped = job.cmd & " > " & quoteShell(logPath) & " 2>&1"
+      let p = startProcess(wrapped, options = {poEvalCommand})
+      active.add Active(job: job, procObj: p, outFile: logPath)
+    var still: seq[Active]
+    var progressed = false
+    for item in active:
+      if running(item.procObj):
+        still.add item
+      else:
+        let code = waitForExit(item.procObj)
+        close(item.procObj)
+        progressed = true
+        if code != 0:
+          result.add item.job.label
+          stderr.writeLine("=== FAIL: " & item.job.label & " ===")
+          if fileExists(item.outFile):
+            stderr.write(readFile(item.outFile))
+        if fileExists(item.outFile):
+          removeFile(item.outFile)
+    active = still
+    if not progressed and active.len > 0:
+      sleep(15)
+
+proc buildCheckCmd(nimExe, flags, filePath: string): string =
+  quoteShell(nimExe) & " check --path:src" & WarningFlags & " " &
+    flags & " " & quoteShell(filePath)
+
 proc main() =
+  let started = epochTime()
   let repoRoot = parentDir(parentDir(currentSourcePath()))
   setCurrentDir(repoRoot)
   let nimExe = getEnv("NIM", "nim")
+  let workers = max(1, countProcessors())
   var files: seq[string]
   for arg in commandLineParams():
     if arg != "--":
       files.add arg
 
   if files.len > 0:
-    var ok = true
+    var jobs: seq[CheckJob]
     for f in files:
       echo "=== nim check " & f & " ==="
-      var osFlag = ""
       let norm = f.replace('\\', '/')
-      if "/platform/linux/" in norm or norm.endsWith("/cairo.nim"):
-        osFlag = "--os:linux --cpu:amd64"
-      elif "/platform/windows/" in norm or norm.endsWith("/gdi.nim"):
-        osFlag = "--os:windows --cpu:amd64"
-      elif "/platform/darwin/" in norm or norm.endsWith("/cg.nim") or norm.endsWith("/metal.nim"):
-        osFlag = "--os:macosx --cpu:arm64"
-      if not runCheck(nimExe, osFlag, f):
-        ok = false
-    if not ok:
+      if norm.endsWith("/presenter.nim"):
+        for (lbl, osf) in [
+          ("darwin", "--os:macosx --cpu:arm64"),
+          ("linux", "--os:linux --cpu:amd64"),
+          ("windows", "--os:windows --cpu:amd64"),
+        ]:
+          jobs.add CheckJob(label: f & " [" & lbl & "]",
+                            cmd: buildCheckCmd(nimExe, osf, f))
+      else:
+        jobs.add CheckJob(label: f, cmd: buildCheckCmd(nimExe, osFlagsForFile(f), f))
+    let failed = runJobsParallel(jobs, workers)
+    if failed.len > 0:
+      stderr.writeLine("CHECK FAILED: " & failed.join(", "))
       quit(1)
     return
 
   if not verifyVersionSync(repoRoot):
     quit(1)
 
+  echo "=== static boundary, FFI firewall & policy gates ==="
+  if not verifyStaticGates(repoRoot):
+    quit(1)
+
+  echo "=== C/C++ syntax check ==="
+  if not verifyCSyntax(repoRoot):
+    quit(1)
+
   let tmpDir = getTempDir() / "nimi_check"
   createDir(tmpDir)
-  var failed: seq[string]
-  for item in TargetUmbrellas:
-    echo "=== static check [" & item.label & "] ==="
-    let probe = tmpDir / ("check_" & item.label & ".nim")
-    writeFile(probe, item.imports)
-    if not runCheck(nimExe, item.flags, probe):
-      failed.add item.label
+  var jobs: seq[CheckJob]
 
+  for item in TargetUmbrellas:
+    let probe = tmpDir / ("check_" & item.label.replace('-', '_') & ".nim")
+    writeFile(probe, item.imports)
+    jobs.add CheckJob(label: "umbrella[" & item.label & "]",
+                      cmd: buildCheckCmd(nimExe, item.flags, probe))
+
+  # Check all examples/*/main.nim, benchmarks/*.nim, and tests/test_*.nim.
+  var extraTargets: seq[string]
+  if dirExists(repoRoot / "examples"):
+    for kind, entry in walkDir(repoRoot / "examples"):
+      if kind == pcDir:
+        let mainFile = entry / "main.nim"
+        if fileExists(mainFile):
+          extraTargets.add relativePath(mainFile, repoRoot).replace('\\', '/')
+        let exTests = entry / "tests"
+        if dirExists(exTests):
+          for tk, tp in walkDir(exTests):
+            if tk == pcFile and tp.endsWith(".nim") and splitFile(tp).name.startsWith("test_"):
+              extraTargets.add relativePath(tp, repoRoot).replace('\\', '/')
+  if dirExists(repoRoot / "benchmarks"):
+    for kind, entry in walkDir(repoRoot / "benchmarks"):
+      if kind == pcFile and entry.endsWith(".nim"):
+        extraTargets.add relativePath(entry, repoRoot).replace('\\', '/')
+  if dirExists(repoRoot / "tests"):
+    for kind, entry in walkDir(repoRoot / "tests"):
+      if kind == pcFile and entry.endsWith(".nim") and splitFile(entry).name.startsWith("test_"):
+        extraTargets.add relativePath(entry, repoRoot).replace('\\', '/')
+  extraTargets.sort()
+
+  for rel in extraTargets:
+    jobs.add CheckJob(label: rel, cmd: buildCheckCmd(nimExe, osFlagsForFile(rel), rel))
+
+  echo "=== running " & $jobs.len & " nim check jobs across " & $workers & " workers ==="
+  let failed = runJobsParallel(jobs, workers)
   if failed.len > 0:
-    stderr.writeLine("STATIC CHECK FAILED: " & failed.join(", "))
+    stderr.writeLine("STATIC CHECK FAILED (" & $failed.len & "): " & failed.join(", "))
     quit(1)
-  echo "All 3 platform targets passed static check."
+
+  let elapsed = epochTime() - started
+  echo "All static gates, C/C++ checks, 3 OS targets (+cpuOnly), examples, benchmarks, and tests passed in " &
+       formatFloat(elapsed, ffDecimal, 2) & "s."
 
 when isMainModule:
   main()

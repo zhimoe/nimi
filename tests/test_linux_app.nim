@@ -43,4 +43,4 @@ when defined(linux):
 else:
   suite "linux app lifecycle":
     test "requires Linux":
-      check true
+      skip()

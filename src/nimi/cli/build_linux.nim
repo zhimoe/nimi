@@ -4,20 +4,45 @@ import std/[os, strutils, xmltree]
 
 import ./config
 
+proc requireSingleLine(field, value: string): string =
+  if value.find({'\0', '\r', '\n'}) >= 0:
+    raise fail("Invalid multiline or NUL metadata in " & field)
+  value
+
+proc escapeDesktopExecPath(path: string): string =
+  let clean = requireSingleLine("Exec", path)
+  var needsQuote = false
+  for ch in clean:
+    if ch in {' ', '\t', '"', '\'', '\\', '>', '<', '~', '|', '&', ';',
+              '$', '*', '?', '#', '(', ')', '`', '='}:
+      needsQuote = true
+      break
+  if not needsQuote:
+    return clean
+  result = "\""
+  for ch in clean:
+    if ch in {'"', '`', '$', '\\'}:
+      result.add '\\'
+    result.add ch
+  result.add '"'
+
 proc desktopEntry*(cfg: Config, execPath, iconName: string): string =
+  let name = requireSingleLine("name", cfg.name)
+  let execVal = requireSingleLine("Exec", execPath)
   result = "[Desktop Entry]\nType=Application\n" &
-    "Name=" & cfg.name & "\n" &
-    "Comment=" & cfg.name & "\n" &
-    "Exec=" & execPath & "\n" &
+    "Name=" & name & "\n" &
+    "Comment=" & name & "\n" &
+    "Exec=" & execVal & "\n" &
     "Terminal=false\n" &
     "Categories=Utility;\n"
   if iconName.len > 0:
-    result.add "Icon=" & iconName & "\n"
+    result.add "Icon=" & requireSingleLine("icon", iconName) & "\n"
   if cfg.urlSchemes.len > 0 or cfg.fileTypes.len > 0:
     result.add "MimeType="
     for scheme in cfg.urlSchemes:
-      result.add "x-scheme-handler/" & scheme & ";"
-    for kind in cfg.fileTypes: result.add kind.mime & ";"
+      result.add "x-scheme-handler/" & requireSingleLine("urlSchemes", scheme) & ";"
+    for kind in cfg.fileTypes:
+      result.add requireSingleLine("fileTypes.mime", kind.mime) & ";"
     result.add "\n"
 
 proc mimeDefinitions(cfg: Config): string =
@@ -111,7 +136,7 @@ proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
       copyFile(iconSource, iconDir / iconName)
   createSymlink("/opt/" & exeName & "/" & exeName, binDir / exeName)
   let desktopPath = applicationsDir / (pkg & ".desktop")
-  let debExec = "/opt/" & exeName & "/" & exeName & desktopArgument(cfg)
+  let debExec = escapeDesktopExecPath("/opt/" & exeName & "/" & exeName) & desktopArgument(cfg)
   writeFile(desktopPath, desktopEntry(cfg, debExec, iconName))
   setFilePermissions(desktopPath, {fpUserRead, fpUserWrite,
                                    fpGroupRead, fpOthersRead})
@@ -120,14 +145,14 @@ proc buildDeb(cfg: Config, outRoot, exeName: string, arch: string,
     createDir(mimeDir)
     writeFile(mimeDir / (pkg & ".xml"), mimeDefinitions(cfg))
   let control = "Package: " & pkg & "\n" &
-    "Version: " & cfg.version & "\n" &
+    "Version: " & requireSingleLine("version", cfg.version) & "\n" &
     "Section: utils\n" &
     "Priority: optional\n" &
     "Architecture: " & arch & "\n" &
     "Maintainer: Nimi contributors <noreply@nimi.zhi.moe>\n" &
     "Depends: " & linuxDependencies(cfg) & "\n" &
     "Recommends: " & linuxRecommends(cfg) & "\n" &
-    "Description: " & cfg.name & "\n" &
+    "Description: " & requireSingleLine("name", cfg.name) & "\n" &
     " A desktop application built with Nimi.\n"
   let controlPath = debianDir / "control"
   writeFile(controlPath, control)
@@ -173,7 +198,7 @@ proc runBuildLinux*(dir: string) =
   var iconName = ""
   if fileExists(iconSource):
     iconName = lastPathPart(iconSource)
-  let execArg = exeName & desktopArgument(cfg)
+  let execArg = escapeDesktopExecPath(exeName) & desktopArgument(cfg)
   writeFile(outRoot / (exeName & ".desktop"),
     desktopEntry(cfg, execArg, iconName))
   if cfg.fileTypes.len > 0:

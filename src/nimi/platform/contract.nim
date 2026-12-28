@@ -90,6 +90,12 @@ type
   PageDownloadRequest* = object
     url*, suggestedFilename*: string
 
+  PageTrust* = object
+    origins*: seq[string]
+    scheme*: string
+    mappedScheme*: string
+    allowBlank*: bool
+
   PageOptions* = object
     trustedOrigins*: seq[string]  ## Additional exact HTTP(S) origins.
     preload*: string              ## Runs in trusted main frames after the bridge.
@@ -124,9 +130,48 @@ type
     # (macOS). Other platforms ignore it.
     consumeActivationClick*: bool
 
+  SurfaceTarget* = object
+    handle*: pointer     ## NSView (macOS), HWND (Windows), GtkPicture (Linux)
+    context*: pointer    ## CGContext (macOS), HDC (Windows), cairo_t (Linux)
+    scale*: float32
+
+  EditCommand* = enum
+    ecNone
+    ecMoveLeft, ecMoveRight, ecMoveUp, ecMoveDown
+    ecSelectLeft, ecSelectRight, ecSelectUp, ecSelectDown
+    ecMoveHome, ecMoveEnd
+    ecDeleteBackward, ecDeleteForward
+    ecInsertNewline
+    ecPageUp, ecPageDown
+    ecInsertTab, ecInsertBacktab
+    ecCancel
+    ecSelectAll, ecCopy, ecCut, ecPaste, ecUndo, ecRedo
+
+  MenuRole* = enum
+    mrNone = ""
+    mrQuit = "quit"
+    mrAbout = "about"
+    mrHide = "hide"
+    mrHideOthers = "hideOthers"
+    mrShowAll = "showAll"
+    mrBringAllToFront = "bringAllToFront"
+    mrClose = "close"
+    mrMinimize = "minimize"
+    mrZoom = "zoom"
+    mrFullScreen = "fullscreen"
+    mrUndo = "undo"
+    mrRedo = "redo"
+    mrCut = "cut"
+    mrCopy = "copy"
+    mrPaste = "paste"
+    mrSelectAll = "selectAll"
+    mrDelete = "delete"
+
   SurfaceHandler* = object
     windowId*: uint64
     draw*: proc(ctx: pointer, width, height: float32) {.closure.}
+    drawTarget*: proc(target: SurfaceTarget, width, height: float32) {.closure.}
+    detach*: proc(targetHandle: pointer) {.closure.}
     mouseDown*: proc(x, y: float32, clicks: int) {.closure.}
     mouseDownEx*: proc(x, y: float32, clicks: int, button: MouseButton,
                        modifiers: uint32) {.closure.}
@@ -157,7 +202,7 @@ type
     textLength*: proc(): int {.closure.}
     characterIndexAt*: proc(x, y: float32): int {.closure.}
     caretRect*: proc(): PlatformRect {.closure.}
-    command*: proc(selector: string): bool {.closure.}
+    command*: proc(cmd: EditCommand): bool {.closure.}
 
   WindowHandler* = object
     windowId*: uint64
@@ -188,7 +233,7 @@ type
   PlatformMenuItem* = object
     label*: string
     kind*: PlatformMenuItemKind
-    role*: string
+    role*: MenuRole
     accelerator*: string
     id*: uint32
     checked*: bool
@@ -290,6 +335,7 @@ type
     popupMenu*: proc(menu: PlatformMenu, h: MenuHandler, x, y: int) {.closure.}
     loadHTML*: proc(html: string, baseURL: string) {.closure.}
     loadURL*: proc(url: string) {.closure.}
+    updatePageTrust*: proc(trust: PageTrust) {.closure.}
     eval*: proc(js: string) {.closure.}
     evalWithResult*: proc(js: string, cb: PlatformEvalCallback) {.closure.}
     requestFrame*: proc() {.closure.}
@@ -346,3 +392,27 @@ type
   UnsupportedBackendError* = object of BackendError
 
 var currentBackend*: Backend
+
+proc parseMenuRole*(role: string): MenuRole =
+  ## Convert a role name string to `MenuRole`, raising `ValueError` on typos.
+  case role
+  of "": mrNone
+  of "quit": mrQuit
+  of "about": mrAbout
+  of "hide": mrHide
+  of "hideOthers": mrHideOthers
+  of "showAll": mrShowAll
+  of "bringAllToFront": mrBringAllToFront
+  of "close": mrClose
+  of "minimize": mrMinimize
+  of "zoom": mrZoom
+  of "fullscreen": mrFullScreen
+  of "undo": mrUndo
+  of "redo": mrRedo
+  of "cut": mrCut
+  of "copy": mrCopy
+  of "paste": mrPaste
+  of "selectAll": mrSelectAll
+  of "delete": mrDelete
+  else:
+    raise newException(ValueError, "Unknown menu role: " & role)

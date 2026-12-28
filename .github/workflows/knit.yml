@@ -41,7 +41,7 @@ jobs:
           }
       - uses: jiro4989/setup-nim-action@v2.3.1
         with:
-          nim-version: '2.4.2'
+          nim-version: '2.4.0'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: oven-sh/setup-bun@v2
       - if: runner.os == 'Linux'

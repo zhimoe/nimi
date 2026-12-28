@@ -1,5 +1,5 @@
 ## WebKitGTK 6.0 + libsoup 3 WebView, JS bridge, custom URI scheme,
-## page policy, media streaming, and cookie store for the GTK4 backend (A2).
+## page policy, media streaming, and cookie store for the GTK4 backend.
 ##
 ## Lazy-loaded: native-only apps never load libwebkitgtk-6.0 or libsoup-3.0.
 
@@ -8,7 +8,7 @@ when not defined(linux):
 
 import std/[os, sets, strutils, tables, uri]
 import ../[bridge, contract, pagepolicy, scheme]
-import ./[ffi_core, ffi_gtk4, media_server]
+import ./[ffi_glib, ffi_gtk4, media_server]
 
 {.compile: "file_stream.c".}
 proc openGtk4FileStream(path: cstring, offset, length: int64): cint
@@ -30,6 +30,8 @@ type
     ownsSession*: bool
     messageSignalId*: culong
     handler*: WindowHandler
+    windowOpts*: PlatformWindowOptions
+    mediaBase*: string
     pageOptions*: PageOptions
     pageTrust*: PageTrust
     committedPageUrl*: string
@@ -101,17 +103,19 @@ proc onTitleChanged(view, pspec, data: pointer) {.cdecl.} =
       host.handler.titleChanged(host.windowId, $t)
 
 proc onLoadFailed(view: pointer, loadEvent: cint, failingUri, error, data: pointer): cint {.cdecl.} =
-  if error != nil:
-    let err = cast[ptr GError](error)
-    let u = if failingUri != nil: $cast[cstring](failingUri) else: ""
-    stderr.writeLine("nimi(gtk4): page load failed " & u & ": " &
-      (if err.message != nil: $err.message else: "unknown"))
-  0
+  ffiFirewallVal("gtk4.webview.loadFailed", cint(0)):
+    if error != nil:
+      let err = cast[ptr GError](error)
+      let u = if failingUri != nil: $cast[cstring](failingUri) else: ""
+      platformLog(pllWarn, "gtk4.webview", "page load failed " & u & ": " &
+        (if err.message != nil: $err.message else: "unknown"))
+    cint(0)
 
 proc onLoadChanged(view: pointer, loadEvent: cint, data: pointer) {.cdecl.} =
-  let host = cast[Gtk4WebHost](data)
-  if host != nil and not host.closed and loadEvent == 2: # WEBKIT_LOAD_COMMITTED
-    host.committedPageUrl = currentViewUrl(view)
+  ffiFirewall("gtk4.webview.loadChanged"):
+    let host = cast[Gtk4WebHost](data)
+    if host != nil and not host.closed and loadEvent == 2: # WEBKIT_LOAD_COMMITTED
+      host.committedPageUrl = currentViewUrl(view)
 
 proc navRequest(action: pointer): PageNavigation =
   if action != nil:
@@ -121,78 +125,103 @@ proc navRequest(action: pointer): PageNavigation =
       userInitiated: webkit_navigation_action_is_user_gesture(action) != 0)
 
 proc onDecidePolicy(view, decision: pointer, kind: cint, data: pointer): cint {.cdecl.} =
-  let host = cast[Gtk4WebHost](data)
-  if host == nil or host.closed: return 0
-  case kind
-  of 0: # WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION
-    let action = webkit_navigation_policy_decision_get_navigation_action(decision)
-    let req = navRequest(action)
-    if req.url != "about:srcdoc" and not host.pageOptions.allowsNavigation(req):
-      webkit_policy_decision_ignore(decision)
-      return 1
-  of 2: # WEBKIT_POLICY_DECISION_TYPE_RESPONSE
-    if webkit_response_policy_decision_is_mime_type_supported(decision) == 0 and
-        webkit_response_policy_decision_is_main_frame_main_resource(decision) != 0:
-      if host.pageOptions.onDownload != nil and
-          host.pageTrust.trusts(host.committedPageUrl):
-        webkit_policy_decision_download(decision)
-      else:
+  ffiFirewallVal("gtk4.webview.decidePolicy", cint(0)):
+    let host = cast[Gtk4WebHost](data)
+    if host == nil or host.closed: return 0
+    case kind
+    of 0: # WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION
+      let action = webkit_navigation_policy_decision_get_navigation_action(decision)
+      let req = navRequest(action)
+      if req.url != "about:srcdoc" and not host.pageOptions.allowsNavigation(req):
         webkit_policy_decision_ignore(decision)
-      return 1
-  else: discard
-  0
+        return 1
+    of 2: # WEBKIT_POLICY_DECISION_TYPE_RESPONSE
+      if webkit_response_policy_decision_is_mime_type_supported(decision) == 0 and
+          webkit_response_policy_decision_is_main_frame_main_resource(decision) != 0:
+        if host.pageOptions.onDownload != nil and
+            host.pageTrust.trusts(host.committedPageUrl):
+          webkit_policy_decision_download(decision)
+        else:
+          webkit_policy_decision_ignore(decision)
+        return 1
+    else: discard
+    cint(0)
 
 proc onCreateWindow(view, action, data: pointer): pointer {.cdecl.} =
-  let host = cast[Gtk4WebHost](data)
-  if host != nil and not host.closed:
-    host.pageOptions.requestNewWindow(navRequest(action))
-  nil
+  ffiFirewallVal("gtk4.webview.createWindow", pointer(nil)):
+    let host = cast[Gtk4WebHost](data)
+    if host != nil and not host.closed:
+      host.pageOptions.requestNewWindow(navRequest(action))
+    pointer(nil)
 
 proc onPermissionRequest(view, request, data: pointer): cint {.cdecl.} =
-  let host = cast[Gtk4WebHost](data)
-  if host == nil or host.closed:
-    webkit_permission_request_deny(request)
-    return 1
-  var kinds: set[PagePermissionKind]
-  if g_type_check_instance_is_a(request, webkit_user_media_permission_request_get_type()) != 0:
-    if webkit_user_media_permission_is_for_audio_device(request) != 0:
-      kinds.incl ppMicrophone
-    if webkit_user_media_permission_is_for_video_device(request) != 0:
-      kinds.incl ppCamera
-  elif g_type_check_instance_is_a(request, webkit_geolocation_permission_request_get_type()) != 0:
-    kinds = {ppGeolocation}
-  elif g_type_check_instance_is_a(request, webkit_notification_permission_request_get_type()) != 0:
-    kinds = {ppNotifications}
-  let source = host.committedPageUrl
-  if host.pageOptions.allowsPermission(host.pageTrust, source,
-      PagePermissionRequest(origin: source, kinds: kinds)):
-    webkit_permission_request_allow(request)
-  else:
-    webkit_permission_request_deny(request)
-  1
+  var handled = false
+  let res = ffiFirewallVal("gtk4.webview.permission", cint(1)):
+    let host = cast[Gtk4WebHost](data)
+    if host == nil or host.closed:
+      handled = true
+      webkit_permission_request_deny(request)
+      return 1
+    var kinds: set[PagePermissionKind]
+    if g_type_check_instance_is_a(request, webkit_user_media_permission_request_get_type()) != 0:
+      if webkit_user_media_permission_is_for_audio_device(request) != 0:
+        kinds.incl ppMicrophone
+      if webkit_user_media_permission_is_for_video_device(request) != 0:
+        kinds.incl ppCamera
+    elif g_type_check_instance_is_a(request, webkit_geolocation_permission_request_get_type()) != 0:
+      kinds = {ppGeolocation}
+    elif g_type_check_instance_is_a(request, webkit_notification_permission_request_get_type()) != 0:
+      kinds = {ppNotifications}
+    let source = host.committedPageUrl
+    handled = true
+    if host.pageOptions.allowsPermission(host.pageTrust, source,
+        PagePermissionRequest(origin: source, kinds: kinds)):
+      webkit_permission_request_allow(request)
+    else:
+      webkit_permission_request_deny(request)
+    cint(1)
+  if not handled and request != nil:
+    try: webkit_permission_request_deny(request)
+    except Exception: discard
+  res
 
 proc onDownloadDestination(download: pointer, filename: cstring, data: pointer): cint {.cdecl.} =
-  let view = webkit_download_get_web_view(download)
-  let host = webHosts.getOrDefault(view)
-  if host != nil and not host.closed:
-    let req = webkit_download_get_request(download)
-    let path = host.pageOptions.downloadDestination(
-      PageDownloadRequest(url: uriText(webkit_uri_request_get_uri(req)),
-                          suggestedFilename: uriText(filename)))
-    if path.len > 0:
-      webkit_download_set_destination(download, path.cstring)
-      return 1
-  webkit_download_cancel(download)
-  1
+  var handled = false
+  let res = ffiFirewallVal("gtk4.webview.downloadDest", cint(1)):
+    let view = webkit_download_get_web_view(download)
+    let host = webHosts.getOrDefault(view)
+    if host != nil and not host.closed:
+      let req = webkit_download_get_request(download)
+      let path = host.pageOptions.downloadDestination(
+        PageDownloadRequest(url: uriText(webkit_uri_request_get_uri(req)),
+                            suggestedFilename: uriText(filename)))
+      if path.len > 0:
+        handled = true
+        webkit_download_set_destination(download, path.cstring)
+        return 1
+    handled = true
+    webkit_download_cancel(download)
+    cint(1)
+  if not handled and download != nil:
+    try: webkit_download_cancel(download)
+    except Exception: discard
+  res
 
 proc onDownloadStarted(session, download, data: pointer) {.cdecl.} =
-  let host = webHosts.getOrDefault(webkit_download_get_web_view(download))
-  if host != nil and not host.closed and host.pageOptions.onDownload != nil and
-      host.pageTrust.trusts(host.committedPageUrl):
-    discard g_signal_connect_data(download, "decide-destination",
-      cast[pointer](onDownloadDestination), nil, nil, 0)
-  else:
-    webkit_download_cancel(download)
+  var handled = false
+  ffiFirewall("gtk4.webview.downloadStarted"):
+    let host = webHosts.getOrDefault(webkit_download_get_web_view(download))
+    if host != nil and not host.closed and host.pageOptions.onDownload != nil and
+        host.pageTrust.trusts(host.committedPageUrl):
+      handled = true
+      discard g_signal_connect_data(download, "decide-destination",
+        cast[pointer](onDownloadDestination), nil, nil, 0)
+    else:
+      handled = true
+      webkit_download_cancel(download)
+  if not handled and download != nil:
+    try: webkit_download_cancel(download)
+    except Exception: discard
 
 proc contentTypeHeader(mime: string): string =
   let base = if mime.len > 0: mime else: "application/octet-stream"
@@ -211,95 +240,97 @@ proc reasonForStatus(status: int): string =
   else: "Error"
 
 proc onSchemeRequest(request, data: pointer) {.cdecl.} =
-  if request == nil: return
-  let view = webkit_uri_scheme_request_get_web_view(request)
-  let callback = schemeCallbacks.getOrDefault(view)
-  let rawUri = webkit_uri_scheme_request_get_uri(request)
-  if rawUri == nil: return
-  var path = "/"
-  try:
-    let parsed = parseUri($rawUri)
-    if parsed.path.len > 0:
-      path = decodeUrl(parsed.path, decodePlus = false)
-  except ValueError:
-    discard
-
-  var httpMethod = "GET"
-  let m = webkit_uri_scheme_request_get_http_method(request)
-  if m != nil and ($m).len > 0:
-    httpMethod = $m
-
-  var rangeHeader = ""
-  var originHeader = ""
-  let reqHdrs = webkit_uri_scheme_request_get_http_headers(request)
-  if reqHdrs != nil:
-    let rVal = soup_message_headers_get_one(reqHdrs, "Range".cstring)
-    if rVal != nil: rangeHeader = $rVal
-    let oVal = soup_message_headers_get_one(reqHdrs, "Origin".cstring)
-    if oVal != nil: originHeader = $oVal
-
-  let req = PlatformSchemeRequest(
-    path: path, httpMethod: httpMethod, rangeHeader: rangeHeader)
-  let missing = PlatformResource(status: 404, mime: "text/plain", data: "not found")
-  var served =
+  ffiFirewall("gtk4.webview.schemeRequest"):
+    if request == nil: return
+    let view = webkit_uri_scheme_request_get_web_view(request)
+    let callback = schemeCallbacks.getOrDefault(view)
+    let rawUri = webkit_uri_scheme_request_get_uri(request)
+    if rawUri == nil: return
+    var path = "/"
     try:
-      if callback != nil: callback(req) else: missing
-    except CatchableError as e:
-      stderr.writeLine("nimi(gtk4): scheme handler error: " & e.msg)
-      PlatformResource(status: 500, mime: "text/plain", data: "internal error")
+      let parsed = parseUri($rawUri)
+      if parsed.path.len > 0:
+        path = decodeUrl(parsed.path, decodePlus = false)
+    except ValueError:
+      discard
 
-  let isHead = httpMethod.toUpperAscii() == "HEAD"
-  var stream: pointer
-  if served.filePath.len > 0 and not isHead:
-    let fd = openGtk4FileStream(served.filePath.cstring, served.fileOffset,
-                                served.contentLength)
-    if fd >= 0:
-      stream = g_unix_input_stream_new(fd, 1)
-    else:
-      served = missing
-  if stream == nil:
-    let bytes =
-      if not isHead and served.data.len > 0:
-        g_bytes_new(served.data.cstring, csize_t(served.data.len))
+    var httpMethod = "GET"
+    let m = webkit_uri_scheme_request_get_http_method(request)
+    if m != nil and ($m).len > 0:
+      httpMethod = $m
+
+    var rangeHeader = ""
+    var originHeader = ""
+    let reqHdrs = webkit_uri_scheme_request_get_http_headers(request)
+    if reqHdrs != nil:
+      let rVal = soup_message_headers_get_one(reqHdrs, "Range".cstring)
+      if rVal != nil: rangeHeader = $rVal
+      let oVal = soup_message_headers_get_one(reqHdrs, "Origin".cstring)
+      if oVal != nil: originHeader = $oVal
+
+    let req = PlatformSchemeRequest(
+      path: path, httpMethod: httpMethod, rangeHeader: rangeHeader)
+    let missing = PlatformResource(status: 404, mime: "text/plain", data: "not found")
+    var served =
+      try:
+        if callback != nil: callback(req) else: missing
+      except Exception as e:
+        platformLog(pllError, "gtk4.webview", "scheme handler error: " & e.msg)
+        PlatformResource(status: 500, mime: "text/plain", data: "internal error")
+
+    let isHead = httpMethod.toUpperAscii() == "HEAD"
+    var stream: pointer
+    if served.filePath.len > 0 and not isHead:
+      let fd = openGtk4FileStream(served.filePath.cstring, served.fileOffset,
+                                  served.contentLength)
+      if fd >= 0:
+        stream = g_unix_input_stream_new(fd, 1)
       else:
-        g_bytes_new(nil, 0)
-    stream = g_memory_input_stream_new_from_bytes(bytes)
-    g_bytes_unref(bytes)
+        served = missing
+    if stream == nil:
+      let bytes =
+        if not isHead and served.data.len > 0:
+          g_bytes_new(served.data.cstring, csize_t(served.data.len))
+        else:
+          g_bytes_new(nil, 0)
+      stream = g_memory_input_stream_new_from_bytes(bytes)
+      g_bytes_unref(bytes)
 
-  let status = if served.status > 0: served.status else: 404
-  let ct = contentTypeHeader(served.mime)
-  let contentLength = served.resourceLength()
-  let bodyLen = if isHead: 0'i64 else: contentLength
+    let status = if served.status > 0: served.status else: 404
+    let ct = contentTypeHeader(served.mime)
+    let contentLength = served.resourceLength()
+    let bodyLen = if isHead: 0'i64 else: contentLength
 
-  let resp = webkit_uri_scheme_response_new(stream, bodyLen)
-  if resp != nil:
-    webkit_uri_scheme_response_set_status(resp, cuint(status), reasonForStatus(status).cstring)
-    webkit_uri_scheme_response_set_content_type(resp, ct.cstring)
-    let hdrs = soup_message_headers_new(SoupMessageHeadersResponse)
-    if hdrs != nil:
-      soup_message_headers_append(hdrs, "Content-Type".cstring, ct.cstring)
-      soup_message_headers_append(hdrs, "Content-Length".cstring, ($contentLength).cstring)
-      let parsedUri = try: parseUri($rawUri) except ValueError: Uri()
-      let appOrigin = if parsedUri.scheme.len > 0: parsedUri.scheme & "://app" else: ""
-      if originHeader.len == 0 or originHeader == "null" or
-          (appOrigin.len > 0 and originHeader == appOrigin):
-        let corsVal = if originHeader.len > 0: originHeader else: appOrigin
+    let resp = webkit_uri_scheme_response_new(stream, bodyLen)
+    if resp != nil:
+      webkit_uri_scheme_response_set_status(resp, cuint(status), reasonForStatus(status).cstring)
+      webkit_uri_scheme_response_set_content_type(resp, ct.cstring)
+      let hdrs = soup_message_headers_new(SoupMessageHeadersResponse)
+      if hdrs != nil:
+        soup_message_headers_append(hdrs, "Content-Type".cstring, ct.cstring)
+        soup_message_headers_append(hdrs, "Content-Length".cstring, ($contentLength).cstring)
+        let parsedUri = try: parseUri($rawUri) except ValueError: Uri()
+        let appOrigin = if parsedUri.scheme.len > 0: parsedUri.scheme & "://app" else: ""
+        let host = webHosts.getOrDefault(view)
+        let trust = if host != nil: host.pageTrust else: PageTrust()
+        let corsVal = trust.allowedCorsOrigin(originHeader, appOrigin)
         if corsVal.len > 0:
           soup_message_headers_append(hdrs, "Access-Control-Allow-Origin".cstring,
                                       corsVal.cstring)
-      if served.acceptRanges:
-        soup_message_headers_append(hdrs, "Accept-Ranges".cstring, "bytes".cstring)
-      if served.contentRange.len > 0:
-        soup_message_headers_append(hdrs, "Content-Range".cstring,
-                                    served.contentRange.cstring)
-      webkit_uri_scheme_response_set_http_headers(resp, hdrs)
-    webkit_uri_scheme_request_finish_with_response(request, resp)
-    g_object_unref(resp)
-    g_object_unref(stream)
-    return
+          soup_message_headers_append(hdrs, "Vary".cstring, "Origin".cstring)
+        if served.acceptRanges:
+          soup_message_headers_append(hdrs, "Accept-Ranges".cstring, "bytes".cstring)
+        if served.contentRange.len > 0:
+          soup_message_headers_append(hdrs, "Content-Range".cstring,
+                                      served.contentRange.cstring)
+        webkit_uri_scheme_response_set_http_headers(resp, hdrs)
+      webkit_uri_scheme_request_finish_with_response(request, resp)
+      g_object_unref(resp)
+      g_object_unref(stream)
+      return
 
-  webkit_uri_scheme_request_finish(request, stream, bodyLen, ct.cstring)
-  g_object_unref(stream)
+    webkit_uri_scheme_request_finish(request, stream, bodyLen, ct.cstring)
+    g_object_unref(stream)
 
 proc registerScheme(view: pointer, scheme, fileRoot: string,
                     serveCb: PlatformSchemeHandler) =
@@ -325,6 +356,7 @@ proc createGtk4WebHost*(opts: PlatformWindowOptions,
   let host = Gtk4WebHost(
     windowId: h.windowId,
     handler: h,
+    windowOpts: opts,
     pageOptions: opts.page,
     pageTrust: opts.pageTrust())
 
@@ -378,9 +410,10 @@ proc createGtk4WebHost*(opts: PlatformWindowOptions,
   var mediaBase = ""
   if opts.scheme.len > 0 and (opts.serveScheme != nil or opts.fileRoot.len > 0):
     registerScheme(view, opts.scheme, opts.fileRoot, opts.serveScheme)
-    let endpoint = newMediaServer(schemeCallbacks[view])
+    let endpoint = newMediaServer(schemeCallbacks[view], host.pageTrust)
     mediaEndpoints[view] = endpoint
     mediaBase = endpoint.baseURL
+  host.mediaBase = mediaBase
 
   let bridgeSource = trustedBridgeJs(opts, host.pageTrust, resourceBase = mediaBase)
   let script = webkit_user_script_new(bridgeSource.cstring,
@@ -420,6 +453,23 @@ proc createGtk4WebHost*(opts: PlatformWindowOptions,
 
   host
 
+proc updatePageTrust*(host: Gtk4WebHost, trust: PageTrust) =
+  if host == nil or host.closed: return
+  host.pageTrust = trust
+  if host.view != nil and mediaEndpoints.hasKey(host.view):
+    mediaEndpoints[host.view].trust = trust
+  if host.manager != nil:
+    if webkit_user_content_manager_remove_all_scripts != nil:
+      webkit_user_content_manager_remove_all_scripts(host.manager)
+    let bridgeSource = trustedBridgeJs(host.windowOpts, trust,
+                                       resourceBase = host.mediaBase)
+    let script = webkit_user_script_new(bridgeSource.cstring,
+      WebKitUserContentInjectTopFrame, WebKitUserScriptInjectionAtDocumentStart,
+      cast[ptr cstring](nil), cast[ptr cstring](nil))
+    if script != nil:
+      webkit_user_content_manager_add_script(host.manager, script)
+      webkit_user_script_unref(script)
+
 proc loadHtml*(host: Gtk4WebHost, html, baseURL: string) =
   if host == nil or host.closed or host.view == nil: return
   webkit_web_view_load_html(host.view, html.cstring,
@@ -430,10 +480,11 @@ proc loadUrl*(host: Gtk4WebHost, url: string) =
   webkit_web_view_load_uri(host.view, url.cstring)
 
 proc onEvalDone(view, res, data: pointer) {.cdecl.} =
-  if view == nil or res == nil: return
-  let value = webkit_web_view_evaluate_javascript_finish(view, res, nil)
-  if value != nil:
-    g_object_unref(value)
+  ffiFirewall("gtk4.webview.evalDone"):
+    if view == nil or res == nil: return
+    let value = webkit_web_view_evaluate_javascript_finish(view, res, nil)
+    if value != nil:
+      g_object_unref(value)
 
 proc evalJs*(host: Gtk4WebHost, js: string) =
   if host == nil or host.closed or host.view == nil: return

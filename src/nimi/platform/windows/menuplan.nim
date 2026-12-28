@@ -7,7 +7,7 @@ type
   MenuCommand* = object
     nativeId*: uint16
     callbackId*: uint32
-    role*: string
+    role*: MenuRole
     enabled*: bool
   MenuShortcut* = object
     key*, command*: uint16
@@ -69,12 +69,9 @@ proc planMenu*(menu: PlatformMenu, accelerators = true): MenuPlan =
       if item.kind == pmiSubmenu:
         node.children = visit(item.submenu, node.enabled)
       elif item.kind != pmiSeparator:
-        if item.role notin ["", "quit", "about", "hide", "showAll", "bringAllToFront",
-            "close", "minimize", "zoom", "fullscreen", "undo", "redo", "cut", "copy", "paste", "selectAll", "delete"]:
-          raise newException(UnsupportedBackendError, "Unsupported Windows menu role: " & item.role)
         if commands.len >= 65535: raise newException(BackendError, "Too many menu commands")
         node.command = uint16(commands.len + 1)
-        if item.role.len == 0 and item.id == 0: node.enabled = false
+        if item.role == mrNone and item.id == 0: node.enabled = false
         commands.add MenuCommand(nativeId: node.command, callbackId: item.id,
           role: item.role, enabled: node.enabled)
         if accelerators and item.accelerator.len > 0:

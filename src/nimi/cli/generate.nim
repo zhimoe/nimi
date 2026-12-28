@@ -23,7 +23,6 @@ export interface NimiBridge {
 declare global {
   interface Window {
     nimi: NimiBridge;
-    mygo?: NimiBridge;
   }
 }
 
@@ -77,6 +76,5 @@ proc runGenerate*(dir: string) =
     raise fail("generation run failed (" & $code & ")")
 
   let stub = parentDir(bindingsPath) / "nimi-runtime.ts"
-  if not fileExists(stub):
-    writeFile(stub, runtimeTemplate)
+  writeFile(stub, runtimeTemplate)
   echo "Generated " & bindingsPath

@@ -38,6 +38,8 @@ struct NimiWebView2 {
     wchar_t *scheme;
     wchar_t *file_root;
     wchar_t *bridge;
+    wchar_t *bridge_script_id;
+    int bridge_updating;
     NimiPending *pending_head;
     NimiPending *pending_tail;
     EventRegistrationToken message_token;
@@ -346,8 +348,16 @@ static HRESULT STDMETHODCALLTYPE script_query(ScriptHandler *self, REFIID iid, v
 static HRESULT STDMETHODCALLTYPE script_done(ScriptHandler *self, HRESULT status, LPCWSTR id) {
     NimiWebView2 *owner = ((NimiScriptHandler *)self)->owner;
     if (!owner->closed) {
-        if (SUCCEEDED(status)) view_ready(owner);
-        else fail(owner, "cannot inject the Nimi bridge script");
+        if (SUCCEEDED(status)) {
+            free(owner->bridge_script_id);
+            owner->bridge_script_id = wide_dup(id);
+            owner->bridge_updating = 0;
+            if (!owner->ready) view_ready(owner);
+            else apply_pending(owner);
+        } else {
+            owner->bridge_updating = 0;
+            fail(owner, "cannot inject the Nimi bridge script");
+        }
     }
     return S_OK;
 }
@@ -624,11 +634,15 @@ static HRESULT STDMETHODCALLTYPE resource_Invoke(
     LPWSTR methodWide = NULL;
     ICoreWebView2WebResourceRequest_get_Method(request, &methodWide);
     LPWSTR rangeWide = NULL;
+    LPWSTR originWide = NULL;
     ICoreWebView2HttpRequestHeaders *reqHeaders = NULL;
     if (SUCCEEDED(ICoreWebView2WebResourceRequest_get_Headers(request, &reqHeaders)) &&
         reqHeaders) {
         if (FAILED(ICoreWebView2HttpRequestHeaders_GetHeader(reqHeaders, L"Range", &rangeWide))) {
             rangeWide = NULL;
+        }
+        if (FAILED(ICoreWebView2HttpRequestHeaders_GetHeader(reqHeaders, L"Origin", &originWide))) {
+            originWide = NULL;
         }
         ICoreWebView2HttpRequestHeaders_Release(reqHeaders);
     }
@@ -640,18 +654,22 @@ static HRESULT STDMETHODCALLTYPE resource_Invoke(
         CoTaskMemFree(uri);
         if (methodWide) CoTaskMemFree(methodWide);
         if (rangeWide) CoTaskMemFree(rangeWide);
+        if (originWide) CoTaskMemFree(originWide);
         return S_OK;
     }
     const wchar_t *tail = uri + prefixLen;
     char *utf8Path = wide_to_utf8((*tail) ? tail : L"/");
     char *utf8Method = wide_to_utf8(methodWide ? methodWide : L"GET");
     char *utf8Range = wide_to_utf8(rangeWide ? rangeWide : L"");
+    char *utf8Origin = wide_to_utf8(originWide ? originWide : L"");
     CoTaskMemFree(uri);
     if (methodWide) CoTaskMemFree(methodWide);
     if (rangeWide) CoTaskMemFree(rangeWide);
+    if (originWide) CoTaskMemFree(originWide);
     if (!utf8Path) {
         free(utf8Method);
         free(utf8Range);
+        free(utf8Origin);
         return S_OK;
     }
 
@@ -662,10 +680,12 @@ static HRESULT STDMETHODCALLTYPE resource_Invoke(
         utf8Path,
         utf8Method ? utf8Method : "GET",
         utf8Range ? utf8Range : "",
+        utf8Origin ? utf8Origin : "",
         &res);
     free(utf8Path);
     free(utf8Method);
     free(utf8Range);
+    free(utf8Origin);
     if (!handled) {
         if (owner->callbacks.free_resource) owner->callbacks.free_resource(&res);
         return S_OK;
@@ -693,8 +713,14 @@ static HRESULT STDMETHODCALLTYPE resource_Invoke(
                   strcmp(mime, "image/svg+xml") == 0);
     char headerBuf[1024];
     int offset = snprintf(headerBuf, sizeof(headerBuf),
-        "Content-Type: %s%s\r\nContent-Length: %lld\r\nAccess-Control-Allow-Origin: *",
+        "Content-Type: %s%s\r\nContent-Length: %lld",
         mime, isText ? "; charset=utf-8" : "", (long long)res.content_length);
+    if (res.cors_origin && *res.cors_origin && strcmp(res.cors_origin, "*") != 0 &&
+        offset > 0 && (size_t)offset < sizeof(headerBuf)) {
+        offset += snprintf(headerBuf + offset, sizeof(headerBuf) - (size_t)offset,
+                           "\r\nAccess-Control-Allow-Origin: %s\r\nVary: Origin",
+                           res.cors_origin);
+    }
     if (res.accept_ranges && offset > 0 && (size_t)offset < sizeof(headerBuf)) {
         offset += snprintf(headerBuf + offset, sizeof(headerBuf) - (size_t)offset,
                            "\r\nAccept-Ranges: bytes");
@@ -1158,6 +1184,7 @@ static void owner_release(NimiWebView2 *owner) {
     free(owner->scheme);
     free(owner->file_root);
     free(owner->bridge);
+    free(owner->bridge_script_id);
     free(owner->inline_document_data);
     if (owner->callbacks.finalized) {
         owner->callbacks.finalized(owner->callbacks.context);
@@ -1319,10 +1346,36 @@ void nimi_webview2_focus(NimiWebView2 *view) {
         COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
 
+void nimi_webview2_set_bridge(NimiWebView2 *view, const wchar_t *bridge_script) {
+    if (!view || view->closed || view->failed) return;
+    wchar_t *copy = wide_dup(bridge_script);
+    if (bridge_script && !copy) {
+        fail(view, "out of memory");
+        return;
+    }
+    free(view->bridge);
+    view->bridge = copy;
+    if (view->ready && view->webview) {
+        if (view->bridge_script_id) {
+            ICoreWebView2_RemoveScriptToExecuteOnDocumentCreated(
+                view->webview, view->bridge_script_id);
+            free(view->bridge_script_id);
+            view->bridge_script_id = NULL;
+        }
+        if (view->bridge && *view->bridge) {
+            view->bridge_updating = 1;
+            install_bridge(view);
+        } else {
+            view->bridge_updating = 0;
+            apply_pending(view);
+        }
+    }
+}
+
 void nimi_webview2_load_html(NimiWebView2 *view, const wchar_t *html,
                              const wchar_t *base_url) {
     if (!view || view->closed || view->failed || !html) return;
-    if (view->ready && view->webview) {
+    if (view->ready && !view->bridge_updating && view->webview) {
         navigate_html(view, html, base_url);
         return;
     }
@@ -1333,7 +1386,7 @@ void nimi_webview2_load_html(NimiWebView2 *view, const wchar_t *html,
 
 void nimi_webview2_load_url(NimiWebView2 *view, const wchar_t *url) {
     if (!view || view->closed || view->failed || !url) return;
-    if (view->ready && view->webview) {
+    if (view->ready && !view->bridge_updating && view->webview) {
         navigate_url(view, url);
         return;
     }
@@ -1344,7 +1397,7 @@ void nimi_webview2_load_url(NimiWebView2 *view, const wchar_t *url) {
 
 void nimi_webview2_eval(NimiWebView2 *view, const wchar_t *js) {
     if (!view || view->closed || view->failed || !js) return;
-    if (view->ready && view->webview) {
+    if (view->ready && !view->bridge_updating && view->webview) {
         eval_js(view, js);
         return;
     }
@@ -1356,7 +1409,7 @@ void nimi_webview2_eval(NimiWebView2 *view, const wchar_t *js) {
 int32_t nimi_webview2_eval_async(NimiWebView2 *view, uintptr_t request,
                                  const wchar_t *params_json, NimiEvalDone done) {
     if (!view || view->closed || view->failed || !params_json) return E_UNEXPECTED;
-    if (view->ready && view->webview) {
+    if (view->ready && !view->bridge_updating && view->webview) {
         return start_eval_async(view, request, params_json, done);
     }
     NimiPending *item = (NimiPending *)calloc(1, sizeof(*item));

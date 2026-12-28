@@ -46,7 +46,7 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <a class="version-link" href="docs.html#platforms">0.9 开发版 <span aria-hidden="true">→</span></a>
+          <a class="version-link" href="docs.html#platforms">v0.9.0 <span aria-hidden="true">→</span></a>
           <h1>用 <em>Nim</em> 构建<br>原生桌面应用</h1>
           <p class="lede">
             用系统 WebView 加载你的前端，或用 Nim 直接编写自绘界面。两种方式共享同一套窗口、菜单和打包工具。
@@ -153,8 +153,8 @@
           <h2>Nimi Notes</h2>
           <p>一个本地 Markdown 笔记应用。网页界面负责搜索、编辑和实时预览，Nim 负责自动保存、原生菜单和文件对话框。</p>
           <div class="actions">
-            <a class="button ghost" href="https://github.com/zhimoe/nimi/tree/0.9/examples/notes" target="_blank" rel="noreferrer">查看源码 <span aria-hidden="true">↗</span></a>
-            <a class="text-link" href="https://github.com/zhimoe/nimi/blob/0.9/docs/12-notes-demo.md" target="_blank" rel="noreferrer">实现说明 <span aria-hidden="true">↗</span></a>
+            <a class="button ghost" href="https://github.com/zhimoe/nimi/tree/main/examples/notes" target="_blank" rel="noreferrer">查看源码 <span aria-hidden="true">↗</span></a>
+            <a class="text-link" href="https://github.com/zhimoe/nimi/blob/main/docs/12-notes-demo.md" target="_blank" rel="noreferrer">实现说明 <span aria-hidden="true">↗</span></a>
           </div>
           <a class="more-examples" href="docs.html#examples">浏览其他示例 <span aria-hidden="true">→</span></a>
         </div>
@@ -194,8 +194,8 @@
       <div class="wrap architecture-grid">
         <div class="section-head">
           <h2>跨平台架构</h2>
-          <p>窗口和桌面 API 通过同一份平台契约调用后端。<code>core/app.nim</code> 负责平台探测、后端装配和默认渲染器初始化。</p>
-          <a class="text-link" href="https://github.com/zhimoe/nimi/blob/0.9/docs/01-architecture.md" target="_blank" rel="noreferrer">阅读架构文档 <span aria-hidden="true">↗</span></a>
+          <p>窗口和桌面 API 通过同一份平台契约调用后端。<code>core/app.nim</code> 负责平台探测与后端装配，<code>ui/view.nim</code> 在挂载原生视图时按需初始化默认渲染器，纯 WebView 应用零渲染依赖。</p>
+          <a class="text-link" href="https://github.com/zhimoe/nimi/blob/main/docs/01-architecture.md" target="_blank" rel="noreferrer">阅读架构文档 <span aria-hidden="true">↗</span></a>
         </div>
         <ol class="architecture-layers" aria-label="Nimi 分层架构">
           <li><strong>应用与框架核心</strong><span>窗口、IPC、菜单、对话框、UI 布局</span></li>
@@ -209,7 +209,7 @@
       <div class="wrap quickstart-grid">
         <div class="section-head">
           <h2>运行第一个窗口</h2>
-          <p>准备 Nim 2.4+、C 工具链和对应平台的桌面依赖。下方从 0.9 分支源码构建 CLI，运行自带的 <code>counter-native</code> 示例。</p>
+          <p>准备 Nim 2.4+、C 工具链和对应平台的桌面依赖。下方从 <code>main</code> 分支（v0.9.0）源码构建 CLI，运行自带的 <code>counter-native</code> 示例。</p>
           <a class="text-link" href="docs.html#quickstart">查看 Windows、开发版和发布包命令 <span aria-hidden="true">→</span></a>
         </div>
         <div class="code-window code-window--dark code-window--terminal">
@@ -220,7 +220,7 @@
             </span>
             <button class="copy" type="button" data-copy="#quickstart-code" hidden>复制命令</button>
           </div>
-          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code><span class="cmd">git clone --branch 0.9 https://github.com/zhimoe/nimi.git</span>
+          <pre id="quickstart-code" tabindex="0" aria-label="构建 Nimi CLI 并运行示例的命令"><code><span class="cmd">git clone https://github.com/zhimoe/nimi.git</span>
 <span class="cmd">cd nimi</span>
 <span class="cmd">nim c -o:nimi src/nimi/cli.nim</span>
 <span class="cmd">./nimi dev examples/counter-native</span></code></pre>
@@ -239,8 +239,8 @@
       <div class="footer-links">
         <a href="docs.html">文档</a>
         <a href="https://github.com/zhimoe/nimi" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/pitfalls.md" target="_blank" rel="noreferrer">踩坑手册</a>
-        <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/backlog/README.md" target="_blank" rel="noreferrer">Backlog</a>
+        <a href="https://github.com/zhimoe/nimi/blob/main/docs/pitfalls.md" target="_blank" rel="noreferrer">踩坑手册</a>
+        <a href="https://github.com/zhimoe/nimi/blob/main/docs/backlog/README.md" target="_blank" rel="noreferrer">Backlog</a>
       </div>
       <p class="footer-note">Built with Nim. Inspired by MyGo (MIT).</p>
     </div>

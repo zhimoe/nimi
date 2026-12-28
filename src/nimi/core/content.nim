@@ -7,7 +7,7 @@
 import ../scene/scene
 import ../platform/contract
 
-export scene
+export scene.Scene
 
 type
   SceneRenderer* = proc(ctx: pointer, scene: Scene) {.closure.}
@@ -19,6 +19,7 @@ type
                       clipboardRead: proc(): string,
                       clipboardWrite: proc(text: string)) {.closure.}
     bindCursor*: proc(setCursor: proc(cursor: CursorShape)) {.closure.}
+    dispose*: proc() {.closure.}
 
 var defaultContentRenderer*: SceneRenderer
   ## Composition-root hook. The platform bootstrap installs the default

@@ -3,7 +3,7 @@
 import std/[os, strformat]
 import nimi/render/[cairo, gpu, rectbatch, vulkan]
 import nimi/scene/scene
-import nimi/platform/linux/[ffi_core, gtk4]
+import nimi/platform/linux/[ffi_glib, gtk4]
 
 proc renderRef(w, h: uint32, clear, items: pointer, count: uint32,
                pixels: pointer): cint {.importc: "nimi_vk_reference", cdecl.}

@@ -43,7 +43,7 @@
         <h1>Nimi 文档</h1>
         <p class="lede">
           学习如何运行第一个窗口、接入 WebView IPC、编写原生 UI，以及为三平台打包。
-          本页介绍 0.9 开发分支。正式版本请从 <a href="https://github.com/zhimoe/nimi/releases">GitHub Releases</a> 下载。
+          本页对应 Nimi v0.9.0（<code>main</code> 分支）。预构建 CLI 请从 <a href="https://github.com/zhimoe/nimi/releases">GitHub Releases</a> 下载。
         </p>
       </div>
     </section>
@@ -78,11 +78,11 @@
         <section id="quickstart">
           <h2>快速开始</h2>
           <p><code>hello</code> 运行系统 WebView 和 IPC，<code>counter-native</code> 运行自绘原生 UI。</p>
-          <p>以下命令从 <code>0.9</code> 分支构建。升级现有项目请先阅读
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/migration-0.9.md">迁移说明</a>，确保 CLI 与框架源码版本一致。</p>
+          <p>以下命令从 <code>main</code> 分支构建。升级现有项目请先阅读
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/migration-0.9.md">迁移说明</a>，确保 CLI 与框架源码版本一致。</p>
 
           <h3>macOS / Linux</h3>
-          <pre><code>git clone --branch 0.9 https://github.com/zhimoe/nimi.git
+          <pre><code>git clone https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi src/nimi/cli.nim
 ./nimi doctor
@@ -94,7 +94,7 @@ nim c -r --path:src examples/counter-native/main.nim
 ./nimi build examples/hello</code></pre>
 
           <h3>Windows PowerShell</h3>
-          <pre><code>git clone --branch 0.9 https://github.com/zhimoe/nimi.git
+          <pre><code>git clone https://github.com/zhimoe/nimi.git
 cd nimi
 nim c -o:nimi.exe src/nimi/cli.nim
 .\nimi.exe doctor
@@ -170,29 +170,25 @@ app.run()</code></pre>
         <section id="native-ui">
           <h2>原生 UI</h2>
           <p>
-            不需要 HTML 时，用 <code>uiView</code> 描述每帧的 Node 树。
+            不需要 HTML 时，用 <code>uiView do ():</code> 构建保留式信号节点树（视图仅运行一次，信号变化局部更新）。
             布局、测量、绘制、命中、焦点、Modal 遮罩与键鼠/光标都走同一套实现。
           </p>
           <pre><code><span class="kw">import</span> nimi
 <span class="kw">import</span> nimi/ui
 
-<span class="kw">type</span>
-  Counter = <span class="kw">ref object</span>
-    n: <span class="ty">int</span>
+<span class="kw">let</span> page = styleOf(fill(), center(), gap(<span class="ty">16</span>))
+<span class="kw">let</span> big  = styleOf(fontSize(<span class="ty">56</span>), bold())
 
-<span class="kw">proc</span> view(s: Counter, c: Context) =
-  column(c).fill().center().gap(<span class="ty">16</span>).children(c, <span class="kw">proc</span>() =
-    text(c, $s.n).fontSize(<span class="ty">56</span>).bold()
-    row(c).gap(<span class="ty">8</span>).children(c, <span class="kw">proc</span>() =
-      button(c, <span class="st">"+"</span>, (proc() = inc s.n), key = <span class="st">"inc"</span>)
-    )
-  )
-
-<span class="kw">let</span> counter = Counter()
-<span class="kw">let</span> content = uiView(<span class="kw">proc</span>(c: Context) = view(counter, c))
+<span class="kw">let</span> content = uiView <span class="kw">do</span> ():
+  <span class="kw">let</span> count = newSignal(<span class="ty">0</span>)
+  column().style(page).children <span class="kw">do</span> ():
+    text(count).style(big)
+    row().style(gap(<span class="ty">8</span>)).children <span class="kw">do</span> ():
+      button(<span class="st">"-"</span>).onClick <span class="kw">do</span> (): count.update(<span class="kw">proc</span>(n: <span class="ty">int</span>): <span class="ty">int</span> = n - <span class="ty">1</span>)
+      primaryButton(<span class="st">"+"</span>).onClick <span class="kw">do</span> (): count.update(<span class="kw">proc</span>(n: <span class="ty">int</span>): <span class="ty">int</span> = n + <span class="ty">1</span>)
 
 app.whenReady(<span class="kw">proc</span>() =
-  discard newWindow(WindowOptions(
+  <span class="kw">discard</span> newWindow(WindowOptions(
     title: <span class="st">"Counter"</span>,
     width: <span class="ty">360</span>,
     height: <span class="ty">260</span>,
@@ -232,7 +228,7 @@ app.run()</code></pre>
           <h2>支持平台</h2>
           <p>
             macOS、Windows 和 Linux 共用 <code>Backend</code>、<code>NativeWindow</code> 和
-            <code>SurfaceHandler</code> 契约。<code>core/app.nim</code> 负责选择后端、装配渲染器和启动前探测。
+            <code>SurfaceHandler</code> 契约。<code>core/app.nim</code> 负责选择后端和启动前探测，<code>ui/view.nim</code> 在挂载原生界面时按需装配默认渲染器。
           </p>
           <table class="docs-table">
             <thead>
@@ -247,12 +243,12 @@ app.run()</code></pre>
           <p>原生窗口默认尝试 GPU 合成。编译时加 <code>-d:nimiCpuOnly</code> 可仅使用 CPU。
             排查显示问题时可设置环境变量 <code>NIMI_FORCE_SOFTWARE=1</code>。
             Linux 的软件 Vulkan 设备默认使用 Cairo。
-            三平台 CI、Knit 与安装包预演结果见 <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/backlog/0.9-execution.md">验收记录</a>。</p>
+            三平台 CI、Knit 与安装包预演结果见 <a href="https://github.com/zhimoe/nimi/blob/main/docs/backlog/0.9-execution.md">验收记录</a>。</p>
           <div class="docs-links">
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/28-remediation-status.md" target="_blank" rel="noreferrer">平台能力矩阵与 CI 验证 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/05-roadmap.md#当前执行计划" target="_blank" rel="noreferrer">路线图与通过条件 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/backlog/README.md" target="_blank" rel="noreferrer">平台 backlog ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/pitfalls.md" target="_blank" rel="noreferrer">工程踩坑手册 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/28-remediation-status.md" target="_blank" rel="noreferrer">平台能力矩阵与 CI 验证 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/05-roadmap.md#当前执行计划" target="_blank" rel="noreferrer">路线图与通过条件 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/backlog/README.md" target="_blank" rel="noreferrer">平台 backlog ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/pitfalls.md" target="_blank" rel="noreferrer">工程踩坑手册 ↗</a>
           </div>
         </section>
 
@@ -285,15 +281,15 @@ hdiutil verify examples/notes/dist/darwin-*/nimi-notes-0.1.0.dmg</code></pre>
           <h2>完整文档</h2>
           <p>仓库文档提供实现细节、运行示例、平台验证和开发计划。</p>
           <div class="docs-links">
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/README.md" target="_blank" rel="noreferrer">完整文档索引 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/pitfalls.md" target="_blank" rel="noreferrer">代码缺陷与踩坑手册 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/examples/README.md" target="_blank" rel="noreferrer">示例与验证命令 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/01-architecture.md" target="_blank" rel="noreferrer">架构设计 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/03-native-ui.md" target="_blank" rel="noreferrer">原生 UI ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/29-async-ipc.md" target="_blank" rel="noreferrer">异步 IPC 与工作池 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/14-macos-desktop-apis.md" target="_blank" rel="noreferrer">macOS 桌面 API ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/32-windows-framework.md" target="_blank" rel="noreferrer">Windows 后端 ↗</a>
-            <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/33-linux-framework.md" target="_blank" rel="noreferrer">Linux 后端 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/README.md" target="_blank" rel="noreferrer">完整文档索引 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/pitfalls.md" target="_blank" rel="noreferrer">代码缺陷与踩坑手册 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/examples/README.md" target="_blank" rel="noreferrer">示例与验证命令 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/01-architecture.md" target="_blank" rel="noreferrer">架构设计 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/src/nimi/ui/README.md" target="_blank" rel="noreferrer">原生 UI 模块 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/29-async-ipc.md" target="_blank" rel="noreferrer">异步 IPC 与工作池 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/14-macos-desktop-apis.md" target="_blank" rel="noreferrer">macOS 桌面 API ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/32-windows-framework.md" target="_blank" rel="noreferrer">Windows 后端 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/33-linux-framework.md" target="_blank" rel="noreferrer">Linux 后端 ↗</a>
           </div>
         </section>
       </div>
@@ -310,7 +306,7 @@ hdiutil verify examples/notes/dist/darwin-*/nimi-notes-0.1.0.dmg</code></pre>
       <div class="footer-links">
         <a href="index.html">首页</a>
         <a href="https://github.com/zhimoe/nimi" target="_blank" rel="noreferrer">GitHub</a>
-        <a href="https://github.com/zhimoe/nimi/blob/0.9/docs/backlog/README.md" target="_blank" rel="noreferrer">Backlog</a>
+        <a href="https://github.com/zhimoe/nimi/blob/main/docs/backlog/README.md" target="_blank" rel="noreferrer">Backlog</a>
       </div>
       <p class="footer-note">Built with Nim. Inspired by MyGo (MIT).</p>
     </div>

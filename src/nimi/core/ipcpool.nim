@@ -90,6 +90,22 @@ proc freeRawResult(res: var RawIpcResult) {.nimcall, gcsafe.} =
   freeSharedBytes(res.errorKind)
   freeSharedBytes(res.errorHint)
 
+proc sendRawRequest(q: var SharedQueue[RawIpcRequest],
+                    req: sink RawIpcRequest): bool {.gcsafe.} =
+  var copy = req
+  if not q.send(copy):
+    freeRawRequest(copy)
+    return false
+  true
+
+proc sendRawResult(q: var SharedQueue[RawIpcResult],
+                   res: sink RawIpcResult): bool {.gcsafe.} =
+  var copy = res
+  if not q.send(copy):
+    freeRawResult(copy)
+    return false
+  true
+
 proc setIpcCompletion*(fn: proc(result: IpcResult) {.closure.}) =
   ## Set from the UI thread. Pass nil on shutdown to drop late completions.
   completion = fn
@@ -184,7 +200,7 @@ proc watchdogMain(shared: ptr Shared) {.thread.} =
     for id in expired:
       let flow = items[id].flow
       items.del(id)
-      shared.results.send(RawIpcResult(
+      discard sendRawResult(shared.results, RawIpcResult(
         requestId: id,
         error: toSharedBytes("IPC call timed out"),
         timedOut: true))
@@ -197,17 +213,17 @@ proc watchdogMain(shared: ptr Shared) {.thread.} =
 
 proc workerMain(arg: WorkerArg) {.thread.} =
   let shared = arg.shared
+  defer:
+    discard shared.finished.fetchAdd(1)
   while true:
     var request: RawIpcRequest
     let ok =
       if arg.streaming: shared.streamRequests.recv(request)
       else: shared.requests.recv(request)
     if not ok:
-      discard shared.finished.fetchAdd(1)
       break
     if request.work == nil:
       freeRawRequest(request)
-      discard shared.finished.fetchAdd(1)
       break
     let argsStr = takeSharedString(request.args)
     var value, error, errorKind, errorHint: string
@@ -235,7 +251,11 @@ proc workerMain(arg: WorkerArg) {.thread.} =
         errorHint = e.hint
       except CatchableError as e:
         error = e.msg
-    shared.results.send(RawIpcResult(
+      except Exception as e:
+        value = ""
+        validatedJson = false
+        error = $e.name & ": " & e.msg
+    discard sendRawResult(shared.results, RawIpcResult(
       requestId: request.requestId,
       value: toSharedBytes(value),
       error: toSharedBytes(error),
@@ -244,7 +264,6 @@ proc workerMain(arg: WorkerArg) {.thread.} =
       validatedJson: validatedJson))
     wakeMainThread()
     if shared.stopping.load():
-      discard shared.finished.fetchAdd(1)
       break
 
 proc defaultIpcWorkers(): int =
@@ -318,10 +337,25 @@ proc submitIpc*(windowId: uint64, callId: int64, methodName, args: string,
     work: work,
     flow: flow,
     pageScoped: pageId.len > 0)
-  if streaming:
-    instance.shared.streamRequests.send(req)
-  else:
-    instance.shared.requests.send(req)
+  let sent =
+    if streaming:
+      sendRawRequest(instance.shared.streamRequests, req)
+    else:
+      sendRawRequest(instance.shared.requests, req)
+  if not sent:
+    instance.pending.del(requestId)
+    if instance.byWindow.hasKey(windowId):
+      var wids = instance.byWindow[windowId]
+      for i, id in wids:
+        if id == requestId:
+          wids.delete(i)
+          break
+      if wids.len == 0: instance.byWindow.del(windowId)
+      else: instance.byWindow[windowId] = wids
+    if timeoutMs > 0:
+      discard instance.shared.watch.send(WatchCommand(kind: wkRemove, requestId: requestId))
+    releaseIpcFlow(flow)
+    return false
   true
 
 proc activeIpcPage*(windowId, requestId: uint64): string =

@@ -7,6 +7,8 @@
 
 import std/[atomics, deques, locks]
 
+import ./firewall
+
 type
   QueueItem = object
     fn: proc() {.closure.}
@@ -63,6 +65,12 @@ proc isMainThread*(): bool =
     return true
   mainHook()
 
+proc requireMainThread*(op: string = "") {.inline.} =
+  if not isMainThread():
+    let detail = if op.len > 0: op & " must be called on the main thread"
+                 else: "Nimi UI/platform API must be called on the main thread"
+    raise newException(AssertionDefect, detail)
+
 proc postMainItem(fn: proc(), onCancel: proc() = nil): bool =
   initLoop()
   acquire(queueLock)
@@ -102,7 +110,13 @@ proc drainMain*() =
     item = queue.popFirst()
     release(queueLock)
     if item.fn != nil:
-      item.fn()
+      try:
+        item.fn()
+      except CatchableError as e:
+        platformLog(pllError, "loop.drainMain", "uncaught error: " & e.msg)
+      except Exception as e:
+        platformLog(pllError, "loop.drainMain",
+                    "uncaught defect (" & $e.name & "): " & e.msg)
 
 proc onMain*(fn: proc()) =
   ## Run on the main thread and wait when called elsewhere.

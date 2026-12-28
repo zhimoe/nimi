@@ -67,7 +67,12 @@ suite "Windows packaging":
     check not shouldIgnoreDevPath("nimi.json")
 
   test "compileWindowsRc builds a .res payload when zig or windres is installed":
-    if findExe("zig").len > 0 or findExe("windres").len > 0:
+    if findExe("zig").len == 0 and findExe("windres").len == 0:
+      when defined(windows):
+        fail()
+      else:
+        skip()
+    else:
       let dir = createTempDir("nimi-winres-test-", "")
       defer: removeDir(dir)
       let manifestPath = dir / "app.manifest"

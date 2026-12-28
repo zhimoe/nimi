@@ -1,6 +1,6 @@
 ## @platforms: darwin,linux
 ## @fixture: python3 subsonic_fixture.py
-import std/[unittest, uri, strutils, md5, os, json, tempfiles]
+import std/[unittest, uri, strutils, os, json, tempfiles]
 when defined(macosx) or defined(linux):
   import nimi/audio
 when defined(linux):
@@ -20,7 +20,10 @@ suite "Subsonic adapter":
       of "u": username = value
       of "query": query = value
       else: discard
-    check token == getMD5("secret" & salt)
+    check md5Hex("") == "d41d8cd98f00b204e9800998ecf8427e"
+    check md5Hex("abc") == "900150983cd24fb0d6963f7d28e17f72"
+    check sha1Hex("abc") == "A9993E364706816ABA3E25717850C26C9CD0D89D"
+    check token == md5Hex("secret" & salt)
     check username == "a+b"
     check query == "中文 & test"
     check "secret" notin $url

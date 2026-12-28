@@ -2,7 +2,7 @@
 
 import std/tables
 
-import ../[accel, contract]
+import ../[accel, contract, firewall]
 import ./[objc, types]
 
 const
@@ -13,16 +13,18 @@ const
   ModCommand = NSUInteger(1 shl 20)
 
 proc menuClicked(self: Id, cmd: SEL, sender: Id) {.cdecl.} =
-  if gState == nil:
-    return
-  let handler = gState.menuTargets.getOrDefault(self)
-  if handler.select == nil:
-    return
-  let tag = int(sendInt(sender, sel("tag")))
-  handler.select(uint32(tag))
+  ffiFirewall("darwin.menu.clicked"):
+    if gState == nil:
+      return
+    let handler = gState.menuTargets.getOrDefault(self)
+    if handler.select == nil:
+      return
+    let tag = int(sendInt(sender, sel("tag")))
+    handler.select(uint32(tag))
 
 proc validateMenuItem(self: Id, cmd: SEL, item: Id): bool {.cdecl.} =
-  result = sendBool(item, sel("isEnabled"))
+  ffiFirewallVal("darwin.menu.validate", false):
+    sendBool(item, sel("isEnabled"))
 
 proc newMenuTarget*(handler: MenuHandler): Id =
   let cls = registerClass(NimiMenuTargetClass, loadClass("NSObject"), [
@@ -31,29 +33,28 @@ proc newMenuTarget*(handler: MenuHandler): Id =
   ])
   let target = send0(cls, sel("new"))
   gState.menuTargets[target] = handler
-  retain(target)
   result = target
 
-proc roleSelector(role: string): SEL =
+proc roleSelector(role: MenuRole): SEL =
   case role
-  of "quit": sel("terminate:")
-  of "about": sel("orderFrontStandardAboutPanel:")
-  of "hide": sel("hide:")
-  of "hideOthers": sel("hideOtherApplications:")
-  of "showAll": sel("unhideAllApplications:")
-  of "undo": sel("undo:")
-  of "redo": sel("redo:")
-  of "cut": sel("cut:")
-  of "copy": sel("copy:")
-  of "paste": sel("paste:")
-  of "selectAll": sel("selectAll:")
-  of "delete": sel("delete:")
-  of "minimize": sel("performMiniaturize:")
-  of "zoom": sel("performZoom:")
-  of "close": sel("performClose:")
-  of "fullscreen": sel("toggleFullScreen:")
-  of "bringAllToFront": sel("arrangeInFront:")
-  else: default(SEL)
+  of mrNone: default(SEL)
+  of mrQuit: sel("terminate:")
+  of mrAbout: sel("orderFrontStandardAboutPanel:")
+  of mrHide: sel("hide:")
+  of mrHideOthers: sel("hideOtherApplications:")
+  of mrShowAll: sel("unhideAllApplications:")
+  of mrUndo: sel("undo:")
+  of mrRedo: sel("redo:")
+  of mrCut: sel("cut:")
+  of mrCopy: sel("copy:")
+  of mrPaste: sel("paste:")
+  of mrSelectAll: sel("selectAll:")
+  of mrDelete: sel("delete:")
+  of mrMinimize: sel("performMiniaturize:")
+  of mrZoom: sel("performZoom:")
+  of mrClose: sel("performClose:")
+  of mrFullScreen: sel("toggleFullScreen:")
+  of mrBringAllToFront: sel("arrangeInFront:")
 
 proc parseAccel(acc: string): tuple[key: string, mods: NSUInteger] =
   let parsed = parseAccelTokens(acc)
@@ -66,8 +67,8 @@ proc parseAccel(acc: string): tuple[key: string, mods: NSUInteger] =
   if parsed.ctrl: mods = mods or ModControl
   result = (parsed.key, mods)
 
-const appRoles = ["quit", "about", "hide", "hideOthers", "showAll",
-                  "bringAllToFront"]
+const appRoles = {mrQuit, mrAbout, mrHide, mrHideOthers, mrShowAll,
+                  mrBringAllToFront}
 
 proc buildMenu*(items: seq[PlatformMenuItem], target: Id): Id =
   let menu = send0(loadClass("NSMenu"), sel("new"))
@@ -85,10 +86,12 @@ proc buildMenu*(items: seq[PlatformMenuItem], target: Id): Id =
         nsString(item.label), cast[SEL](nil), nsString(""))
       let sub = buildMenu(item.submenu, target)
       sendVoidId(mi, sel("setSubmenu:"), sub)
+      release(sub)
       sendVoidId(menu, sel("addItem:"), mi)
+      release(mi)
       continue
 
-    let custom = item.role.len == 0
+    let custom = item.role == mrNone
     let action = if custom: sel("nimiMenuClicked:") else: roleSelector(item.role)
     let accel = parseAccel(item.accelerator)
     let mi = cast[MsgSendInitMenuItem](msgSend)(
@@ -107,6 +110,7 @@ proc buildMenu*(items: seq[PlatformMenuItem], target: Id): Id =
     elif item.role in appRoles:
       sendVoidId(mi, sel("setTarget:"), gState.nsApp)
     sendVoidId(menu, sel("addItem:"), mi)
+    release(mi)
   result = menu
 
 proc installPlatformMenu*(menu: PlatformMenu, h: MenuHandler) =
@@ -115,6 +119,7 @@ proc installPlatformMenu*(menu: PlatformMenu, h: MenuHandler) =
   let target = newMenuTarget(h)
   let main = buildMenu(menu.items, target)
   sendVoidId(gState.nsApp, sel("setMainMenu:"), main)
+  release(main)
   if gState.appMenuTarget != nil:
     gState.menuTargets.del(gState.appMenuTarget)
     release(gState.appMenuTarget)

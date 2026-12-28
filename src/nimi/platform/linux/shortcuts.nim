@@ -5,7 +5,7 @@
 import std/tables
 
 import ../contract
-import ./[ffi_core, ffi_gtk4, gtk4_desktop]
+import ./[ffi_glib, ffi_gtk4, gtk4_desktop]
 
 const
   XKeyPress = 2
@@ -87,30 +87,30 @@ proc queryCursor*(p: var PlatformPoint): bool =
   true
 
 proc x11ErrorHandler(display, event: pointer): cint {.cdecl.} =
-  x11ErrorOccurred = true
-  0
+  ffiFirewallVal("linux.shortcuts.x11Error", cint(0)):
+    x11ErrorOccurred = true
+    cint(0)
 
 proc eventFilter(xevent, event, data: pointer): cint {.cdecl.} =
-  if xevent == nil:
-    return 0
-  let key = cast[ptr XKeyEvent](xevent)
-  if key.kind == XKeyPress:
-    let modifiers = key.state and not cuint(XLockMask or XMod2Mask)
-    let callback = callbacks.getOrDefault((cuint(key.keycode), modifiers))
-    if callback != nil:
-      try:
+  ffiFirewallVal("linux.shortcuts.eventFilter", cint(0)):
+    if xevent == nil:
+      return 0
+    let key = cast[ptr XKeyEvent](xevent)
+    if key.kind == XKeyPress:
+      let modifiers = key.state and not cuint(XLockMask or XMod2Mask)
+      let callback = callbacks.getOrDefault((cuint(key.keycode), modifiers))
+      if callback != nil:
         callback()
-      except CatchableError:
-        discard
-      return 2 # GDK_FILTER_REMOVE
-  0
+        return 2 # GDK_FILTER_REMOVE
+    cint(0)
 
 proc readEvents(fd, condition: cint, data: pointer): cint {.cdecl.} =
-  var event: array[24, clong]
-  while display != nil and XPending(display) > 0:
-    discard XNextEvent(display, addr event)
-    discard eventFilter(addr event, nil, nil)
-  cint(source != 0)
+  ffiFirewallVal("linux.shortcuts.readEvents", cint(0)):
+    var event: array[24, clong]
+    while display != nil and XPending(display) > 0:
+      discard XNextEvent(display, addr event)
+      discard eventFilter(addr event, nil, nil)
+    cint(source != 0)
 
 proc ensureFilter() =
   if source == 0:

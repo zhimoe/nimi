@@ -2,7 +2,7 @@
 
 import std/[strutils, sysrand, tables]
 
-import ./[content, fileserver, window_base, window_bridge, window_state]
+import ./[content, fileserver, loop, window_base, window_bridge, window_state]
 import ../platform/[contract, pagepolicy]
 
 export window_state, window_base, window_bridge
@@ -12,9 +12,16 @@ proc randomHex(n: int): string =
     result.add toHex(b, 2)
 
 proc newWindow*(opts: WindowOptions): Window =
+  requireMainThread("newWindow")
+  var o = opts
+  if o.content != nil and (o.html.len > 0 or o.url.len > 0 or o.files != nil):
+    raise newException(ValueError,
+      "WindowOptions cannot combine native `content` with WebView `html`, `url`, or `files`")
+  if o.html.len > 0 and o.url.len > 0:
+    raise newException(ValueError,
+      "WindowOptions cannot specify both `html` and `url`")
   if currentBackend == nil:
     raise newException(BackendError, "newWindow called before App.Run")
-  var o = opts
   let (hasSaved, saved) = loadSavedWindowState(o.autosaveName)
   if hasSaved and not o.fixedSize:
     o.width = saved.width
@@ -118,7 +125,7 @@ proc newWindow*(opts: WindowOptions): Window =
     ime: o.ime,
     consumeActivationClick: o.consumeActivationClick,
     page: o.page,
-    acceptDrops: o.content != nil and o.onDrop != nil)
+    acceptDrops: o.onDrop != nil)
   if o.content == nil:
     win.bridgeTrust = popts.pageTrust(webView2 = defined(windows))
   # Register before backend creation so synchronous native callbacks

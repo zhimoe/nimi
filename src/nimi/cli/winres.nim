@@ -95,13 +95,22 @@ proc windowsManifest*(name, identifier, version: string): string =
   result = result.replace("__VERSION__", xmlEscape(winVersion(version)))
   result = result.replace("__NAME__", xmlEscape(name))
 
-proc innoQuote(value: string): string = value.replace("\"", "\"\"").replace("{", "{{")
+proc requireSingleLineInno(field, value: string): string =
+  if value.find({'\0', '\r', '\n'}) >= 0:
+    raise fail("Invalid multiline or NUL metadata in " & field)
+  value
+
+proc innoQuote(value: string): string =
+  requireSingleLineInno("inno", value).replace("\"", "\"\"").replace("{", "{{")
 
 proc innoSetupScript*(name, slug, identifier, version: string,
                       fileTypes: seq[FileType] = @[], webView2 = false,
                       arch = "amd64"): string =
   ## Generate an Inno Setup 6 `.iss` installer definition for Windows builds.
-  let appSlug = if slug.len > 0: slug else: "app"
+  let cleanName = requireSingleLineInno("name", name)
+  let cleanIdent = requireSingleLineInno("identifier", identifier)
+  let cleanVersion = requireSingleLineInno("version", version)
+  let appSlug = requireSingleLineInno("slug", if slug.len > 0: slug else: "app")
   let exeName = appSlug & ".exe"
   result = """[Setup]
 AppId={{__IDENTIFIER__}
@@ -130,9 +139,9 @@ Name: "{group}\{cm:UninstallProgram,__QUOTED_NAME__}"; Filename: "{uninstallexe}
 
 [Run]
 Filename: "{app}\__EXE__"; Flags: nowait postinstall skipifsilent
-""".multiReplace([("__IDENTIFIER__", identifier), ("__APPNAME__", name.replace("{", "{{")),
-    ("__QUOTED_NAME__", innoQuote(name)), ("__EXE__", exeName),
-    ("__SLUG__", appSlug), ("__VERSION__", version)])
+""".multiReplace([("__IDENTIFIER__", cleanIdent), ("__APPNAME__", cleanName.replace("{", "{{")),
+    ("__QUOTED_NAME__", innoQuote(cleanName)), ("__EXE__", exeName),
+    ("__SLUG__", appSlug), ("__VERSION__", cleanVersion)])
   if arch == "arm64":
     result = result.replace("x64compatible", "arm64")
   if fileTypes.len > 0:
@@ -140,9 +149,10 @@ Filename: "{app}\__EXE__"; Flags: nowait postinstall skipifsilent
       "PrivilegesRequired=lowest\nChangesAssociations=yes\n")
     result.add "\n[Registry]\n"
     for kind in fileTypes:
-      let progId = identifier & "." & kind.extension
+      let ext = requireSingleLineInno("fileTypes.extension", kind.extension)
+      let progId = cleanIdent & "." & ext
       let classes = "Root: HKCU; Subkey: \"Software\\Classes\\"
-      result.add classes & "." & kind.extension & "\\OpenWithProgids\"; ValueType: string; " &
+      result.add classes & "." & ext & "\\OpenWithProgids\"; ValueType: string; " &
         "ValueName: \"" & progId & "\"; ValueData: \"\"; Flags: uninsdeletevalue uninsdeletekeyifempty\n"
       result.add classes & progId & "\"; ValueType: string; ValueData: \"" &
         innoQuote(kind.name) & "\"; Flags: uninsdeletekey\n"

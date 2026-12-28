@@ -2,7 +2,7 @@
 ## and JSON (de)serialization of Nim objects.
 ##   nim c -r --mm:orc spike_meta.nim
 
-import std/[macros, json, jsonutils, strutils]
+import std/[macros, json, strutils]
 
 type
   Note = object

@@ -1,19 +1,15 @@
 ## AppKit `NimiSurfaceView`: native scene drawing, mouse/scroll/key dispatch,
 ## responder edit commands, and `NSTextInputClient` IME composition.
 
-when not defined(nimiCpuOnly): import ../../render/presenter
 import std/tables
 
-import ../contract
+import ../[contract, firewall]
 import ./[drop, objc, types]
 
 var imeHandled = false
 
 template surfaceGuard(body: untyped) =
-  try:
-    body
-  except CatchableError as e:
-    stderr.writeLine("nimi: uncaught error in darwin surface callback: " & e.msg)
+  ffiFirewall("darwin.surface", body)
 
 proc darwinScrollDeltas*(rawDx, rawDy: float64,
                          precise: bool): tuple[dx, dy: float32] =
@@ -30,21 +26,24 @@ proc surfaceDraw(self: Id, cmd: SEL, dirty: NSRect) {.cdecl.} =
     if id == 0:
       return
     let h = gState.surfaceHandlers.getOrDefault(id)
-    if h.draw == nil:
+    if h.drawTarget == nil and h.draw == nil:
       return
     let context = send0(loadClass("NSGraphicsContext"), sel("currentContext"))
     if context == nil:
       return
     let port = send0(context, sel("graphicsPort"))
     let bounds = sendRect(self, sel("bounds"))
-    template draw() = h.draw(port, float32(bounds.w), float32(bounds.h))
-    when not defined(nimiCpuOnly):
+    if h.drawTarget != nil:
       let scale = sendDouble(send0(self, sel("window")), sel("backingScaleFactor"))
-      withDestination(self, port, scale): draw()
-    else: draw()
+      h.drawTarget(SurfaceTarget(handle: self, context: port,
+                                 scale: max(1'f32, float32(scale))),
+                   float32(bounds.w), float32(bounds.h))
+    else:
+      h.draw(port, float32(bounds.w), float32(bounds.h))
 
 proc surfaceAcceptsFirstResponder(self: Id, cmd: SEL): bool {.cdecl.} =
-  result = true
+  ffiFirewallVal("darwin.surface.acceptsFirstResponder", true):
+    true
 
 proc surfaceMouseEvent(self: Id, event: Id, kind: int) =
   surfaceGuard:
@@ -67,11 +66,11 @@ proc surfaceMouseEvent(self: Id, event: Id, kind: int) =
       if h.mouseMoved != nil: h.mouseMoved(x, y)
 
 proc surfaceAcceptsFirstMouse(self: Id, cmd: SEL, event: Id): bool {.cdecl.} =
-  if gState == nil:
-    return true
-  let id = gState.surfaceToId.getOrDefault(self, 0'u64)
-  result = id == 0 or
-    not gState.consumeActivationClicks.getOrDefault(id, false)
+  ffiFirewallVal("darwin.surface.acceptsFirstMouse", true):
+    if gState == nil:
+      return true
+    let id = gState.surfaceToId.getOrDefault(self, 0'u64)
+    id == 0 or not gState.consumeActivationClicks.getOrDefault(id, false)
 
 proc eventModifiers(event: Id): uint32 =
   let flags = sendUInt(event, sel("modifierFlags"))
@@ -118,28 +117,28 @@ proc dispatchMouseUp(self: Id, event: Id, button: MouseButton) =
       h.mouseUp(x, y)
 
 proc surfaceMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  dispatchMouseDown(self, event, mbLeft)
+  surfaceGuard: dispatchMouseDown(self, event, mbLeft)
 
 proc surfaceRightMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  dispatchMouseDown(self, event, mbRight)
+  surfaceGuard: dispatchMouseDown(self, event, mbRight)
 
 proc surfaceOtherMouseDown(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  dispatchMouseDown(self, event, mbMiddle)
+  surfaceGuard: dispatchMouseDown(self, event, mbMiddle)
 
 proc surfaceMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  dispatchMouseUp(self, event, mbLeft)
+  surfaceGuard: dispatchMouseUp(self, event, mbLeft)
 
 proc surfaceRightMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  dispatchMouseUp(self, event, mbRight)
+  surfaceGuard: dispatchMouseUp(self, event, mbRight)
 
 proc surfaceOtherMouseUp(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  dispatchMouseUp(self, event, mbMiddle)
+  surfaceGuard: dispatchMouseUp(self, event, mbMiddle)
 
 proc surfaceMouseDragged(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  surfaceMouseEvent(self, event, 2)
+  surfaceGuard: surfaceMouseEvent(self, event, 2)
 
 proc surfaceMouseMoved(self: Id, cmd: SEL, event: Id) {.cdecl.} =
-  surfaceMouseEvent(self, event, 2)
+  surfaceGuard: surfaceMouseEvent(self, event, 2)
 
 proc surfaceMouseExited(self: Id, cmd: SEL, event: Id) {.cdecl.} =
   surfaceGuard:
@@ -277,7 +276,8 @@ proc surfaceSelectedRange(self: Id, cmd: SEL): NSRange {.cdecl.} =
       result = toNSRange(h.selectedRange())
 
 proc surfaceValidAttributes(self: Id, cmd: SEL): Id {.cdecl.} =
-  result = send0(loadClass("NSArray"), sel("array"))
+  ffiFirewallVal("darwin.surface.validAttributes", Id(nil)):
+    send0(loadClass("NSArray"), sel("array"))
 
 proc surfaceAttributedSubstring(self: Id, cmd: SEL, range: NSRange,
                                 actual: ptr NSRange): Id {.cdecl.} =
@@ -336,11 +336,42 @@ proc surfaceCharacterIndex(self: Id, cmd: SEL,
                                    float32(bounds.h - point.y))
     result = NSUInteger(max(0, index))
 
+proc mapAppKitCommand(selector: string): EditCommand =
+  case selector
+  of "moveLeft:", "moveBackward:": ecMoveLeft
+  of "moveRight:", "moveForward:": ecMoveRight
+  of "moveUp:": ecMoveUp
+  of "moveDown:": ecMoveDown
+  of "moveLeftAndModifySelection:": ecSelectLeft
+  of "moveRightAndModifySelection:": ecSelectRight
+  of "moveUpAndModifySelection:": ecSelectUp
+  of "moveDownAndModifySelection:": ecSelectDown
+  of "moveToBeginningOfLine:", "moveToBeginningOfDocument:",
+     "scrollToBeginningOfDocument:": ecMoveHome
+  of "moveToEndOfLine:", "moveToEndOfDocument:",
+     "scrollToEndOfDocument:": ecMoveEnd
+  of "deleteBackward:", "deleteWordBackward:": ecDeleteBackward
+  of "deleteForward:", "deleteWordForward:": ecDeleteForward
+  of "insertNewline:", "insertParagraphSeparator:": ecInsertNewline
+  of "pageUp:", "scrollPageUp:": ecPageUp
+  of "pageDown:", "scrollPageDown:": ecPageDown
+  of "insertTab:": ecInsertTab
+  of "insertBacktab:": ecInsertBacktab
+  of "cancelOperation:", "complete:": ecCancel
+  of "selectAll:": ecSelectAll
+  of "copy:": ecCopy
+  of "cut:": ecCut
+  of "paste:": ecPaste
+  of "undo:": ecUndo
+  of "redo:": ecRedo
+  else: ecNone
+
 proc surfaceDoCommand(self: Id, cmd: SEL, selector: SEL) {.cdecl.} =
   surfaceGuard:
     when defined(nimiImeDebug): echo "doCommand: ", selName(selector)
     let h = self.surfaceHandlerFor()
-    imeHandled = h.command != nil and h.command(selName(selector))
+    let mapped = mapAppKitCommand(selName(selector))
+    imeHandled = mapped != ecNone and h.command != nil and h.command(mapped)
 
 proc surfaceInputContext(self: Id, cmd: SEL): Id {.cdecl.} =
   surfaceGuard:
@@ -353,7 +384,6 @@ proc surfaceInputContext(self: Id, cmd: SEL): Id {.cdecl.} =
     let ctx = sendId1(send0(cls, sel("alloc")),
                       sel("initWithClient:"), self)
     if ctx != nil:
-      retain(ctx)
       gState.inputContexts[self] = ctx
     result = ctx
 

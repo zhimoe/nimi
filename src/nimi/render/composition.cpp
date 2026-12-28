@@ -1,12 +1,12 @@
-// One flip-model composition surface per HWND. The C renderer writes into
-// the back buffer directly. Drop the visual before returning to GDI.
+// One flip-model composition surface per HWND. The persistent D3D11 context
+// writes into the back buffer directly without recompiling shaders per frame.
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <dcomp.h>
-
-extern "C" int nimi_d3d_draw(ID3D11Device*, ID3D11Texture2D*, UINT, UINT,
-                              const float*, const void*, UINT, UINT, unsigned char*, int, int*);
+#include <new>
+#include "composition.h"
+#include "d3d11_reference.h"
 
 template<class T> struct Ref {
     T* p = nullptr;
@@ -21,6 +21,7 @@ struct Surface {
     Ref<IDCompositionTarget> target;
     Ref<IDCompositionVisual> visual;
     Ref<IDXGISwapChain1> chain;
+    NimiD3DContext *d3dCtx = nullptr;
     UINT w = 0, h = 0;
 
     HRESULT init(HWND window, UINT width, UINT height) {
@@ -31,6 +32,8 @@ struct Surface {
             if (SUCCEEDED(hr)) break;
             if (i) return hr;
         }
+        d3dCtx = nimi_d3d_context_init(device.p, 0, nullptr);
+        if (!d3dCtx) return E_FAIL;
         Ref<IDXGIDevice> dx;
         Ref<IDXGIAdapter> adapter;
         Ref<IDXGIFactory2> factory;
@@ -54,26 +57,30 @@ struct Surface {
         return target->SetRoot(visual.p);
     }
     ~Surface() {
+        if (d3dCtx) {
+            nimi_d3d_context_destroy(d3dCtx);
+            d3dCtx = nullptr;
+        }
         if (target.p) {
             target->SetRoot(nullptr);
             compositor->Commit();
         }
     }
 };
-extern "C" void nimi_detach(HWND window) {
+
+static bool is_device_lost(HRESULT hr) {
+    return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET;
+}
+
+extern "C" void nimi_detach(void *rawWindow) {
+    HWND window = static_cast<HWND>(rawWindow);
     delete static_cast<Surface*>(RemovePropW(window, key));
 }
-extern "C" int nimi_present(HWND window, UINT width, UINT height,
+
+static HRESULT present_once(Surface *s, UINT width, UINT height,
                             const float *clear, const void *items, UINT count, UINT draws,
                             UINT x, UINT y, UINT w, UINT h) {
-    Surface* s = static_cast<Surface*>(GetPropW(window, key));
-    if (!s) {
-        s = new Surface;
-        if (FAILED(s->init(window, width, height)) || !SetPropW(window, key, s)) {
-            delete s;
-            return E_FAIL;
-        }
-    } else if (s->w != width || s->h != height) {
+    if (s->w != width || s->h != height) {
         TRY(s->chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0));
         s->w = width;
         s->h = height;
@@ -81,7 +88,7 @@ extern "C" int nimi_present(HWND window, UINT width, UINT height,
     Ref<ID3D11Texture2D> back;
     TRY(s->chain->GetBuffer(0, IID_PPV_ARGS(&back.p)));
     if (w == width && h == height) {
-        TRY(nimi_d3d_draw(s->device.p, back.p, width, height, clear, items, count, draws, nullptr, 0, nullptr));
+        TRY(nimi_d3d_context_draw(s->d3dCtx, back.p, width, height, clear, items, count, draws, nullptr));
         TRY(s->chain->Present(1, 0));
     } else {
         D3D11_TEXTURE2D_DESC desc = {};
@@ -91,7 +98,7 @@ extern "C" int nimi_present(HWND window, UINT width, UINT height,
         desc.MiscFlags = 0;
         Ref<ID3D11Texture2D> patch;
         TRY(s->device->CreateTexture2D(&desc, nullptr, &patch.p));
-        TRY(nimi_d3d_draw(s->device.p, patch.p, w, h, clear, items, count, draws, nullptr, 0, nullptr));
+        TRY(nimi_d3d_context_draw(s->d3dCtx, patch.p, w, h, clear, items, count, draws, nullptr));
         Ref<ID3D11DeviceContext> ctx;
         s->device->GetImmediateContext(&ctx.p);
         ctx->CopySubresourceRegion(back.p, 0, x, y, 0, patch.p, 0, nullptr);
@@ -102,4 +109,32 @@ extern "C" int nimi_present(HWND window, UINT width, UINT height,
         TRY(s->chain->Present1(1, 0, &params));
     }
     return s->compositor->Commit();
+}
+
+extern "C" int nimi_present(void *rawWindow, uint32_t width, uint32_t height,
+                            const float *clear, const void *items, uint32_t count,
+                            uint32_t draws, uint32_t x, uint32_t y,
+                            uint32_t w, uint32_t h) {
+    HWND window = static_cast<HWND>(rawWindow);
+    Surface* s = static_cast<Surface*>(GetPropW(window, key));
+    if (!s) {
+        s = new (std::nothrow) Surface;
+        if (!s) return E_OUTOFMEMORY;
+        if (FAILED(s->init(window, width, height)) || !SetPropW(window, key, s)) {
+            delete s;
+            return E_FAIL;
+        }
+    }
+    HRESULT hr = present_once(s, width, height, clear, items, count, draws, x, y, w, h);
+    if (is_device_lost(hr)) {
+        nimi_detach(rawWindow);
+        s = new (std::nothrow) Surface;
+        if (!s) return E_OUTOFMEMORY;
+        if (FAILED(s->init(window, width, height)) || !SetPropW(window, key, s)) {
+            delete s;
+            return E_FAIL;
+        }
+        hr = present_once(s, width, height, clear, items, count, draws, x, y, w, h);
+    }
+    return static_cast<int>(hr);
 }

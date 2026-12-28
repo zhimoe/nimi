@@ -142,7 +142,6 @@ const bridgeJs* = """
       };
     }
   };
-  window.mygo = window.nimi;
   window.addEventListener("pagehide", function () {
     if (!page) return;
     postToHost({t: "leave"});

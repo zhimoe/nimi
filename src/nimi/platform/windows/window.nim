@@ -2,10 +2,9 @@
 when not defined(windows):
   {.error: "Win32 host requires Windows".}
 
-when not defined(nimiCpuOnly): import ../../render/presenter
 import std/[monotimes, tables, widestrs]
 
-import ../[contract, desktopdata, unsupported]
+import ../[contract, desktopdata, firewall, unsupported]
 import ./[desktop, host_ffi, ime, input, menuplan, nowplaying, shortcuts, state, watch, webview2]
 import ./menu as winMenu
 
@@ -13,17 +12,18 @@ proc frameNow(): float64 =
   getMonoTime().ticks.float64 / 1_000_000_000.0
 
 proc receiveDrop(window, files: pointer, url, text: WideCString): cint {.cdecl.} =
-  let state = windowStates.getOrDefault(window)
-  if state != nil and state.handler.drop != nil:
-    var drop: DropData
-    fileItems(files, appendFile, addr drop.files)
-    if not url.isNil: drop.addDropUri($url)
-    if not text.isNil:
-      drop.text = $text
-      if drop.urls.len == 0 and drop.files.len == 0: drop.addDropUri(drop.text)
-    if drop.files.len > 0 or drop.urls.len > 0 or drop.text.len > 0:
-      try: result = cint(state.handler.drop(drop))
-      except CatchableError: discard
+  ffiFirewallVal("windows.window.drop", cint(0)):
+    let state = windowStates.getOrDefault(window)
+    if state != nil and state.handler.drop != nil:
+      var drop: DropData
+      fileItems(files, appendFile, addr drop.files)
+      if not url.isNil: drop.addDropUri($url)
+      if not text.isNil:
+        drop.text = $text
+        if drop.urls.len == 0 and drop.files.len == 0: drop.addDropUri(drop.text)
+      if drop.files.len > 0 or drop.urls.len > 0 or drop.text.len > 0:
+        return cint(state.handler.drop(drop))
+    cint(0)
 
 proc syncIme*(state: WindowState) =
   if state.handle == nil or not state.imeEnabled or state.syncingIme:
@@ -49,15 +49,15 @@ proc runMenuCommand*(item: MenuCommand, handler: MenuHandler, state: WindowState
   if not item.enabled:
     return
   case item.role
-  of "":
+  of mrNone:
     if handler.select != nil:
       handler.select(item.callbackId)
     return
-  of "quit":
+  of mrQuit:
     if appHandler.quitRequested == nil or appHandler.quitRequested():
       hostQuit()
     return
-  of "showAll", "bringAllToFront":
+  of mrShowAll, mrBringAllToFront:
     var windows: seq[WindowState]
     for window in windowStates.values:
       windows.add window
@@ -67,8 +67,17 @@ proc runMenuCommand*(item: MenuCommand, handler: MenuHandler, state: WindowState
     if state != nil and state.handle != nil:
       hostFocus(state.handle)
     return
-  of "about":
+  of mrAbout:
     discard hostMessage(newWideCString("About"), newWideCString("Nimi application"), 0)
+    return
+  of mrHideOthers:
+    # Hide other application windows (Windows equivalent of macOS Hide Others).
+    var others: seq[WindowState]
+    for window in windowStates.values:
+      if window != state: others.add window
+    for window in others:
+      if window.handle != nil:
+        hostShow(window.handle, 0)
     return
   else:
     discard
@@ -76,26 +85,26 @@ proc runMenuCommand*(item: MenuCommand, handler: MenuHandler, state: WindowState
     return
   let h = state.handler.surface
   case item.role
-  of "close": hostClose(state.handle)
-  of "minimize": hostShow(state.handle, 6)
-  of "zoom": hostZoom(state.handle)
-  of "fullscreen":
+  of mrClose: hostClose(state.handle)
+  of mrMinimize: hostShow(state.handle, 6)
+  of mrZoom: hostZoom(state.handle)
+  of mrFullScreen:
     if hostFullscreen(state.handle, 1) < 0:
       raise newException(BackendError, "Cannot toggle fullscreen")
-  of "hide": hostShow(state.handle, 0)
-  of "undo":
+  of mrHide: hostShow(state.handle, 0)
+  of mrUndo:
     if h.undo != nil: h.undo()
-  of "redo":
+  of mrRedo:
     if h.redo != nil: h.redo()
-  of "cut":
+  of mrCut:
     if h.cut != nil: h.cut()
-  of "copy":
+  of mrCopy:
     if h.copy != nil: h.copy()
-  of "paste":
+  of mrPaste:
     if h.paste != nil: h.paste()
-  of "selectAll":
+  of mrSelectAll:
     if h.selectAll != nil: h.selectAll()
-  of "delete":
+  of mrDelete:
     if h.keyDown != nil: h.keyDown("delete", 0)
   else:
     discard
@@ -139,11 +148,12 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
     case message
     of 0x8002:
       let paint = cast[ptr Paint](lp)
-      if surface.draw != nil:
-        template draw() = surface.draw(paint.dc, paint.width, paint.height)
-        when not defined(nimiCpuOnly):
-          withDestination(window, paint.dc, scale): draw()
-        else: draw()
+      if surface.drawTarget != nil:
+        surface.drawTarget(SurfaceTarget(handle: window, context: paint.dc,
+                                         scale: max(1'f32, float32(scale))),
+                           paint.width, paint.height)
+      elif surface.draw != nil:
+        surface.draw(paint.dc, paint.width, paint.height)
     of 0x0201, 0x0203:
       if state.composing:
         cancelIme(window)
@@ -276,7 +286,7 @@ proc windowsEvent*(window: pointer, message: cuint, wp: uint, lp: int): int {.cd
         state.webview.close()
         state.webview = nil
       state.handle = nil
-      when not defined(nimiCpuOnly): presenter.detach(window)
+      if surface.detach != nil: surface.detach(window)
       windowStates.del(window)
       state.handler = WindowHandler()
       state.menuHandler = MenuHandler()
@@ -468,6 +478,8 @@ proc createWindowsWindow*(opts: PlatformWindowOptions, handler: WindowHandler,
   syncIme(state)
   if state.webview != nil:
     let webview = state.webview
+    result.updatePageTrust = proc(trust: PageTrust) =
+      webview.updatePageTrust(trust)
     result.loadHTML = proc(html: string, baseURL: string) =
       webview.loadHTML(html, baseURL)
     result.loadURL = proc(url: string) =

@@ -21,8 +21,10 @@ when defined(linux):
     test "D-Bus OpenURL reaches the application":
       if getEnv("DBUS_SESSION_BUS_ADDRESS").len == 0 or
           findExe("gdbus").len == 0:
-        echo "D-Bus session or gdbus unavailable; skipping"
-        check true
+        if getEnv("CI") == "true" or getEnv("GITHUB_ACTIONS") == "true":
+          fail()
+        else:
+          skip()
       else:
         var received: seq[string]
         var handler = AppHandler()
@@ -37,11 +39,13 @@ when defined(linux):
             "call", "--session", "--dest", busName,
             "--object-path", "/org/nimi/Instance",
             "--method", "org.nimi.Instance.OpenURL",
-            "nimi-test://open"], options = {poUsePath, poStdErrToStdOut})
+            "nimi-test://open"], options = {poUsePath})
           while running(process):
             backend.step()
             sleep(5)
           discard process.outputStream.readAll()
+          discard process.errorStream.readAll()
+          check waitForExit(process) == 0
           close(process)
           check pump(backend, proc(): bool = received.len > 0)
           check received == @["nimi-test://open"]
@@ -51,4 +55,4 @@ when defined(linux):
 else:
   suite "linux instance and deep links":
     test "requires Linux":
-      check true
+      skip()

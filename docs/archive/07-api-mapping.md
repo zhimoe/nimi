@@ -73,7 +73,7 @@
 | `App.OnDidResignActive(fn)` | `app.onDidResignActive(fn)` |
 | `App.OnOpenURL(fn)` | `app.onOpenURL(fn)` |
 | `App.OnOpenFile(fn)` | `app.onOpenFile(fn)` |
-| `App.OnNotificationClick(fn)` | `app.onNotificationClick(fn)` |
+| `App.OnNotificationClick(fn)` | `NotificationOptions.onClick` |
 | `App.OnWindowCreated(fn)` | `app.onWindowCreated(fn)` |
 | `App.Dock.*` | `app.dock.*` |
 

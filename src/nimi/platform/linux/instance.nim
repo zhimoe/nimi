@@ -6,7 +6,7 @@
 import std/[os, strutils]
 
 import ../[contract, desktopdata]
-import ./ffi_core
+import ./ffi_glib
 
 const
   InstanceBusPrefix = "org.nimi.Instance.x"

@@ -3,28 +3,21 @@
 
 import std/[os, strutils]
 
-when not defined(nimiCpuOnly): import ../render/presenter
-import ./[content, ipc, ipcpool, log, loop, menu, pageevents, paths, window]
+import ./[ipc, ipcpool, log, loop, menu, pageevents, paths, window]
 import ../[env, version]
-import ../platform/[contract, desktopdata, loginargs, singleinstance]
+import ../platform/[audio_backend, contract, desktopdata, firewall, loginargs, singleinstance]
 
 when defined(macosx):
   import ../platform/darwin/app as darwinApp
   import ../platform/darwin/login as darwinLogin
   from ../platform/darwin/objc import darwinWebViewAvailable
-  import ../render/cg
-  import ../scene/scene
 elif defined(windows):
   import ../platform/windows/app as windowsApp
   import ../platform/windows/login as windowsLogin
   import ../platform/windows/webview2 as windowsWebView2
-  import ../render/gdi
-  import ../scene/scene
 elif defined(linux):
   import ../platform/linux/app as linuxApp
   import ../platform/linux/login as linuxLogin
-  import ../render/cairo
-  import ../scene/scene
 
 type
   QuitEvent* = object
@@ -241,6 +234,7 @@ proc wasOpenedAtLogin*(a: App): bool =
      currentBackend.wasOpenedAtLogin())
 
 proc installMenu*(a: App) =
+  requireMainThread("App.installMenu")
   if currentBackend == nil:
     return
   when defined(windows):
@@ -282,6 +276,7 @@ proc setMenuItemChecked*(a: App, label: string, checked: bool): bool =
     a.refreshMenu()
 
 proc requestQuit*(a: App): bool =
+  requireMainThread("App.requestQuit")
   if a.quitting:
     return true
   let open = openWindows()
@@ -317,8 +312,8 @@ proc reportFirstPaint*(a: App, metadata: string = "") =
   if smokeOut.len > 0:
     try:
       writeFile(smokeOut, line & "\n")
-    except CatchableError:
-      discard
+    except CatchableError as e:
+      logWarn("app.smoke", "failed to write smoke file: " & e.msg)
   if a.smokeQuitOnReady or getEnv(EnvNimiSmoke) == "quit":
     discard postMain(proc() = a.quit())
 
@@ -342,10 +337,14 @@ proc run*(a: App) =
   when defined(macosx) or defined(windows) or defined(linux):
     if currentBackend != nil:
       raise newException(BackendError, "An application backend is already active")
-    defaultContentRenderer = proc(ctx: pointer, scene: Scene) =
-      when not defined(nimiCpuOnly):
-        if presentScene(ctx, scene): return
-      drawScene(ctx, scene)
+    setPlatformLogHook(proc(level: PlatformLogLevel, scope, message: string) =
+      let ll = case level
+        of pllError: llError
+        of pllWarn: llWarn
+        of pllInfo: llInfo
+      writeLog(ll, scope, message)
+      if level == pllError:
+        safeStderrLine("nimi(" & scope & "): " & message))
     when defined(macosx):
       let backend = darwinApp.newDarwinBackend()
     elif defined(windows):
@@ -397,11 +396,13 @@ proc run*(a: App) =
       drainIpcPool()
       drainPageEvents()
       deliverPendingInstanceMessages()
+      pollPlatformAudio()
     try:
       backend.init(handler, AppOptions(name: a.name, identifier: a.identifier))
       installMenu(a)
       backend.run()
     except CatchableError as e:
+      logError("app.run", $e.name & ": " & e.msg)
       discard writeCrashLog("app.run", $e.name & ": " & e.msg, a.effectiveSlug())
       raise
     finally:

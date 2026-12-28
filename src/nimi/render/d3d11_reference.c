@@ -1,27 +1,17 @@
-// D3D11.1 + DirectComposition GPU Scene renderer (B2).
-// Provides:
-//   1. `nimi_d3d_reference`: WARP solid-rect reference path (zero shader compiler)
-//   2. `nimi_d3d_render_primitives`: full SDF rounded-rect / gradient / stroke /
-//      shadow / alpha-blend HLSL pipeline via runtime-loaded d3dcompiler_47.dll,
-//      with hardware -> WARP automatic fallback and DXGI device-lost reporting.
-//   3. `nimi_d3d_dcomp_probe`: probes DirectComposition (dcomp.dll) availability.
+// D3D11.1 + DirectComposition persistent GPU Scene renderer.
+// Shaders are compiled once per process via InitOnceExecuteOnce; device,
+// shaders, blend state, constant buffer, structured buffer, and offscreen
+// render targets persist per NimiD3DContext across frames.
 #define COBJMACROS
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
+#include <stdlib.h>
 #include <string.h>
-
-typedef struct { float x, y, w, h, color[4]; } NimiRect;
-typedef struct {
-    float bounds[4];
-    float clipRect[4];
-    float color[4];
-    float endColor[4];
-    float params[4];
-} NimiGpuPrimitive;
+#include "d3d11_reference.h"
 
 #define CHECK(call) do { hr = (call); if (FAILED(hr)) goto done; } while (0)
 
-typedef HRESULT (WINAPI *PFN_D3DCompile)(
+typedef HRESULT (WINAPI *PFN_D3DCompile_init)(
     LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO *, ID3DInclude *,
     LPCSTR, LPCSTR, UINT, UINT, ID3DBlob **, ID3DBlob **);
 
@@ -115,6 +105,72 @@ static const char *NIMI_HLSL_SOURCE =
 "  return outCol;\n"
 "}\n";
 
+static INIT_ONCE gShaderInitOnce = INIT_ONCE_STATIC_INIT;
+static unsigned char *gVsBytecode = NULL;
+static SIZE_T gVsBytecodeLen = 0;
+static unsigned char *gPsBytecode = NULL;
+static SIZE_T gPsBytecodeLen = 0;
+static HRESULT gShaderInitHr = E_FAIL;
+
+static BOOL CALLBACK init_shader_bytecode_once(PINIT_ONCE once, PVOID param, PVOID *ctx) {
+    (void)once; (void)param; (void)ctx;
+    HMODULE compilerMod = LoadLibraryA("d3dcompiler_47.dll");
+    PFN_D3DCompile_init compileInit = compilerMod ? (PFN_D3DCompile_init)GetProcAddress(compilerMod, "D3DCompile") : NULL;
+    ID3DBlob *vsBlob = NULL, *psBlob = NULL;
+    HRESULT hr = E_FAIL;
+    if (!compileInit) {
+        gShaderInitHr = HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
+        goto done;
+    }
+    size_t srcLen = strlen(NIMI_HLSL_SOURCE);
+    CHECK(compileInit(NIMI_HLSL_SOURCE, srcLen, "nimi_prim.hlsl", NULL, NULL,
+                      "vs_prim", "vs_5_0", 0, 0, &vsBlob, NULL));
+    CHECK(compileInit(NIMI_HLSL_SOURCE, srcLen, "nimi_prim.hlsl", NULL, NULL,
+                      "ps_prim", "ps_5_0", 0, 0, &psBlob, NULL));
+    gVsBytecodeLen = ID3D10Blob_GetBufferSize(vsBlob);
+    gPsBytecodeLen = ID3D10Blob_GetBufferSize(psBlob);
+    gVsBytecode = (unsigned char *)malloc(gVsBytecodeLen);
+    gPsBytecode = (unsigned char *)malloc(gPsBytecodeLen);
+    if (!gVsBytecode || !gPsBytecode) {
+        free(gVsBytecode); gVsBytecode = NULL; gVsBytecodeLen = 0;
+        free(gPsBytecode); gPsBytecode = NULL; gPsBytecodeLen = 0;
+        hr = E_OUTOFMEMORY;
+        goto done;
+    }
+    memcpy(gVsBytecode, ID3D10Blob_GetBufferPointer(vsBlob), gVsBytecodeLen);
+    memcpy(gPsBytecode, ID3D10Blob_GetBufferPointer(psBlob), gPsBytecodeLen);
+    hr = S_OK;
+done:
+    if (psBlob) ID3D10Blob_Release(psBlob);
+    if (vsBlob) ID3D10Blob_Release(vsBlob);
+    if (compilerMod) FreeLibrary(compilerMod);
+    gShaderInitHr = hr;
+    return TRUE;
+}
+
+static HRESULT ensure_shader_bytecode_init(void) {
+    InitOnceExecuteOnce(&gShaderInitOnce, init_shader_bytecode_once, NULL, NULL);
+    return gShaderInitHr;
+}
+
+struct NimiD3DContext {
+    ID3D11Device *device;
+    ID3D11DeviceContext *ctx;
+    ID3D11VertexShader *vs;
+    ID3D11PixelShader *ps;
+    ID3D11BlendState *blend;
+    ID3D11Buffer *cbuf;
+    ID3D11Buffer *primBuf;
+    ID3D11ShaderResourceView *srv;
+    UINT primCap;
+    ID3D11Texture2D *target;
+    ID3D11RenderTargetView *rtv;
+    ID3D11Texture2D *staging;
+    UINT targetW;
+    UINT targetH;
+    int usedWarp;
+};
+
 int nimi_d3d_dcomp_probe(void) {
     HMODULE mod = LoadLibraryA("dcomp.dll");
     if (!mod) return 0;
@@ -123,8 +179,9 @@ int nimi_d3d_dcomp_probe(void) {
     return fn != NULL ? 1 : 0;
 }
 
-int nimi_d3d_reference(UINT width, UINT height, const float *clear,
-                       const NimiRect *items, UINT count, unsigned char *out) {
+int nimi_d3d_reference(uint32_t width, uint32_t height, const float *clear,
+                       const void *rawItems, uint32_t count, unsigned char *out) {
+    const NimiD3DRect *items = (const NimiD3DRect *)rawItems;
     ID3D11Device *device = NULL;
     ID3D11DeviceContext *base = NULL;
     ID3D11DeviceContext1 *context = NULL;
@@ -145,7 +202,7 @@ int nimi_d3d_reference(UINT width, UINT height, const float *clear,
     CHECK(ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)target, NULL, &view));
     ID3D11DeviceContext_ClearRenderTargetView(base, view, clear);
     for (UINT i = 0; i < count; ++i) {
-        const NimiRect *r = &items[i];
+        const NimiD3DRect *r = &items[i];
         D3D11_RECT bounds = {(LONG)r->x, (LONG)r->y, (LONG)(r->x+r->w), (LONG)(r->y+r->h)};
         ID3D11DeviceContext1_ClearView(context, (ID3D11View *)view, r->color, &bounds, 1);
     }
@@ -166,69 +223,64 @@ done:
     if (context) ID3D11DeviceContext1_Release(context);
     if (base) ID3D11DeviceContext_Release(base);
     if (device) ID3D11Device_Release(device);
-    return hr;
+    return (int)hr;
 }
 
-int nimi_d3d_draw(ID3D11Device *existing, ID3D11Texture2D *buffer, UINT width, UINT height, const float *clear,
-                               const NimiGpuPrimitive *items, UINT count, UINT draws,
-                               unsigned char *out, int forceWarp, int *usedWarpOut) {
-    HMODULE compilerMod = LoadLibraryA("d3dcompiler_47.dll");
-    PFN_D3DCompile compileFn = compilerMod
-        ? (PFN_D3DCompile)GetProcAddress(compilerMod, "D3DCompile") : NULL;
-    ID3D11Device *device = NULL;
-    ID3D11DeviceContext *ctx = NULL;
-    ID3D11Texture2D *target = NULL, *staging = NULL;
-    ID3D11RenderTargetView *rtv = NULL;
-    ID3DBlob *vsBlob = NULL, *psBlob = NULL;
-    ID3D11VertexShader *vs = NULL;
-    ID3D11PixelShader *ps = NULL;
-    ID3D11Buffer *primBuf = NULL, *cbuf = NULL;
-    ID3D11ShaderResourceView *srv = NULL;
-    ID3D11BlendState *blend = NULL;
-    HRESULT hr = E_FAIL;
-    int usedWarp = forceWarp ? 1 : 0;
+static void release_offscreen(NimiD3DContext *c) {
+    if (c->staging) { ID3D11Texture2D_Release(c->staging); c->staging = NULL; }
+    if (c->rtv) { ID3D11RenderTargetView_Release(c->rtv); c->rtv = NULL; }
+    if (c->target) { ID3D11Texture2D_Release(c->target); c->target = NULL; }
+    c->targetW = 0;
+    c->targetH = 0;
+}
 
-    if (!compileFn) { hr = HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND); goto done; }
+static void release_prim_buf(NimiD3DContext *c) {
+    if (c->srv) { ID3D11ShaderResourceView_Release(c->srv); c->srv = NULL; }
+    if (c->primBuf) { ID3D11Buffer_Release(c->primBuf); c->primBuf = NULL; }
+    c->primCap = 0;
+}
 
+void nimi_d3d_context_destroy(NimiD3DContext *c) {
+    if (!c) return;
+    release_offscreen(c);
+    release_prim_buf(c);
+    if (c->cbuf) ID3D11Buffer_Release(c->cbuf);
+    if (c->blend) ID3D11BlendState_Release(c->blend);
+    if (c->ps) ID3D11PixelShader_Release(c->ps);
+    if (c->vs) ID3D11VertexShader_Release(c->vs);
+    if (c->ctx) ID3D11DeviceContext_Release(c->ctx);
+    if (c->device) ID3D11Device_Release(c->device);
+    free(c);
+}
+
+NimiD3DContext *nimi_d3d_context_init(void *existingDevice, int forceWarp,
+                                      int *usedWarpOut) {
+    NimiD3DContext *c = (NimiD3DContext *)calloc(1, sizeof(*c));
+    if (!c) return NULL;
+    HRESULT hr = ensure_shader_bytecode_init();
+    if (FAILED(hr)) goto done;
+
+    ID3D11Device *existing = (ID3D11Device *)existingDevice;
     D3D_FEATURE_LEVEL fl;
+    c->usedWarp = forceWarp ? 1 : 0;
     if (existing) {
-        device = existing;
-        ID3D11Device_AddRef(device);
-        ID3D11Device_GetImmediateContext(device, &ctx);
+        c->device = existing;
+        ID3D11Device_AddRef(c->device);
+        ID3D11Device_GetImmediateContext(c->device, &c->ctx);
         hr = S_OK;
     } else if (!forceWarp) {
         hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
-                               D3D11_SDK_VERSION, &device, &fl, &ctx);
+                               D3D11_SDK_VERSION, &c->device, &fl, &c->ctx);
     }
-    if (forceWarp || FAILED(hr)) {
-        usedWarp = 1;
+    if (!existing && (forceWarp || FAILED(hr))) {
+        c->usedWarp = 1;
         CHECK(D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_WARP, NULL, 0, NULL, 0,
-                                D3D11_SDK_VERSION, &device, &fl, &ctx));
+                                D3D11_SDK_VERSION, &c->device, &fl, &c->ctx));
     }
-    if (usedWarpOut) *usedWarpOut = usedWarp;
+    if (usedWarpOut) *usedWarpOut = c->usedWarp;
 
-    size_t srcLen = strlen(NIMI_HLSL_SOURCE);
-    CHECK(compileFn(NIMI_HLSL_SOURCE, srcLen, "nimi_prim.hlsl", NULL, NULL,
-                    "vs_prim", "vs_5_0", 0, 0, &vsBlob, NULL));
-    CHECK(compileFn(NIMI_HLSL_SOURCE, srcLen, "nimi_prim.hlsl", NULL, NULL,
-                    "ps_prim", "ps_5_0", 0, 0, &psBlob, NULL));
-    CHECK(ID3D11Device_CreateVertexShader(device, ID3D10Blob_GetBufferPointer(vsBlob),
-                                          ID3D10Blob_GetBufferSize(vsBlob), NULL, &vs));
-    CHECK(ID3D11Device_CreatePixelShader(device, ID3D10Blob_GetBufferPointer(psBlob),
-                                         ID3D10Blob_GetBufferSize(psBlob), NULL, &ps));
-
-    D3D11_TEXTURE2D_DESC td = {0};
-    td.Width = width; td.Height = height;
-    td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
-    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    td.BindFlags = D3D11_BIND_RENDER_TARGET;
-    if (buffer) {
-        target = buffer;
-        ID3D11Texture2D_AddRef(target);
-    } else {
-        CHECK(ID3D11Device_CreateTexture2D(device, &td, NULL, &target));
-    }
-    CHECK(ID3D11Device_CreateRenderTargetView(device, (ID3D11Resource *)target, NULL, &rtv));
+    CHECK(ID3D11Device_CreateVertexShader(c->device, gVsBytecode, gVsBytecodeLen, NULL, &c->vs));
+    CHECK(ID3D11Device_CreatePixelShader(c->device, gPsBytecode, gPsBytecodeLen, NULL, &c->ps));
 
     D3D11_BLEND_DESC bd = {0};
     bd.RenderTarget[0].BlendEnable = TRUE;
@@ -239,84 +291,151 @@ int nimi_d3d_draw(ID3D11Device *existing, ID3D11Texture2D *buffer, UINT width, U
     bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
     bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
     bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-    CHECK(ID3D11Device_CreateBlendState(device, &bd, &blend));
+    CHECK(ID3D11Device_CreateBlendState(c->device, &bd, &c->blend));
 
-    ID3D11DeviceContext_ClearRenderTargetView(ctx, rtv, clear);
-    if (count > 0 && items) {
-        D3D11_BUFFER_DESC pbd = {0};
-        pbd.ByteWidth = count * (UINT)sizeof(NimiGpuPrimitive);
-        pbd.Usage = D3D11_USAGE_IMMUTABLE;
-        pbd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        pbd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-        pbd.StructureByteStride = 16; /* uint4 preserves packed texels, including NaN bit patterns */
-        D3D11_SUBRESOURCE_DATA psd = {items, 0, 0};
-        CHECK(ID3D11Device_CreateBuffer(device, &pbd, &psd, &primBuf));
+    D3D11_BUFFER_DESC cbd = {0};
+    cbd.ByteWidth = 16;
+    cbd.Usage = D3D11_USAGE_DYNAMIC;
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    CHECK(ID3D11Device_CreateBuffer(c->device, &cbd, NULL, &c->cbuf));
+    return c;
+done:
+    nimi_d3d_context_destroy(c);
+    return NULL;
+}
 
-        D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {0};
-        srvd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-        srvd.Format = DXGI_FORMAT_UNKNOWN;
-        srvd.Buffer.NumElements = count * 5;
-        CHECK(ID3D11Device_CreateShaderResourceView(device, (ID3D11Resource *)primBuf, &srvd, &srv));
+int nimi_d3d_context_check_alive(NimiD3DContext *c) {
+    if (!c || !c->device) return (int)E_POINTER;
+    return (int)ID3D11Device_GetDeviceRemovedReason(c->device);
+}
 
-        float vp[4] = {(float)width, (float)height, 0.0f, 0.0f};
-        D3D11_BUFFER_DESC cbd = {0};
-        cbd.ByteWidth = 16;
-        cbd.Usage = D3D11_USAGE_IMMUTABLE;
-        cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        D3D11_SUBRESOURCE_DATA csd = {vp, 0, 0};
-        CHECK(ID3D11Device_CreateBuffer(device, &cbd, &csd, &cbuf));
-
-        D3D11_VIEWPORT viewport = {0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f};
-        ID3D11DeviceContext_RSSetViewports(ctx, 1, &viewport);
-        ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &rtv, NULL);
-        ID3D11DeviceContext_OMSetBlendState(ctx, blend, NULL, 0xffffffffu);
-        ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ID3D11DeviceContext_VSSetShader(ctx, vs, NULL, 0);
-        ID3D11DeviceContext_PSSetShader(ctx, ps, NULL, 0);
-        ID3D11DeviceContext_VSSetConstantBuffers(ctx, 0, 1, &cbuf);
-        ID3D11DeviceContext_VSSetShaderResources(ctx, 0, 1, &srv);
-        ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &srv);
-        ID3D11DeviceContext_DrawInstanced(ctx, 6, draws, 0, 0);
+static HRESULT ensure_prim_capacity(NimiD3DContext *c, UINT count) {
+    if (count == 0) return S_OK;
+    if (c->primBuf && c->primCap >= count) return S_OK;
+    release_prim_buf(c);
+    UINT cap = count < 64 ? 64 : count;
+    D3D11_BUFFER_DESC pbd = {0};
+    pbd.ByteWidth = cap * (UINT)sizeof(NimiD3DGpuPrimitive);
+    pbd.Usage = D3D11_USAGE_DYNAMIC;
+    pbd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    pbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    pbd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    pbd.StructureByteStride = 16;
+    HRESULT hr = ID3D11Device_CreateBuffer(c->device, &pbd, NULL, &c->primBuf);
+    if (FAILED(hr)) return hr;
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {0};
+    srvd.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    srvd.Format = DXGI_FORMAT_UNKNOWN;
+    srvd.Buffer.NumElements = cap * 5;
+    hr = ID3D11Device_CreateShaderResourceView(c->device, (ID3D11Resource *)c->primBuf, &srvd, &c->srv);
+    if (FAILED(hr)) {
+        release_prim_buf(c);
+        return hr;
     }
+    c->primCap = cap;
+    return S_OK;
+}
 
-    if (buffer) {
-        ID3D11DeviceContext_ClearState(ctx);
-        hr = ID3D11Device_GetDeviceRemovedReason(device);
-        goto done;
-    }
+static HRESULT ensure_offscreen_target(NimiD3DContext *c, UINT width, UINT height) {
+    if (c->target && c->rtv && c->staging && c->targetW == width && c->targetH == height)
+        return S_OK;
+    release_offscreen(c);
+    HRESULT hr = S_OK;
+    D3D11_TEXTURE2D_DESC td = {0};
+    td.Width = width; td.Height = height;
+    td.MipLevels = td.ArraySize = td.SampleDesc.Count = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    CHECK(ID3D11Device_CreateTexture2D(c->device, &td, NULL, &c->target));
+    CHECK(ID3D11Device_CreateRenderTargetView(c->device, (ID3D11Resource *)c->target, NULL, &c->rtv));
     td.BindFlags = 0;
     td.Usage = D3D11_USAGE_STAGING;
     td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    CHECK(ID3D11Device_CreateTexture2D(device, &td, NULL, &staging));
-    ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)staging, (ID3D11Resource *)target);
-    D3D11_MAPPED_SUBRESOURCE mapped;
-    CHECK(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &mapped));
-    for (UINT y = 0; y < height; ++y)
-        memcpy(out + 4 * width * y, (unsigned char *)mapped.pData + mapped.RowPitch * y, 4 * width);
-    ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)staging, 0);
-
-    HRESULT reason = ID3D11Device_GetDeviceRemovedReason(device);
-    if (FAILED(reason)) hr = reason;
+    CHECK(ID3D11Device_CreateTexture2D(c->device, &td, NULL, &c->staging));
+    c->targetW = width;
+    c->targetH = height;
+    return S_OK;
 done:
-    if (blend) ID3D11BlendState_Release(blend);
-    if (srv) ID3D11ShaderResourceView_Release(srv);
-    if (cbuf) ID3D11Buffer_Release(cbuf);
-    if (primBuf) ID3D11Buffer_Release(primBuf);
-    if (ps) ID3D11PixelShader_Release(ps);
-    if (vs) ID3D11VertexShader_Release(vs);
-    if (psBlob) ID3D10Blob_Release(psBlob);
-    if (vsBlob) ID3D10Blob_Release(vsBlob);
-    if (staging) ID3D11Texture2D_Release(staging);
-    if (rtv) ID3D11RenderTargetView_Release(rtv);
-    if (target) ID3D11Texture2D_Release(target);
-    if (ctx) ID3D11DeviceContext_Release(ctx);
-    if (device) ID3D11Device_Release(device);
-    if (compilerMod) FreeLibrary(compilerMod);
+    release_offscreen(c);
+    return hr;
+}
+
+int nimi_d3d_context_draw(NimiD3DContext *c, void *targetBuffer,
+                          uint32_t width, uint32_t height, const float *clear,
+                          const void *items, uint32_t count, uint32_t draws,
+                          unsigned char *out) {
+    if (!c || !c->device || !c->ctx) return (int)E_POINTER;
+    ID3D11Texture2D *buffer = (ID3D11Texture2D *)targetBuffer;
+    ID3D11RenderTargetView *tempRtv = NULL;
+    ID3D11RenderTargetView *rtv = NULL;
+    HRESULT hr = S_OK;
+
+    if (buffer) {
+        CHECK(ID3D11Device_CreateRenderTargetView(c->device, (ID3D11Resource *)buffer, NULL, &tempRtv));
+        rtv = tempRtv;
+    } else {
+        CHECK(ensure_offscreen_target(c, width, height));
+        rtv = c->rtv;
+    }
+
+    ID3D11DeviceContext_ClearRenderTargetView(c->ctx, rtv, clear);
+    if (count > 0 && items) {
+        CHECK(ensure_prim_capacity(c, count));
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CHECK(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->primBuf, 0,
+                                      D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        memcpy(mapped.pData, items, (size_t)count * sizeof(NimiD3DGpuPrimitive));
+        ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->primBuf, 0);
+
+        float vp[4] = {(float)width, (float)height, 0.0f, 0.0f};
+        CHECK(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->cbuf, 0,
+                                      D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        memcpy(mapped.pData, vp, sizeof(vp));
+        ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->cbuf, 0);
+
+        D3D11_VIEWPORT viewport = {0.0f, 0.0f, (float)width, (float)height, 0.0f, 1.0f};
+        ID3D11DeviceContext_RSSetViewports(c->ctx, 1, &viewport);
+        ID3D11DeviceContext_OMSetRenderTargets(c->ctx, 1, &rtv, NULL);
+        ID3D11DeviceContext_OMSetBlendState(c->ctx, c->blend, NULL, 0xffffffffu);
+        ID3D11DeviceContext_IASetPrimitiveTopology(c->ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_VSSetShader(c->ctx, c->vs, NULL, 0);
+        ID3D11DeviceContext_PSSetShader(c->ctx, c->ps, NULL, 0);
+        ID3D11DeviceContext_VSSetConstantBuffers(c->ctx, 0, 1, &c->cbuf);
+        ID3D11DeviceContext_VSSetShaderResources(c->ctx, 0, 1, &c->srv);
+        ID3D11DeviceContext_PSSetShaderResources(c->ctx, 0, 1, &c->srv);
+        ID3D11DeviceContext_DrawInstanced(c->ctx, 6, draws, 0, 0);
+    }
+
+    if (buffer) {
+        ID3D11DeviceContext_ClearState(c->ctx);
+        hr = ID3D11Device_GetDeviceRemovedReason(c->device);
+        goto done;
+    }
+
+    if (out) {
+        ID3D11DeviceContext_CopyResource(c->ctx, (ID3D11Resource *)c->staging,
+                                         (ID3D11Resource *)c->target);
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        CHECK(ID3D11DeviceContext_Map(c->ctx, (ID3D11Resource *)c->staging, 0,
+                                      D3D11_MAP_READ, 0, &mapped));
+        for (UINT y = 0; y < height; ++y)
+            memcpy(out + 4 * width * y,
+                   (unsigned char *)mapped.pData + mapped.RowPitch * y, 4 * width);
+        ID3D11DeviceContext_Unmap(c->ctx, (ID3D11Resource *)c->staging, 0);
+    }
+    hr = ID3D11Device_GetDeviceRemovedReason(c->device);
+done:
+    if (tempRtv) ID3D11RenderTargetView_Release(tempRtv);
     return (int)hr;
 }
 
-int nimi_d3d_render_primitives(UINT width, UINT height, const float *clear,
-                               const NimiGpuPrimitive *items, UINT count, UINT draws,
+int nimi_d3d_render_primitives(uint32_t width, uint32_t height, const float *clear,
+                               const void *items, uint32_t count, uint32_t draws,
                                unsigned char *out, int forceWarp, int *usedWarpOut) {
-    return nimi_d3d_draw(NULL, NULL, width, height, clear, items, count, draws, out, forceWarp, usedWarpOut);
+    NimiD3DContext *c = nimi_d3d_context_init(NULL, forceWarp, usedWarpOut);
+    if (!c) return (int)E_FAIL;
+    int hr = nimi_d3d_context_draw(c, NULL, width, height, clear, items, count, draws, out);
+    nimi_d3d_context_destroy(c);
+    return hr;
 }

@@ -2,7 +2,9 @@
 ## Times CPU submission in microseconds, excluding GPU completion.
 import std/[os, monotimes, times]
 import nimi
+import nimi/platform/contract
 import nimi/render/[gpu, presenter]
+import nimi/scene/scene
 
 var w: Window
 var frame, paints = 0
