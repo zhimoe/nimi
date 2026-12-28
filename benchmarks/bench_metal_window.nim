@@ -3,7 +3,7 @@
 import std/[os, monotimes, times]
 import nimi
 import nimi/platform/contract
-import nimi/render/[gpu, presenter]
+import nimi/render/[cg, gpu, presenter]
 import nimi/scene/scene
 
 var w: Window
@@ -25,7 +25,8 @@ proc draw(ctx: pointer, width, height: float32) =
         0.65), 8)
     s.text("Nimi " & $i, bounds.x+10, bounds.y+8, 14, rgb(1, 1, 1))
   let t = getMonoTime()
-  defaultContentRenderer(ctx, s)
+  if not presentScene(ctx, s):
+    drawScene(ctx, s)
   elapsed.add (getMonoTime()-t).inNanoseconds.float64 / 1000
   if elapsed[^1] >= 16667:
     echo "over 60 Hz frame budget, paint=", paints + 1, " us=", elapsed[^1]
@@ -35,7 +36,12 @@ app.whenReady do ():
   w = newWindow(WindowOptions(title: "Nimi Metal test", width: 460, height: 306,
     content: Content(
     attachSurface: proc(id: uint64): SurfaceHandler = SurfaceHandler(
-        windowId: id, draw: draw))))
+        windowId: id,
+        drawTarget: proc(target: SurfaceTarget, width, height: float32) =
+          withDestination(target.handle, target.context, target.scale):
+            draw(target.context, width, height),
+        detach: proc(handle: pointer) =
+          detach(handle)))))
   w.startAnimation(60, proc(t, dt: float64) =
     inc frame
     if frame mod 600 == 0: echo frame, " ", paints, " ", computeTimings(elapsed)

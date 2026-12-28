@@ -4,7 +4,7 @@
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <dcomp.h>
-#include <new>
+#include <stdlib.h>
 #include "composition.h"
 #include "d3d11_reference.h"
 
@@ -72,9 +72,19 @@ static bool is_device_lost(HRESULT hr) {
     return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET;
 }
 
+static Surface *alloc_surface(void) {
+    return static_cast<Surface*>(calloc(1, sizeof(Surface)));
+}
+
+static void free_surface(Surface *s) {
+    if (!s) return;
+    s->~Surface();
+    free(s);
+}
+
 extern "C" void nimi_detach(void *rawWindow) {
     HWND window = static_cast<HWND>(rawWindow);
-    delete static_cast<Surface*>(RemovePropW(window, key));
+    free_surface(static_cast<Surface*>(RemovePropW(window, key)));
 }
 
 static HRESULT present_once(Surface *s, UINT width, UINT height,
@@ -118,20 +128,20 @@ extern "C" int nimi_present(void *rawWindow, uint32_t width, uint32_t height,
     HWND window = static_cast<HWND>(rawWindow);
     Surface* s = static_cast<Surface*>(GetPropW(window, key));
     if (!s) {
-        s = new (std::nothrow) Surface;
+        s = alloc_surface();
         if (!s) return E_OUTOFMEMORY;
         if (FAILED(s->init(window, width, height)) || !SetPropW(window, key, s)) {
-            delete s;
+            free_surface(s);
             return E_FAIL;
         }
     }
     HRESULT hr = present_once(s, width, height, clear, items, count, draws, x, y, w, h);
     if (is_device_lost(hr)) {
         nimi_detach(rawWindow);
-        s = new (std::nothrow) Surface;
+        s = alloc_surface();
         if (!s) return E_OUTOFMEMORY;
         if (FAILED(s->init(window, width, height)) || !SetPropW(window, key, s)) {
-            delete s;
+            free_surface(s);
             return E_FAIL;
         }
         hr = present_once(s, width, height, clear, items, count, draws, x, y, w, h);

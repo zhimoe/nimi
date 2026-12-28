@@ -3,6 +3,12 @@ import std/[os, strutils]
 import nimi
 import nimi/platform/contract
 import nimi/render/[gpu, presenter]
+when defined(macosx):
+  import nimi/render/cg
+elif defined(windows):
+  import nimi/render/gdi
+elif defined(linux):
+  import nimi/render/cairo
 import nimi/scene/scene
 
 when defined(macosx):
@@ -57,7 +63,8 @@ proc draw(ctx: pointer, width, height: float32) =
   s.text("Nimi", 35, 34, 16, rgb(1, 1, 1))
   s.image("examples/notes/resources/icon.png", Rect(x: 125, y: 24, w: 40, h: 40))
   s.rect(Rect(x: (if phase == 5: 190'f32 else: 175'f32), y: 15, w: 12, h: 12), rgb(1,0,0))
-  defaultContentRenderer(ctx, s)
+  if not presentScene(ctx, s):
+    drawScene(ctx, s)
   if pending or (phase == 1 and width == before): return
   if phase == 0: before = width
   echo "cycle=", completed, " phase=", phase, " width=", width, " path=", lastWindowPath
@@ -76,7 +83,13 @@ proc draw(ctx: pointer, width, height: float32) =
 
 proc openTestWindow() =
   let content = Content(attachSurface: proc(id: uint64): SurfaceHandler =
-    SurfaceHandler(windowId: id, draw: draw))
+    SurfaceHandler(
+      windowId: id,
+      drawTarget: proc(target: SurfaceTarget, width, height: float32) =
+        withDestination(target.handle, target.context, target.scale):
+          draw(target.context, width, height),
+      detach: proc(handle: pointer) =
+        detach(handle)))
   w = newWindow(WindowOptions(title: "Nimi GPU acceptance", width: 320,
     height: 240, content: content))
   w.invalidate()
