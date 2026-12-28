@@ -59,14 +59,14 @@
 
 ---
 
-## 5. Linux（GTK3 / Cairo / WebKitGTK / GStreamer）
+## 5. Linux（GTK4 / Vulkan / Cairo / WebKitGTK / GStreamer）
 
 | 问题 / 现象 | 根因 | 规避准则 / 现行做法 |
 |---|---|---|
 | Cairo `opImageQuad` 每次绘制穿透缓存整图读盘 | `cropImage` 在查 `cropCache` 之前即调用 `gdk_pixbuf_new_from_file` 解码文件 | 先查 `cropCache`，未命中时复用已缓存的整图 `cairo_image_surface` 裁剪，不再重读磁盘 |
 | WebKitGTK `<audio>`/`<video>` 无法播放 `nimi://` 资源 | WebKitGTK 的 GStreamer 媒体加载器不支持自定义 URI scheme（WebKit #301092） | 通过 `window.nimi.fileURL` 路由到窗口专属本机 loopback `MediaServer`（128-bit 随机路径 token + `Host`/CORS 校验）代理访问 `FileServer` |
-| 无头容器/Xvfb 下 WebKitGTK 或 GStreamer 音频测试失败 | 容器缺少沙盒/DMA-BUF 与真实声卡 | 容器测试自动设置 `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1`、`WEBKIT_DISABLE_DMABUF_RENDERER=1` 与 `NIMI_AUDIO_SINK=fakesink` |
-| GNOME/Wayland 下托盘不可见或全局快捷键注册失败 | `GtkStatusIcon` 在现代 GNOME 已隐藏；`XGrabKey` 仅限 X11/XWayland | 已知后端边界：后续按路线图演进至 StatusNotifier/AppIndicator 与 XDG Desktop Portal |
+| Ubuntu 24.04 上 WebKit 子进程启动失败 | bwrap 需要用户命名空间，运行目录必须归启动用户所有 | CI 在临时 runner 使用 [ci-webkit.sh](../scripts/ci-webkit.sh)，安装测试为独立用户创建权限为 0700 的 XDG_RUNTIME_DIR，保留 WebKit 沙箱 |
+| GNOME/Wayland 下托盘不可见或全局快捷键注册失败 | 桌面可能没有 StatusNotifierWatcher，X11 的全局抓键机制不适用于原生 Wayland | 检查 D-Bus 托盘宿主，处理快捷键注册失败，并保留窗口内操作入口 |
 
 ---
 

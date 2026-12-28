@@ -19,7 +19,7 @@
 | [`src/nimi/core/`](../src/nimi/core/README.md) | 应用生命周期、窗口与 WebView 桥接、同步/后台/流式 IPC、VFS 与桌面能力策略 |
 | [`src/nimi/ui/`](../src/nimi/ui/README.md) | 原生即时模式 UI 引擎、双遍布局、编辑/IME、虚拟列表与离线 `Tester` |
 | [`src/nimi/platform/`](../src/nimi/platform/README.md) | 跨平台契约（`contract`）与 macOS / Windows / Linux 三端宿主实现 |
-| [`src/nimi/render/`](../src/nimi/render/README.md) | `Scene` 显示列表渲染器（CoreGraphics / Metal / GDI / Cairo） |
+| [`src/nimi/render/`](../src/nimi/render/README.md) | `Scene` 显示列表渲染器（Metal / D3D11 / Vulkan 及 CoreGraphics / GDI / Cairo） |
 | [`src/nimi/cli/`](../src/nimi/cli/README.md) | `nimi` 命令行工具链（配置、脚手架、TS 生成、热重载与三端打包） |
 
 ## 完整索引
@@ -59,7 +59,7 @@
 | [02 macOS 后端设计](02-macos-backend.md) | ObjC/AppKit/WKWebView/Surface/Metal/CoreText/打包设计 | macOS 后端 |
 | [03 原生 UI 设计](03-native-ui.md) | Element/arena、布局、scene、文本、输入、控件与 Tester 设计 | UI/渲染 |
 | [04 工具链与 IPC 设计](04-tooling-and-ipc.md) | CLI、配置、模板、TS 生成、打包、更新与插件设计 | 工具链 |
-| [06 Windows/Linux 设计](06-windows-linux.md) | Win32/WebView2/D3D11、GTK4/WebKitGTK 6/Vulkan 与交叉编译设计 | 平台后端 |
+| [06 Windows/Linux 设计](06-windows-linux.md) | 早期后端选型和交叉编译方案，现行实现见 32、33 | 平台后端 |
 | [07 API 映射](07-api-mapping.md) | MyGo → Nimi 命名与语义对照 | 迁移者、API 设计 |
 
 ## 阅读说明

@@ -1,11 +1,11 @@
-# Windows / Linux 后端规划
+# Windows / Linux 后端规划（历史设计稿）
 
-> 2026-11-24 复核。当前 Windows 使用 GDI，Linux 使用 Cairo/Pango。D3D11、DirectWrite、GL 和无障碍仍是设计工作。参阅 [Windows 实现](32-windows-framework.md) 和 [Linux 实现](33-linux-framework.md)。
+> 本文保留 2026 年 11 月的技术选型和估算。GTK3、旧版 WebKitGTK、GtkStatusIcon 和 OpenGL 方案已过时。请按 [0.9 迁移指南](migration-0.9.md) 安装依赖。
 
 > 状态:草案 · 日期:2026-11-04 · 关联:[架构](01-architecture.md)、[macOS 后端](02-macos-backend.md)、[路线图](05-roadmap.md)
 > 参考:MyGo `internal/windows`(20.5k 行非测试)、`internal/linux`(15.8k 行)、`internal/gpu/{d3d11,gl}`、`cmd/mygo` 打包
 >
-> **2026-11-22 更新**：Linux 后端已实现 GTK3 dlopen、Cairo/Pango 原生 UI、WebKitGTK（含 ephemeral session）、菜单/对话框/剪贴板/inotify/通知、GtkStatusIcon 托盘、X11 全局快捷键、MPRIS2、GStreamer 音频、GtkIMContext、D-Bus 单实例/深链、`nimi build`(.deb) 与 Linux CI。实际实现、限制与测试见 [Linux 后端](33-linux-framework.md)。
+> 0.9 使用 [Windows D3D11 和 DirectComposition](32-windows-framework.md) 与 [Linux GTK4、WebKitGTK 6.0 和 Vulkan](33-linux-framework.md)。实际覆盖范围见[验收记录](backlog/0.9-execution.md)。
 
 ---
 

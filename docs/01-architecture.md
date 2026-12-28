@@ -1,6 +1,6 @@
 # Nimi 架构设计
 
-> 2026-12-04 更新（v0.7.0）。当前窗口后端为 AppKit、Win32、GTK3，默认场景渲染分别使用 CoreGraphics、GDI、Cairo。模块边界与验证见 [core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md) 与 [开发基线](28-remediation-status.md)。
+> 0.9 的窗口后端为 AppKit、Win32、GTK4。原生场景默认尝试 Metal、D3D11、Vulkan，软件回退分别使用 CoreGraphics、GDI、Cairo。模块边界与验证见 [core](../src/nimi/core/README.md)、[ui](../src/nimi/ui/README.md)、[platform](../src/nimi/platform/README.md)、[render](../src/nimi/render/README.md)、[cli](../src/nimi/cli/README.md) 与 [开发基线](28-remediation-status.md)。
 
 > 2026-11-06 重评：本文包含目标设计，不能作为当前 API/线程安全/兼容性承诺。实现边界与后续验收以 [整改基线](28-remediation-status.md) 为准；历史工期不作为剩余工期。
 
@@ -163,7 +163,7 @@ nimi/
 
 窗口、菜单等宿主操作由共享契约调用。[`core/app.nim`](../src/nimi/core/app.nim) 是平台装配入口，编译期选择后端工厂、原生唤醒函数和默认渲染器。它也直接调用平台模块，供 `app.run()` 前探测 WebView Runtime、查询或配置登录项。平台包依赖方向保持向下，原生 UI 通过 `nimi/ui` 额外导入。
 
-跨平台 `requestSingleInstanceLock()` 由应用在 `app.run()` 前显式调用。默认使用应用标识符，未配置时回退到可执行文件路径，也可传入自定义 key。Linux GTK 启动还保留按可执行文件路径注册的 D-Bus 服务，供同一安装路径的自动激活和深链转发。需要跨平台转发完整参数和工作目录的应用应显式调用锁接口。两条路径的 Linux 行为见 [单实例与深链](33-linux-framework.md#281-单实例与深链)。
+跨平台 `requestSingleInstanceLock()` 由应用在 `app.run()` 前显式调用。默认使用应用标识符，未配置时回退到可执行文件路径，也可传入自定义 key。Linux GTK 启动还保留按可执行文件路径注册的 D-Bus 服务，供同一安装路径的自动激活和深链转发。需要跨平台转发完整参数和工作目录的应用应显式调用锁接口。参阅 [Linux 后端边界](33-linux-framework.md#边界)。
 
 ### 3.1 WebView 路径
 
@@ -747,7 +747,7 @@ nim c --mm:atomicArc --threads:on -d:release -d:nimiProd \
 | M6 | 编辑器/IME/可访问性 + Metal 完整 | `code-editor` 子集 + VoiceOver |
 | M7 | packaging/signing/updater/CI | 可分发 `.app`/`.dmg` |
 | M8 | `platform/windows` | `hello`/`counter-native` 在 Windows 运行 |
-| M9 | `platform/linux` | 同上,GTK3/WebKitGTK |
+| M9 | `platform/linux` | GTK4 / WebKitGTK 6.0 |
 
 ---
 

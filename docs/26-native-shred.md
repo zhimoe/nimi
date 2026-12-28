@@ -119,7 +119,7 @@ if m.ok:
 | Metal 用 mask + LayerEffect 两 pass | 对齐 MyGo 的 UV mask 思路;避免在 fragment shader 里维护 864 个节点 |
 | mask RG 存 UV、A 存覆盖 | 一个纹理同时表达几何覆盖和源纹理坐标 |
 | mask pass 每个 quad 6 顶点 | 与 layer shader 的采样模型直接对应;36×24 规模足够 |
-| Metal 仅 macOS | Windows/Linux 需要 D3D11/GL 版本;当前 M8/M9 未开始 |
+| Metal 仅 macOS | 专用 Metal 效果尚未移植到 D3D11 或 Vulkan |
 | 保留 WebGL demo | 便于在无 Metal/无原生窗口环境做视觉对照 |
 
 ## 6. 已知限制

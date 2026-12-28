@@ -1,8 +1,8 @@
 # 工具链、IPC 与构建发布
 
-> 2026-12-04 更新（v0.7.0）。CLI 入口和安装方法见 [快速开始](../README.md#快速开始)，当前页面 IPC 契约见 [异步 IPC](29-async-ipc.md)。以下模板、配置与协议表包含扩展设计。
+> 0.9 开发分支。CLI 入口和安装方法见 [快速开始](../README.md#快速开始)，当前页面 IPC 契约见 [异步 IPC](29-async-ipc.md)。以下模板、配置与协议表包含扩展设计。
 
-v0.6.8 的 [Release 工作流](../.github/workflows/release.yml) 将构建任务绑定到同一提交。手动指定标签会解析并检出该标签，空标签运行构建与安装验收。CLI 压缩包包含同版本的 `src/`，解压后验证 `nimi init` 和 `nimi generate`。发布前，独立 runner 或 Ubuntu 容器安装 Hello 和 Document，验证 WebView 首次启动、文件关联和卸载路径。
+[Release 工作流](../.github/workflows/release.yml) 将构建任务绑定到同一提交。手动指定标签会解析并检出该标签，空标签运行构建与安装验收。CLI 压缩包包含同版本的 `src/`，解压后验证 `nimi init` 和 `nimi generate`。发布前，各平台独立 runner 安装 Hello 和 Document，验证 WebView 首次启动、文件关联和卸载路径。
 
 ## 当前 WebView 权限与桌面文件接入
 
@@ -116,7 +116,7 @@ const assets* = {
 - Nim >= 2.4、nimble、C 编译器(clang/gcc)、macOS SDK。
 - 可选 Bun/Node(web 模板)。
 - macOS:`xcode-select`、`codesign`、`notarytool`、Developer ID 身份。
-- Linux:`ldconfig -p` 查 GTK3/WebKitGTK(如果 `linux.webview=true`)。
+- Linux 动态检查 GTK ≥ 4.14，并报告 WebKitGTK 6.0、libsoup 3、Vulkan 等库的可用性。
 - Windows:WebView2 Runtime、NSIS、signtool/osslsigncode。
 - 输出安装建议。
 
@@ -484,7 +484,7 @@ Universal:`nim c --cpu:arm64` + `nim c --cpu:amd64` + `lipo -create`。
 - `.deb`:纯 Nim 写 ar + control.tar.gz + data.tar.gz;安装 `/opt/<slug>`;`/usr/bin` 链接。
 - `PKGBUILD`:Arch;依赖映射;`options=('!strip' '!debug')`。
 - `install.sh`:POSIX sh;`~/.local/<name>.app`;desktop/MIME;依赖检查;Ed25519 更新验签。
-- 依赖:GTK3 + WebKitGTK 4.1(可配置关闭)。
+- deb 依赖 GTK ≥ 4.14。默认包含 WebKitGTK 6.0、libsoup 3 和 Vulkan 运行库。纯原生应用可设置 `linux.webView` 为 `false`，详见[迁移说明](migration-0.9.md)。
 
 ### 5.4 更新(M7)
 

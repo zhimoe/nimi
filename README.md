@@ -246,13 +246,15 @@ nimi/ui (按需导入)
 # 约 2 秒完成 macOS / Linux / Windows 三端静态类型与 UnusedImport 检查
 ./scripts/check.sh
 
-# 运行当前平台自动发现测试套件（macOS 39 / Linux 42 / Windows 46 个测试文件）
+# 运行当前平台自动发现测试套件
 ./scripts/test.sh
 ```
 
 ---
 
 ## 文档导航
+
+0.9 的测试文件数、Knit 首帧和安装包预演结果见[验收记录](docs/backlog/0.9-execution.md)。后续架构建议见[源码调研](docs/research.md)。
 
 ### 核心文档
 
