@@ -340,6 +340,22 @@ proc checkWorker(pool: ptr CheckPool) {.thread.} =
 proc runJobsParallel(jobs: seq[CheckJob], maxWorkers: int): seq[string] =
   if jobs.len == 0:
     return @[]
+  when defined(windows):
+    # Avoid Windows multi-threaded CreateProcess pipe/handle stalls by running
+    # checks sequentially via execCmdEx with real-time progress reporting.
+    for i, job in jobs:
+      var cmdParts = @[quoteShell(job.exe)]
+      for a in job.args:
+        cmdParts.add quoteShell(a)
+      let (outp, code) = execCmdEx(cmdParts.join(" "))
+      if code != 0:
+        result.add job.label
+        stderr.writeLine("=== FAIL: " & job.label & " ===")
+        stderr.write(outp)
+      if ((i + 1) mod 15 == 0) or (i + 1 == jobs.len):
+        echo "  checked " & $(i + 1) & "/" & $jobs.len
+        stdout.flushFile()
+    return
   var jobsCopy = jobs
   var outcomes = newSeq[CheckOutcome](jobsCopy.len)
   var pool = CheckPool(nextIdx: 0, jobs: addr jobsCopy, outcomes: addr outcomes)

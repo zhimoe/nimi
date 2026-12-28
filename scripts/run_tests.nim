@@ -190,6 +190,24 @@ proc compileTestsParallel(nimExe, outDir, target: string,
   ## so stdlib and nimi modules stay warm without concurrent cache corruption.
   if specs.len == 0:
     return @[]
+  when defined(windows):
+    # Share one warm nimcache sequentially on Windows to avoid CreateProcess
+    # multi-threaded pipe stalls while keeping stdlib/nimi modules cached.
+    let cacheDir = outDir / ("nimcache_" & target & "_0")
+    for i, spec in specs:
+      let binPath = binaryPathFor(outDir, spec)
+      let cmd = quoteShell(nimExe) & " c --hints:off --path:src" &
+                " --nimcache:" & quoteShell(cacheDir) &
+                " -o:" & quoteShell(binPath) & " " & quoteShell(spec.path)
+      let (outp, code) = execCmdEx(cmd)
+      if code != 0:
+        result.add spec.path
+        stderr.writeLine("=== COMPILE FAILED: " & spec.path & " ===")
+        stderr.write(outp)
+      if ((i + 1) mod 10 == 0) or (i + 1 == specs.len):
+        echo "  compiled " & $(i + 1) & "/" & $specs.len
+        stdout.flushFile()
+    return
   var specsCopy = specs
   var failed: seq[string]
   var pool = CompilePool(
@@ -357,7 +375,9 @@ proc main() =
   var target = hostTarget()
   var listOnly = false
   var coreOnly = false
-  var jobs = max(1, countProcessors())
+  var jobs =
+    when defined(windows): 1
+    else: max(1, countProcessors())
   var timeoutSec = parseInt(getEnv("NIMI_TEST_TIMEOUT", "60"))
   var filters: seq[string]
 
