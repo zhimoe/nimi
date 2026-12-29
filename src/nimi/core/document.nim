@@ -2,9 +2,11 @@
 ## change detection via the file watcher. UI policy stays in the application;
 ## this layer owns the file lifecycle.
 
-import std/[locks, os, tables, times, tempfiles]
+import std/[locks, os, strutils, tables, times, tempfiles]
 
 import ./watch
+
+const RecoverySuffix* = ".nimi-recovery"
 
 type
   DocumentObj* = object
@@ -16,6 +18,10 @@ type
     modifiedAt*: int64
     modifiedNs*: int64
     fileSize*: int64
+    autosaveIntervalMs*: int
+    lastRecoveryMs*: int64
+    lastRecoveryText: string
+    recoveryDir*: string
     watcher*: FileWatcher
     changeListeners*: seq[proc(doc: Document) {.closure.}]
     conflictListeners*: seq[proc(doc: Document) {.closure.}]
@@ -44,6 +50,8 @@ proc `=destroy`(doc: var DocumentObj) =
     doc.watcher = nil
   `=destroy`(doc.path)
   `=destroy`(doc.text)
+  `=destroy`(doc.lastRecoveryText)
+  `=destroy`(doc.recoveryDir)
   `=destroy`(doc.changeListeners)
   `=destroy`(doc.conflictListeners)
   `=destroy`(doc.saveListeners)
@@ -76,6 +84,118 @@ proc onConflict*(doc: Document, fn: proc(doc: Document)) =
 
 proc onSaved*(doc: Document, fn: proc(doc: Document)) =
   doc.saveListeners.add fn
+
+proc isRecoveryFile*(path: string): bool =
+  ## True when `path` is a Nimi crash-recovery sidecar or staging file
+  ## (recent-document lists should filter these out).
+  let name = extractFilename(path)
+  name.endsWith(RecoverySuffix) or name.startsWith(".nimi-save-")
+
+proc recoveryPathFor*(path: string, recoveryDir = ""): string =
+  if path.len == 0:
+    return ""
+  let absPath = absolutePath(path)
+  let base = extractFilename(absPath)
+  let dir = if recoveryDir.len > 0: absolutePath(recoveryDir) else: parentDir(absPath)
+  dir / ("." & base & RecoverySuffix)
+
+proc recoveryPath*(doc: Document): string =
+  if doc == nil:
+    return ""
+  recoveryPathFor(doc.path, doc.recoveryDir)
+
+proc hasRecoveryFor*(path: string, recoveryDir = ""): bool =
+  let p = recoveryPathFor(path, recoveryDir)
+  p.len > 0 and fileExists(p)
+
+proc hasRecovery*(doc: Document): bool =
+  if doc == nil:
+    return false
+  let p = doc.recoveryPath()
+  p.len > 0 and fileExists(p)
+
+proc readRecovery*(doc: Document): string =
+  let p = doc.recoveryPath()
+  if p.len == 0 or not fileExists(p):
+    return ""
+  readFile(p)
+
+proc clearRecovery*(doc: Document) =
+  if doc == nil:
+    return
+  let p = doc.recoveryPath()
+  if p.len > 0 and fileExists(p):
+    try: removeFile(p)
+    except CatchableError: discard
+  doc.lastRecoveryText = ""
+  doc.lastRecoveryMs = 0
+
+proc writeRecovery*(doc: Document): bool =
+  ## Atomically persist the current dirty text to the crash-recovery sidecar
+  ## without touching the target document on disk.
+  if doc == nil or not doc.dirty:
+    return false
+  let target = doc.recoveryPath()
+  if target.len == 0:
+    return false
+  try:
+    let dir = parentDir(target)
+    createDir(dir)
+    let (file, temporary) = createTempFile(".nimi-save-", ".tmp", dir)
+    var closed = false
+    defer:
+      if not closed: file.close()
+      if fileExists(temporary): removeFile(temporary)
+    file.write(doc.text)
+    file.flushFile()
+    file.close()
+    closed = true
+    moveFile(temporary, target)
+    doc.lastRecoveryText = doc.text
+    result = true
+  except CatchableError:
+    result = false
+
+proc recover*(doc: Document): bool =
+  ## Restore unsaved text from an existing crash-recovery sidecar into memory.
+  ## Leaves `doc.dirty = true` until the user explicitly calls `save()`.
+  if doc == nil or not doc.hasRecovery():
+    return false
+  try:
+    let recovered = readFile(doc.recoveryPath())
+    doc.text = recovered
+    doc.dirty = true
+    doc.lastRecoveryText = recovered
+    doc.notifyChanged()
+    result = true
+  except CatchableError:
+    result = false
+
+proc setAutosaveInterval*(doc: Document, intervalMs: int) =
+  if doc != nil:
+    doc.autosaveIntervalMs = max(0, intervalMs)
+
+proc tickAutosave*(doc: Document, nowMs: int64 = 0): bool =
+  ## Poll-friendly autosave trigger that writes a recovery draft at most once
+  ## per `autosaveIntervalMs` when the document has unsaved changes.
+  if doc == nil or not doc.dirty or doc.autosaveIntervalMs <= 0:
+    return false
+  let ts = if nowMs > 0: nowMs else: int64(epochTime() * 1000.0)
+  if doc.lastRecoveryMs > 0 and (ts - doc.lastRecoveryMs) < int64(doc.autosaveIntervalMs):
+    return false
+  if doc.lastRecoveryMs > 0 and doc.text == doc.lastRecoveryText and doc.hasRecovery():
+    return false
+  if doc.writeRecovery():
+    doc.lastRecoveryMs = ts
+    return true
+  false
+
+proc diskText*(doc: Document): string =
+  ## Read the current on-disk contents (useful when `doc.conflict` is true so
+  ## callers can inspect both in-memory `doc.text` and disk contents).
+  if doc == nil or doc.path.len == 0 or not fileExists(doc.path):
+    return ""
+  readFile(doc.path)
 
 proc checkExternal*(doc: Document) =
   if doc == nil or doc.path.len == 0:
@@ -123,6 +243,8 @@ proc watchDocument(doc: Document) =
     if raw == nil:
       return
     let targetDoc {.cursor.} = cast[Document](raw)
+    if isRecoveryFile(e.path):
+      return
     if e.path == target or e.kind in {feCreated, feRemoved, feRenamed}:
       targetDoc.checkExternal())
 
@@ -171,6 +293,7 @@ proc save*(doc: Document, path: string = ""): bool =
   except CatchableError:
     return false
   if doc.path != target:
+    doc.clearRecovery()
     doc.path = target
     if doc.watcher != nil:
       doc.watcher.close()
@@ -182,6 +305,7 @@ proc save*(doc: Document, path: string = ""): bool =
   doc.fileSize = s.fileSize
   doc.dirty = false
   doc.conflict = false
+  doc.clearRecovery()
   doc.notifySaved()
   result = true
 
@@ -195,6 +319,7 @@ proc reload*(doc: Document) =
   doc.fileSize = s.fileSize
   doc.dirty = false
   doc.conflict = false
+  doc.clearRecovery()
   doc.notifyChanged()
 
 proc close*(doc: Document) =

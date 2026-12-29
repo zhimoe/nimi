@@ -1,5 +1,6 @@
 ## Adapter binding the native `ui/context` Engine to `core/content`'s Surface contract.
 
+import std/json
 import ../core/content
 import ../keys
 import ../platform/contract
@@ -14,6 +15,7 @@ elif defined(linux):
   import ../render/cairo
 import ./context
 import ./retained
+import ./semantics
 
 export content, scene
 
@@ -182,6 +184,30 @@ proc handleCommand*(content: Content, cmd: EditCommand): bool =
   of ecUndo: eng.undo(); true
   of ecRedo: eng.redo(); true
 
+proc semanticSnapshot*(content: Content, windowId: uint64 = 0): SemanticTree =
+  let u = asUi(content)
+  if u.retainedTree != nil:
+    buildSemantics(u.retainedTree, windowId)
+  else:
+    buildSemantics(u.engine.lastRoot, u.engine.lastOverlays, u.engine, windowId)
+
+proc dispatchSemanticAction*(content: Content, nodeId, generation: uint32,
+                             action: SemanticAction, text = "",
+                             scrollDy = 0'f32): bool =
+  let u = asUi(content)
+  if u.retainedTree != nil:
+    dispatchSemanticAction(u.retainedTree, nodeId, generation, action, text, scrollDy)
+  else:
+    dispatchSemanticAction(u.engine, nodeId, generation, action, text, scrollDy)
+
+proc parseSemanticAction(name: string): tuple[ok: bool, action: SemanticAction] =
+  case name
+  of "click": (true, saClick)
+  of "focus": (true, saFocus)
+  of "setValue": (true, saSetValue)
+  of "scroll": (true, saScroll)
+  else: (false, saClick)
+
 proc wireUiContent(u: UiContent): UiContent =
   let uc {.cursor.} = u
   u.attachSurface = proc(windowId: uint64): SurfaceHandler =
@@ -254,6 +280,17 @@ proc wireUiContent(u: UiContent): UiContent =
   u.dispose = proc() =
     if uc.retainedTree != nil:
       uc.retainedTree.dispose()
+  u.semanticSnapshotJson = proc(windowId: uint64): string =
+    $semanticSnapshot(uc, windowId).toJson()
+  u.semanticDispatch = proc(nodeId, gen: uint32, action, text: string,
+                            scrollDy: float32): bool =
+    let parsed = parseSemanticAction(action)
+    if not parsed.ok:
+      return false
+    result = dispatchSemanticAction(uc, nodeId, gen, parsed.action, text, scrollDy)
+  u.commitSeq = proc(): uint64 =
+    if uc.retainedTree != nil: uc.retainedTree.commitSeq
+    else: uc.engine.frameCounter
   result = u
 
 proc uiView*(view: proc(c: Context)): UiContent =

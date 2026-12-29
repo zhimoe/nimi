@@ -268,6 +268,7 @@ proc renderInPlace*(t: RetainedTree, view: proc() {.closure.},
 
     t.cachedScene = move c.scene
     t.hasCachedScene = true
+    inc t.commitSeq
     result = true
   finally:
     gRuntime = prevRt

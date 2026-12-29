@@ -37,6 +37,47 @@ suite "render presenter":
     detach(ctxA)
     detach(ctxB)
 
+  test "per-window diagnostics ring buffer isolates targets, wraps past 64, and clears on detach":
+    var winA = 10
+    var winB = 20
+    let targetA = addr winA
+    let targetB = addr winB
+    detach(targetA)
+    detach(targetB)
+
+    var s = Scene(width: 0, height: 0, clear: rgb(1, 1, 1))
+
+    # Record 70 frames on targetA (exceeding WindowDiagCapacity = 64) and 2 on targetB.
+    withDestination(targetA, targetA, 2.0'f32):
+      for _ in 0 ..< 70:
+        discard presentScene(targetA, s)
+    withDestination(targetB, targetB, 1.0'f32):
+      for _ in 0 ..< 2:
+        discard presentScene(targetB, s)
+
+    let diagsA = windowDiagnostics(targetA)
+    let diagsB = windowDiagnostics(targetB)
+    check diagsA.len == WindowDiagCapacity
+    check diagsB.len == 2
+    check diagsA[0].seq == 7'u64
+    check diagsA[^1].seq == 70'u64
+    check diagsA[^1].scale == 2.0'f32
+    check diagsA[^1].fallbackReason == "emptyScene"
+    check diagsB[0].seq == 1'u64
+    check diagsB[^1].seq == 2'u64
+    check diagsB[^1].scale == 1.0'f32
+
+    let (okA, lastA) = lastWindowDiagnostic(targetA)
+    check okA
+    check lastA.seq == 70'u64
+    check lastA.path == rpCpuFallback
+
+    detach(targetA)
+    check windowDiagnostics(targetA).len == 0
+    check windowDiagnostics(targetB).len == 2
+    detach(targetB)
+    check windowDiagnostics(targetB).len == 0
+
 suite "shell command safety (P0-2)":
   test "isSafeCmdBatchArg rejects cmd.exe metacharacters and control characters":
     check isSafeCmdBatchArg("/Users/demo/project/file.nim")

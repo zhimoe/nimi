@@ -20,6 +20,10 @@ type
                       clipboardWrite: proc(text: string)) {.closure.}
     bindCursor*: proc(setCursor: proc(cursor: CursorShape)) {.closure.}
     dispose*: proc() {.closure.}
+    semanticSnapshotJson*: proc(windowId: uint64): string {.closure.}
+    semanticDispatch*: proc(nodeId, gen: uint32, action, text: string,
+                            scrollDy: float32): bool {.closure.}
+    commitSeq*: proc(): uint64 {.closure.}
 
 var defaultContentRenderer*: SceneRenderer
   ## Composition-root hook. The platform bootstrap installs the default

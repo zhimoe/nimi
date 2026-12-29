@@ -5,6 +5,7 @@
 import std/unicode
 import ./context
 import ./retained
+import ./semantics
 import ../reactive
 import ../scene/scene
 import ../text/range
@@ -145,3 +146,28 @@ proc texts*(t: Tester): seq[string] =
 
 proc hasText*(t: Tester, text: string): bool =
   text in t.texts()
+
+proc semantics*(t: Tester, windowId: uint64 = 0): SemanticTree =
+  ## Export the read-only semantic tree for the latest rendered frame.
+  if t.retainedTree != nil:
+    if not t.retainedTree.hasCachedScene:
+      discard t.render()
+    return buildSemantics(t.retainedTree, windowId)
+  if t.engine.lastRoot == nil:
+    discard t.render()
+  buildSemantics(t.engine.lastRoot, t.engine.lastOverlays, t.engine, windowId)
+
+proc act*(t: Tester, nodeId, generation: uint32, action: SemanticAction,
+          text = "", scrollDy = 0'f32): bool =
+  ## Execute a semantic action and advance one frame if accepted.
+  if t.retainedTree != nil:
+    result = dispatchSemanticAction(t.retainedTree, nodeId, generation,
+                                    action, text, scrollDy)
+    if result:
+      t.retainedTree.virtualClockMs += 16
+      discard t.render()
+  else:
+    result = dispatchSemanticAction(t.engine, nodeId, generation,
+                                    action, text, scrollDy)
+    if result:
+      discard t.render()

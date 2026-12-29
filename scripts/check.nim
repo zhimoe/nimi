@@ -17,33 +17,33 @@ const WarningFlags =
 const TargetUmbrellas = [
   (label: "darwin", flags: "--os:macosx --cpu:arm64", imports: """
 import nimi
-import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
+import nimi/[ui, reactive, style, cli, audio, automation, effects, log, media, paths, shell, tasks, env, updater, version]
 import nimi/render/[cg, metal, gpu, presenter, rectbatch, sprites]
 import nimi/platform/[accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend]
 import nimi/platform/darwin/app as darwinBackendApp
-export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
+export nimi, ui, reactive, style, cli, audio, automation, effects, log, media, paths, shell, tasks, env, updater, version
 export cg, metal, gpu, presenter, rectbatch, sprites
 export accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend, darwinBackendApp
 """),
   (label: "linux", flags: "--os:linux --cpu:amd64", imports: """
 import nimi
-import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
+import nimi/[ui, reactive, style, cli, audio, automation, effects, log, media, paths, shell, tasks, env, updater, version]
 import nimi/render/[cairo, gpu, vulkan, presenter, rectbatch, sprites]
 import nimi/platform/[accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend]
 import nimi/platform/linux/app as linuxBackendApp
 import nimi/platform/linux/gtk4
 export gtk4
-export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
+export nimi, ui, reactive, style, cli, audio, automation, effects, log, media, paths, shell, tasks, env, updater, version
 export cairo, gpu, vulkan, presenter, rectbatch, sprites
 export accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend, linuxBackendApp
 """),
   (label: "windows", flags: "--os:windows --cpu:amd64", imports: """
 import nimi
-import nimi/[ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version]
+import nimi/[ui, reactive, style, cli, audio, automation, effects, log, media, paths, shell, tasks, env, updater, version]
 import nimi/render/[gdi, gpu, d3d11, presenter, rectbatch, sprites]
 import nimi/platform/[accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend]
 import nimi/platform/windows/app as windowsBackendApp
-export nimi, ui, reactive, style, cli, audio, effects, log, media, paths, shell, tasks, env, version
+export nimi, ui, reactive, style, cli, audio, automation, effects, log, media, paths, shell, tasks, env, updater, version
 export gdi, gpu, d3d11, presenter, rectbatch, sprites
 export accel, bridge, contract, firewall, loop, pagepolicy, scheme, singleinstance, unsupported, loginargs, textmeasure, audio_backend, windowsBackendApp
 """),
@@ -64,6 +64,21 @@ import nimi
 import nimi/[ui, reactive, style]
 import nimi/render/[gdi, gpu, presenter]
 export nimi, ui, reactive, style, gdi, gpu, presenter
+"""),
+  (label: "darwin-automation", flags: "--os:macosx --cpu:arm64 -d:nimiAutomation", imports: """
+import nimi
+import nimi/[ui, automation]
+export nimi, ui, automation
+"""),
+  (label: "linux-automation", flags: "--os:linux --cpu:amd64 -d:nimiAutomation", imports: """
+import nimi
+import nimi/[ui, automation]
+export nimi, ui, automation
+"""),
+  (label: "windows-automation", flags: "--os:windows --cpu:amd64 -d:nimiAutomation", imports: """
+import nimi
+import nimi/[ui, automation]
+export nimi, ui, automation
 """),
 ]
 

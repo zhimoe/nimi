@@ -54,4 +54,6 @@ proc render*(engine: Engine, view: proc(c: Context),
       engine.topModalLayer = layer
   reapStaleKeyStates(engine)
   discard applyFocusRequest(engine)
+  engine.lastRoot = c.root
+  engine.lastOverlays = c.overlays
   result = c.scene

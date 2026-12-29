@@ -81,6 +81,7 @@ type
     hasCachedScene*: bool
     sceneDirty*: bool
     stats*: FrameStats
+    commitSeq*: uint64
     virtualClockMs*: int64
     keySeq*: uint64
 

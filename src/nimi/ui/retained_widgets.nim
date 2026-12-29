@@ -105,6 +105,12 @@ proc placeholder*(el: TextInputElement, text: string): TextInputElement {.discar
     el.tree.markDirty(el.id, dfSelfPaint)
   el
 
+proc secret*(el: TextInputElement, on: bool = true): TextInputElement {.discardable.} =
+  if el.isValid() and el.tree.liveNodes[int(el.id)] != nil:
+    el.tree.liveNodes[int(el.id)].secret = on
+    el.tree.markDirty(el.id, dfSelfPaint)
+  el
+
 proc focus*(el: Element, selectAll = false) =
   if el.isValid() and el.tree.liveNodes[int(el.id)] != nil:
     let k = el.tree.liveNodes[int(el.id)].key

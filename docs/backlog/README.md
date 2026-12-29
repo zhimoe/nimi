@@ -1,16 +1,16 @@
 # Nimi Backlog
 
-> 更新于 2026-12-28 · 0.9.0 开发分支。[迁移说明](../migration-0.9.md)
-> 已实现能力见 [开发基线](../28-remediation-status.md)，已修复的历史缺陷与工程踩坑见 [踩坑记录](../pitfalls.md)。
+> 更新于 2026-12-29 · `v0.9.0` 已发布（`main` 分支）。[迁移说明](../migration-0.9.md)
+> 已落地能力见 [开发基线](../28-remediation-status.md)，四阶段实施计划见 [实施路线图](../05-roadmap.md)，已修复的历史缺陷与工程踩坑见 [踩坑记录](../pitfalls.md)。
 
-## 当前优先级
+## 当前优先级（v0.9 → v1.0）
 
-1. **三端 CI 与实机验收**：在 macOS / Windows / Linux 跑通最新回归，记录真实输入法、媒体键、登录项与混合 DPI 实测结果。
-2. **IPC 与桌面基建**：补齐双向 `Channel[T]` 与消息批处理、TS 变体联合、按 Session 读写/删除 Cookie、Secrets/Power/Network、Document 自动保存与崩溃恢复。
-3. **原生 UI 与 GPU 管线**：推进帧级 Arena/布局缓存、Rope 文本与 Bidi/RTL、Metal/D3D11/Vulkan 合成性能及高频桌面控件。
-4. **发布与更新**：完成正式证书签名、macOS 公证、Ed25519 自更新与升级回滚验收。
+1. **Phase 1（`v0.9.5`）生产宿主闭环与可观测性**：统一只读语义快照、`-d:nimiAutomation` 实窗控制通道、每窗口渲染诊断环形缓冲、产物大小门禁、`Document` 自动保存与崩溃恢复、Opt-in `nimi/updater`（Ed25519 验签 + 原子替换与回滚）。
+2. **Phase 2（`v0.10.0`）IPC 2.0 与桌面三件套**：双向背压流控 `Channel[T]` 与消息批处理、TS 变体联合、显式 `Session`（Cookie/协议根/权限隔离）与声明式能力矩阵、`Secrets`/`Power`/`Network`。
+3. **Phase 3（`v0.11.0`）原生 UI 内核与无障碍**：O(K) 局部布局截断、显式状态机 + `Attempt` 令牌、三端原生无障碍（`NSAccessibility`/`UIA`/`AT-SPI`）、可变行高虚拟列表与 6 大高频桌面控件（`Table`/`Tree`/`Tabs`/`Select`/`SplitPane`/`Popover`）。
+4. **Phase 4（`v1.0.0`）发布与实机签收**：API 冻结、正式证书签名与 macOS 公证、干净机器升级回滚与真机多语种 IME / 混合 DPI 验收。
 
-各阶段验收门槛见 [实施路线图](../05-roadmap.md#当前执行计划)。
+各阶段验收门槛见 [实施路线图](../05-roadmap.md)。
 
 ## 工作清单
 

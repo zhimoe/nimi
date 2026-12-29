@@ -135,6 +135,7 @@ type
     checked*: bool
     mixed*: bool
     disabled*: bool
+    secret*: bool
     cursor*: CursorShape
     value*, minValue*, maxValue*: float32
     boxSize*: float32
@@ -209,6 +210,8 @@ type
     shortcuts*: Table[string, proc() {.closure.}]
     topModalLayer*: int
     hits*: seq[Hit]
+    lastRoot*: Node
+    lastOverlays*: seq[Node]
     requestFrame*: proc() {.closure.}
     setCursor*: proc(cursor: CursorShape) {.closure.}
     activeCursor*: CursorShape
