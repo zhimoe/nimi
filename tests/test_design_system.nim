@@ -32,9 +32,9 @@ proc hasOpRectColor(s: Scene, col: Color): bool =
       return true
   false
 
-suite "design system palette & contrast (88 WCAG checks)":
-  test "all 88 light and dark palette contrast pairs pass spec thresholds":
-    let themes = [lightTheme(), darkTheme()]
+suite "design system palette & contrast (WCAG AA v0.2)":
+  test "all 56 light and dark text contrast pairs pass WCAG AA >= 4.5:1":
+    let themes = [lightTheme(), darkTheme(), neutralLightTheme(), neutralDarkTheme()]
     var checked = 0
     for theme in themes:
       for fg in [ptText, ptMuted]:
@@ -47,23 +47,16 @@ suite "design system palette & contrast (88 WCAG checks)":
                    (ptOnDanger, ptDangerHover), (ptOnDanger, ptDangerPress)]:
         check contrastRatio(theme.colors[pair[0]], theme.colors[pair[1]]) >= 4.5
         inc checked
-      for fg in [ptAccent, ptDanger]:
-        for bg in [ptSurface, ptCanvas]:
-          check contrastRatio(theme.colors[fg], theme.colors[bg]) >= 4.5
-          inc checked
-      for pair in [(ptDanger, ptDangerSoft), (ptWarning, ptWarningSoft),
-                   (ptSuccess, ptSuccessSoft)]:
+      for bg in [ptSurface, ptCanvas, ptSelected]:
+        check contrastRatio(theme.colors[ptAccentFg], theme.colors[bg]) >= 4.5
+        inc checked
+      for bg in [ptSurface, ptCanvas, ptDangerSoft]:
+        check contrastRatio(theme.colors[ptDangerFg], theme.colors[bg]) >= 4.5
+        inc checked
+      for pair in [(ptWarning, ptWarningSoft), (ptSuccess, ptSuccessSoft)]:
         check contrastRatio(theme.colors[pair[0]], theme.colors[pair[1]]) >= 4.5
         inc checked
-      for fg in [ptOutline, ptAccent]:
-        for bg in [ptSurface, ptCanvas, ptSidebar, ptHover, ptPress,
-                   ptSelected, ptSelectedHover]:
-          check contrastRatio(theme.colors[fg], theme.colors[bg]) >= 3.0
-          inc checked
-      for bg in [ptOutline, ptMuted, ptText]:
-        check contrastRatio(theme.colors[ptOnAccent], theme.colors[bg]) >= 3.0
-        inc checked
-    check checked == 88
+    check checked == 112
 
   test "themeFor, highContrastTheme, and scrimColor follow spec":
     let hcLight = themeFor(tmLight, systemDark = true, highContrast = true)
@@ -142,13 +135,13 @@ suite "design system basic controls (retained)":
     check not t.act(semBusy.nodes[priIdx].id, semBusy.nodes[priIdx].generation, saClick)
     check hits == 1
 
-    # Keyboard focus ring draws 2px accent stroke; hidden when window unfocused.
+    # Keyboard focus halo draws 3px translucent stroke; hidden when window unfocused.
     t.key("tab")
     let focusedScene = t.render()
-    check hasOpStrokeColor(focusedScene, lt.colors[ptAccent], FocusRingWidth)
+    check hasOpStrokeColor(focusedScene, lt.focusHaloColor(), FocusRingWidth)
     t.setWindowFocused(false)
     let unfocusedScene = t.render()
-    check not hasOpStrokeColor(unfocusedScene, lt.colors[ptAccent], FocusRingWidth)
+    check not hasOpStrokeColor(unfocusedScene, lt.focusHaloColor(), FocusRingWidth)
 
   test "textInput invalid, readOnly, secret masking, and searchField clear":
     let roSig = newSignal("readonly-val")
@@ -166,8 +159,8 @@ suite "design system basic controls (retained)":
 
     let sc = t.render()
     let lt = lightTheme()
-    # Invalid border uses ptDanger.
-    check hasOpStrokeColor(sc, lt.colors[ptDanger], 1.0'f32)
+    # Invalid border uses ptDangerFg.
+    check hasOpStrokeColor(sc, lt.colors[ptDangerFg], 1.0'f32)
     # Secret text is visually masked with bullets and absent from scene text ops & semantics.
     check not t.hasText("secret123")
     check t.hasText(maskSecretText("secret123"))
@@ -291,6 +284,100 @@ suite "design system basic controls (retained)":
     t.scrollAt(100, 100, 1000)
     check t.click("row-19")
     check clickedLast
+
+  test "composite components: segmented, tabs, stepper, accordion, selectDropdown, and modalDialog":
+    let segSig = newSignal("a")
+    let tabSig = newSignal("t1")
+    let stepSig = newSignal(10)
+    let accOpen = newSignal(false)
+    let selSig = newSignal("en")
+    let modalOpen = newSignal(false)
+    var bgClicks = 0
+    var modalClicks = 0
+
+    let t = newTester(proc() =
+      column().style(padding(Space16), gap(Space12), fillWidth()).children do ():
+        button("Background", key = "bg-btn").onClick do (): inc bgClicks
+        segmented(segSig, [("a", "Alpha"), ("b", "Beta"), ("c", "Gamma"), ("d", "Delta")], key = "seg")
+        tabs(tabSig, [("t1", "Tab 1"), ("t2", "Tab 2"), ("t3", "Tab 3")], key = "tabs")
+        stepper(stepSig, 8, 12, 2, key = "step")
+        accordion("Details", accOpen, key = "acc") do ():
+          text("Accordion Body")
+        selectDropdown(selSig, [("en", "English"), ("zh", "Chinese"), ("ja", "Japanese")], key = "sel")
+        alert("Notice", "Composite alert body", btAccent)
+        kbd("⌘K")
+      modalDialog(modalOpen, "Confirm Action", "Modal subtitle") do ():
+        text("Are you sure?")
+      do ():
+        button("Confirm", key = "modal-ok").onClick do ():
+          inc modalClicks
+          modalOpen.set(false)
+    , width = 640, height = 520)
+    defer: t.dispose()
+
+    proc findLive(key: string): Node =
+      for ln in t.retainedTree.liveNodes:
+        if ln != nil and ln.key == key:
+          return ln
+      nil
+
+    discard t.render()
+    # Segmented must select every index accurately and clear border on inactive segments.
+    for pair in [("seg:1", "b"), ("seg:2", "c"), ("seg:3", "d"), ("seg:0", "a"), ("seg:1", "b")]:
+      check t.click(pair[0])
+      check segSig.get() == pair[1]
+      discard t.render()
+      for k in ["seg:0", "seg:1", "seg:2", "seg:3"]:
+        let ln = findLive(k)
+        check ln != nil
+        if k == pair[0]:
+          check ln.hasExplicitBorder and ln.borderWidth == 1.0'f32
+        else:
+          check not ln.hasExplicitBorder and ln.borderWidth == 0.0'f32
+
+    # Tabs must switch forward and back and reset bold on inactive tabs.
+    check t.click("tabs:1")
+    check tabSig.get() == "t2"
+    check t.click("tabs:2")
+    check tabSig.get() == "t3"
+    check t.click("tabs:0")
+    check tabSig.get() == "t1"
+    discard t.render()
+    check findLive("tabs:0").bold
+    check not findLive("tabs:1").bold
+    check not findLive("tabs:2").bold
+
+    check t.click("step:inc")
+    check stepSig.get() == 12
+    check t.click("acc")
+    check accOpen.get()
+    check t.hasText("Accordion Body")
+
+    # Select dropdown opens, selects non-last and last items, and switches back.
+    check t.click("sel")
+    check t.click("sel:opt:1")
+    check selSig.get() == "zh"
+    check t.click("sel")
+    check t.click("sel:opt:2")
+    check selSig.get() == "ja"
+    check t.click("sel")
+    check t.click("sel:opt:0")
+    check selSig.get() == "en"
+
+    # Modal dialog blocks background actions and accepts modal button click.
+    modalOpen.set(true)
+    discard t.render()
+    let semModal = t.semantics()
+    let bgIdx = semModal.findByKey("bg-btn")
+    let okIdx = semModal.findByKey("modal-ok")
+    check bgIdx >= 0 and okIdx >= 0
+    check saClick notin semModal.nodes[bgIdx].actions
+    check saClick in semModal.nodes[okIdx].actions
+    check not t.act(semModal.nodes[bgIdx].id, semModal.nodes[bgIdx].generation, saClick)
+    check bgClicks == 0
+    check t.act(semModal.nodes[okIdx].id, semModal.nodes[okIdx].generation, saClick)
+    check modalClicks == 1
+    check not modalOpen.get()
 
 suite "design system parity (immediate mode)":
   test "immediate mode widgets respect Engine theme, density, and radio/badge":

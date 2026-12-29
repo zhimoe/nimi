@@ -40,6 +40,8 @@ let
 
   CTFontCreateWithName = fn(ct, "CTFontCreateWithName",
     proc(n: CFRef, size: CGFloat, m: pointer): CFRef {.cdecl.})
+  CTFontCreateUIFontForLanguage = fn(ct, "CTFontCreateUIFontForLanguage",
+    proc(uiType: uint32, size: CGFloat, language: CFRef): CFRef {.cdecl.})
   CTLineCreateWithAttributedString = fn(ct, "CTLineCreateWithAttributedString",
     proc(s: CFRef): CFRef {.cdecl.})
   CTLineGetTypographicBounds = fn(ct, "CTLineGetTypographicBounds",
@@ -151,17 +153,26 @@ proc cfstr(s: string): CFRef =
   CFStringCreateWithCString(nil, s.cstring, 0x08000100'u32)
 
 
-proc drawText(ctx: CFRef, op: Op, sceneHeight: float32) =
+proc createUiFont(family: string, size: CGFloat, bold: bool): CFRef =
+  if family.len == 0 and CTFontCreateUIFontForLanguage != nil:
+    # kCTFontUIFontSystem = 2 (SF Pro Regular), kCTFontUIFontEmphasizedSystem = 3 (SF Pro Bold/Semibold)
+    let uiType = if bold: 3'u32 else: 2'u32
+    result = CTFontCreateUIFontForLanguage(uiType, size, nil)
+    if result != nil:
+      return
   let face =
-    if op.family == "mono":
-      (if op.bold: "Menlo-Bold" else: "Menlo")
-    elif op.family.len > 0:
-      op.family
+    if family == "mono":
+      (if bold: "Menlo-Bold" else: "Menlo")
+    elif family.len > 0:
+      family
     else:
-      (if op.bold: "Helvetica-Bold" else: "Helvetica")
+      (if bold: "Helvetica-Bold" else: "Helvetica")
   let fontName = cfstr(face)
   defer: CFRelease(fontName)
-  let font = CTFontCreateWithName(fontName, CGFloat(op.size), nil)
+  result = CTFontCreateWithName(fontName, size, nil)
+
+proc drawText(ctx: CFRef, op: Op, sceneHeight: float32) =
+  let font = createUiFont(op.family, CGFloat(op.size), op.bold)
   defer: CFRelease(font)
 
   let color = CGColorCreateGenericRGB(CGFloat(op.color.r), CGFloat(op.color.g),

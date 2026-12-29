@@ -214,15 +214,17 @@ proc paint*(n: Node, c: Context) =
       elif n.hasExplicitBg: n.bg
       else: theme.colors[ptSurface]
     let borderCol =
-      if n.disabled: theme.colors[ptDisabledFg]
-      elif n.invalid: theme.colors[ptDanger]
+      if n.disabled: theme.colors[ptLine]
+      elif n.invalid: theme.colors[ptDangerFg]
       elif focused: theme.colors[ptAccent]
-      elif hovered: theme.colors[ptText]
+      elif hovered: theme.colors[ptMuted]
       elif n.hasExplicitBorder: n.borderColor
       else: theme.colors[ptOutline]
     let caretCol = if n.hasExplicitColor: n.color else: theme.colors[ptText]
     if not n.plain:
       let box = Rect(x: n.x, y: n.y, w: n.w, h: n.h)
+      if not n.disabled and not n.readOnly:
+        c.scene.paintControlShadow(box, r, theme)
       c.scene.rect(box, fillCol, r)
       c.scene.paintInnerBorder(box, borderCol, 1.0'f32, r)
     let lp = leftPad(n)

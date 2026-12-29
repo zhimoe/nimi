@@ -67,10 +67,12 @@ type
     owners*: seq[Owner]          ## Optional per-node owner for cleanup
     freeIds*: seq[NodeId]
     rootId*: NodeId
+    overlayIds*: seq[NodeId]
     parentStack*: seq[NodeId]
     styles*: StyleTable
     theme*: Theme
     themeSig*: Signal[Theme]
+    densitySig*: Signal[Density]
     sizeSig*: Signal[tuple[w, h: float32]]
     mounted*: bool
     lastWidth*, lastHeight*: float32
@@ -135,6 +137,7 @@ proc newRetainedTree*(engine: Engine = nil, theme: Theme = lightTheme(),
   gRuntime = rt
   try:
     result.themeSig = newSignal(theme, "theme").allowOwnedWrite()
+    result.densitySig = newSignal(density, "density").allowOwnedWrite()
     result.sizeSig = newSignal((0.0'f32, 0.0'f32), "window.size").allowOwnedWrite()
   finally:
     gRuntime = prevRt
@@ -246,6 +249,12 @@ proc removeSubtree*(t: RetainedTree, id: NodeId) =
   let live = t.liveNodes[int(id)]
   if live != nil and live.key.len > 0:
     reapKeyState(t.engine, live.key)
+  var oi = 0
+  while oi < t.overlayIds.len:
+    if t.overlayIds[oi] == id:
+      t.overlayIds.delete(oi)
+    else:
+      inc oi
   t.nodes[int(id)].alive = false
   t.nodes[int(id)].first = NoNode
   t.nodes[int(id)].last = NoNode
@@ -372,6 +381,9 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
       of saEnd: aiEnd
       of saStretch: aiStretch
       of saUnset: aiAuto
+  else:
+    live.alignItemsSet = false
+    live.alignItems = aiAuto
   if resolved.justify != sjUnset:
     live.justifySet = true
     live.justify = case resolved.justify
@@ -380,6 +392,9 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
       of sjEnd: jcEnd
       of sjSpaceBetween: jcSpaceBetween
       of sjUnset: jcStart
+  else:
+    live.justifySet = false
+    live.justify = jcStart
   if resolved.alignSelf != saUnset:
     live.alignSelf = case resolved.alignSelf
       of saStart: aiStart
@@ -387,6 +402,8 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
       of saEnd: aiEnd
       of saStretch: aiStretch
       of saUnset: aiAuto
+  else:
+    live.alignSelf = aiAuto
   live.center = resolved.center
   live.clipChildren = resolved.clip
   live.hasExplicitBg = appSt.background.isSet()
@@ -395,29 +412,38 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
   live.hasExplicitRadius = appSt.radius > 0
   let metrics = effectiveMetrics(t.engine)
   live.controlHeight = metrics.controlH
-  if resolved.background.isSet():
-    live.bg = t.theme.resolve(resolved.background)
+  live.bg = if resolved.background.isSet(): t.theme.resolve(resolved.background)
+            else: rgba(0, 0, 0, 0)
   if resolved.textColor.isSet():
     live.color = t.theme.resolve(resolved.textColor)
   if resolved.borderWidth > 0:
     live.borderWidth = resolved.borderWidth
+  else:
+    live.borderWidth = 0.0'f32
   if resolved.borderColor.isSet():
     live.borderColor = t.theme.resolve(resolved.borderColor)
+  else:
+    live.borderColor = rgba(0, 0, 0, 0)
   if resolved.radius > 0:
     live.radius = resolved.radius
+  elif live.kind in {nkButton, nkInput}:
+    live.radius = RadiusControl
+  else:
+    live.radius = 0.0'f32
   if resolved.fontSize > 0:
     live.fontSize = resolved.fontSize
+  elif live.hasTextRole:
+    live.fontSize = metrics.fonts[live.textRole].size
   if resolved.boldSet:
     live.bold = resolved.bold
+  elif live.hasTextRole:
+    live.bold = metrics.fonts[live.textRole].bold
+  else:
+    live.bold = false
   if resolved.fontFamily.len > 0:
     live.family = resolved.fontFamily
-  if live.hasTextRole and appSt.fontSize <= 0:
-    let spec = metrics.fonts[live.textRole]
-    live.fontSize = spec.size
-    if not appSt.boldSet:
-      live.bold = spec.bold
-    if spec.mono and appSt.fontFamily.len == 0:
-      live.family = "mono"
+  elif live.hasTextRole:
+    live.family = if metrics.fonts[live.textRole].mono: "mono" else: ""
   if live.kind in {nkButton, nkInput} and appSt.padX == 0 and appSt.padY == 0 and not live.iconOnly:
     live.padX = metrics.controlPadX
     if live.kind == nkInput and live.multiline:
@@ -428,15 +454,19 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
       of staCenter: taCenter
       of staEnd: taEnd
       of staUnset: taStart
-  if resolved.wrap: live.wrap = true
-  if resolved.noWrap: live.noWrap = true
-  if resolved.singleLine: live.singleLine = true
+  else:
+    live.textAlign = taStart
+  live.wrap = resolved.wrap
+  live.noWrap = resolved.noWrap
+  live.singleLine = resolved.singleLine
   if resolved.cursorSet: live.cursor = resolved.cursor
 
+  live.hoverBg = rgba(0, 0, 0, 0)
   if ssHover in merged.hasStates:
     let hs = resolveWithStates(merged, {ssHover})
     if hs.background.isSet():
       live.hoverBg = t.theme.resolve(hs.background)
+  live.pressedBg = rgba(0, 0, 0, 0)
   if ssPressed in merged.hasStates:
     let ps = resolveWithStates(merged, {ssPressed})
     if ps.background.isSet():
@@ -479,6 +509,11 @@ proc setDensity*(t: RetainedTree, density: Density) =
   ## Switch between Standard and Compact density at runtime, preserving focus & scroll.
   if t == nil or t.engine == nil: return
   t.engine.density = density
+  if t.densitySig != nil:
+    let prevRt = gRuntime
+    gRuntime = t.runtime
+    try: t.densitySig.set(density)
+    finally: gRuntime = prevRt
   t.refreshAllNodes(dfSelfAll)
 
 proc setTextScale*(t: RetainedTree, scale: float32) =

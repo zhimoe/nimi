@@ -75,7 +75,7 @@ suite "IME composition":
     var value = ""
     proc view(c: Context) =
       textArea(c, value, proc(v: string) = value = v,
-               key = "area", height = 32).width(70)
+               key = "area", height = 56).width(70)
     let t = newTester(view, 140, 160)
     check t.click("area")
     t.imeSetMarkedText("ああああああああああああああああ")

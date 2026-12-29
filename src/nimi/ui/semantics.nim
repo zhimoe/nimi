@@ -188,8 +188,14 @@ proc buildSemantics*(tree: RetainedTree, windowId: uint64 = 0): SemanticTree =
   if tree == nil or tree.rootId == NoNode:
     return
   result.commitSeq = tree.commitSeq
-  let hasModal = tree.engine != nil and tree.engine.topModalLayer > 0
-  collectRetained(tree, tree.rootId, NoNode, hasModal, result)
+  let topModal = if tree.engine != nil: tree.engine.topModalLayer else: 0
+  collectRetained(tree, tree.rootId, NoNode, topModal > 0, result)
+  var layer = 0
+  for ovId in tree.overlayIds:
+    if ovId == NoNode or int(ovId) >= tree.nodes.len or not tree.nodes[int(ovId)].alive:
+      continue
+    inc layer
+    collectRetained(tree, ovId, NoNode, layer < topModal, result)
 
 proc collectImmediate(n: Node, parentId: uint32, gen: uint32,
                       engine: Engine, occluded: bool,

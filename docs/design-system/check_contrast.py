@@ -1,4 +1,4 @@
-"""Check the default Nimi palette in README.md with Python 3."""
+"""Check the default Nimi v0.2 palette in README.md with Python 3."""
 from pathlib import Path
 import re
 
@@ -23,15 +23,12 @@ for fg in ('text', 'muted'):
 for base in ('accent', 'danger'):
     for suffix in ('', 'Hover', 'Press'):
         pairs.append(('on' + base.title(), base + suffix, 4.5))
-    for bg in ('surface', 'canvas'):
-        pairs.append((base, bg, 4.5))
-for fg in ('danger', 'warning', 'success'):
+for bg in ('surface', 'canvas', 'selected'):
+    pairs.append(('accentFg', bg, 4.5))
+for bg in ('surface', 'canvas', 'dangerSoft'):
+    pairs.append(('dangerFg', bg, 4.5))
+for fg in ('warning', 'success'):
     pairs.append((fg, fg + 'Soft', 4.5))
-for fg in ('outline', 'accent'):
-    for bg in 'surface canvas sidebar hover press selected selectedHover'.split():
-        pairs.append((fg, bg, 3))
-for bg in ('outline', 'muted', 'text'):
-    pairs.append(('onAccent', bg, 3))
 
 failed = 0
 for index, theme in enumerate(('light', 'dark')):

@@ -74,4 +74,4 @@
 | 2026-12-04 | 发布 v0.7.0：修复 Windows `host.c` 光标资源类型与 macOS IPC 超时测试竞态，全面升级 README 与官网文档并发布三平台安装包。 |
 | 2026-12-08 | 0.8 引入信号驱动的保留式原生 UI 与响应式状态。 |
 | 2026-12-28 | 0.9 分支切换至 GTK4、WebKitGTK 6.0 和三端 GPU 窗口呈现。见 [执行记录](backlog/0.9-execution.md)。 |
-| 2026-12-29 | 发布 v0.9.0；完成 Phase 1 可观测性与宿主闭环（统一只读语义快照、`-d:nimiAutomation` 实窗通道、逐窗口渲染诊断、Document 自动保存与崩溃恢复、Opt-in Ed25519 签名自更新与体积门禁），并迁入 [原生 UI 默认样式规范](design-system/README.md) 与清理过期历史文档。 |
+| 2026-12-29 | 发布 v0.9.0；完成 Phase 1 可观测性与宿主闭环（统一只读语义快照、`-d:nimiAutomation` 实窗通道、逐窗口渲染诊断、Document 自动保存与崩溃恢复、Opt-in Ed25519 签名自更新与体积门禁）；落地 [原生 UI 默认样式规范 v0.2](design-system/README.md)（中性 Slate/Zinc + 经典桌面蓝、macOS SF Pro、全 GPU 原生基础与组合组件库、多分区 `examples/design-gallery`）并全面清理过期历史文档。 |

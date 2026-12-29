@@ -38,6 +38,17 @@ type
 proc asUi(c: Content): UiContent {.inline.} =
   UiContent(c)
 
+template withTreeRuntime(u: UiContent, body: untyped) =
+  if u.retainedTree != nil:
+    let prevRt = gRuntime
+    gRuntime = u.retainedTree.runtime
+    try:
+      body
+    finally:
+      gRuntime = prevRt
+  else:
+    body
+
 proc engine*(content: Content): Engine {.inline.} =
   asUi(content).engine
 
@@ -70,11 +81,15 @@ proc drawContent*(content: Content, ctx: pointer, width,
 
 proc handleMouseDown*(content: Content, x, y: float32, clicks: int = 1,
                       button: MouseButton = mbLeft, modifiers: uint32 = 0) =
-  asUi(content).engine.handleMouseDown(x, y, clicks, button, modifiers)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.handleMouseDown(x, y, clicks, button, modifiers)
 
 proc handleMouseUp*(content: Content, x, y: float32,
                     button: MouseButton = mbLeft, modifiers: uint32 = 0) =
-  asUi(content).engine.handleMouseUp(x, y, button, modifiers)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.handleMouseUp(x, y, button, modifiers)
 
 proc handleMouseLeave*(content: Content) =
   asUi(content).engine.handleMouseLeave()
@@ -83,7 +98,9 @@ proc cancelInput*(content: Content, composition: bool = true) =
   asUi(content).engine.cancelInput(composition)
 
 proc handleMouseMove*(content: Content, x, y: float32) =
-  asUi(content).engine.handleMouseMove(x, y)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.handleMouseMove(x, y)
 
 proc handleScroll*(content: Content, x, y, dy: float32) =
   asUi(content).engine.handleScroll(x, y, dy)
@@ -92,43 +109,63 @@ proc handleHorizontalScroll*(content: Content, x, y, dx: float32): bool =
   asUi(content).engine.handleHorizontalScroll(x, y, dx)
 
 proc clickKey*(content: Content, key: string): bool =
-  asUi(content).engine.clickKey(key)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    result = u.engine.clickKey(key)
 
 proc handleKeyDown*(content: Content, key: string, modifiers: uint32 = 0) =
-  asUi(content).engine.handleKeyDown(key, modifiers)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.handleKeyDown(key, modifiers)
 
 proc handleKeyUp*(content: Content, key: string, modifiers: uint32 = 0) =
-  asUi(content).engine.handleKeyUp(key, modifiers)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.handleKeyUp(key, modifiers)
 
 proc copySelection*(content: Content) =
   asUi(content).engine.copySelection()
 
 proc cutSelection*(content: Content) =
-  asUi(content).engine.cutSelection()
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.cutSelection()
 
 proc paste*(content: Content) =
-  asUi(content).engine.paste()
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.paste()
 
 proc selectAll*(content: Content) =
   asUi(content).engine.selectAll()
 
 proc undo*(content: Content) =
-  asUi(content).engine.undo()
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.undo()
 
 proc redo*(content: Content) =
-  asUi(content).engine.redo()
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.redo()
 
 proc insertText*(content: Content, text: string,
                  replacement: TextRange = NoTextRange) =
-  asUi(content).engine.insertText(text, replacement)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.insertText(text, replacement)
 
 proc setMarkedText*(content: Content, text: string,
                     selected: TextRange = NoTextRange,
                     replacement: TextRange = NoTextRange) =
-  asUi(content).engine.setMarkedText(text, selected, replacement)
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.setMarkedText(text, selected, replacement)
 
 proc unmarkText*(content: Content) =
-  asUi(content).engine.unmarkText()
+  let u = asUi(content)
+  withTreeRuntime(u):
+    u.engine.unmarkText()
 
 proc hasMarkedText*(content: Content): bool =
   asUi(content).engine.hasMarkedText()
@@ -195,10 +232,11 @@ proc dispatchSemanticAction*(content: Content, nodeId, generation: uint32,
                              action: SemanticAction, text = "",
                              scrollDy = 0'f32): bool =
   let u = asUi(content)
-  if u.retainedTree != nil:
-    dispatchSemanticAction(u.retainedTree, nodeId, generation, action, text, scrollDy)
-  else:
-    dispatchSemanticAction(u.engine, nodeId, generation, action, text, scrollDy)
+  withTreeRuntime(u):
+    if u.retainedTree != nil:
+      result = dispatchSemanticAction(u.retainedTree, nodeId, generation, action, text, scrollDy)
+    else:
+      result = dispatchSemanticAction(u.engine, nodeId, generation, action, text, scrollDy)
 
 proc setTheme*(content: Content, theme: Theme) =
   let u = asUi(content)

@@ -152,6 +152,7 @@ proc divider*(): Element {.discardable.} =
   doAssert t != nil, "divider() must be called inside a retained uiView"
   let live = Node(kind: nkDivider, color: t.theme.colors[ptLine])
   let id = t.allocNode(rkWidget, live)
+  t.setBaseStyle(id, [textColor(ptLine)])
   t.attachToCurrentParent(id)
   Element(tree: t, id: id, gen: t.nodes[int(id)].gen)
 

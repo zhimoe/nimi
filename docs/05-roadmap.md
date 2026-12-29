@@ -46,7 +46,7 @@
 | **持久化与自更新** | ✅ Phase 1 完成 | `Document` 自动保存与崩溃恢复、`nimi/updater` Ed25519 验签全包更新与原子回滚已合入 |
 | **WebView / IPC 与安全** | 🟡 0.9 已稳固 | Phase 2：双向流控 `Channel[T]`、批处理、TS 变体联合、显式 `Session` 与声明式能力矩阵 |
 | **桌面系统能力** | 🟡 0.9 已稳固 | Phase 2：`Secrets/Keychain`、`Power`、`Network/Proxy`、拖放源、Wayland Portal 快捷键 |
-| **原生 UI、文本与无障碍** | 🟡 0.9 已稳固 | Phase 3：按 [默认样式规范](design-system/README.md) 统一组件主题与状态、O(K) 局部布局截断、显式状态机、三端无障碍、可变行高虚拟列表与 6 大高频控件 |
+| **原生 UI、文本与无障碍** | 🟡 Design System v0.2 已落地 | 已完成 [默认样式规范 v0.2](design-system/README.md)、基础与组合控件（`segmented`/`tabs`/`selectDropdown`/`accordion`/`modalDialog`/`toastBanner`/`card`/`alert`/`stepper` 等）与多分区 `design-gallery`；Phase 3 继续推进 O(K) 局部布局截断、显式状态机、三端无障碍、可变行高虚拟列表与 `Tree`/`SplitPane`/`Table` 虚拟化 |
 | **打包、签名与生态** | 🟡 0.9 已稳固 | Phase 4：正式证书签名/公证、干净机升级回滚验收、i18n 与官网多页文档 |
 
 ---

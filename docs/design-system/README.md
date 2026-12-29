@@ -1,12 +1,12 @@
 # Nimi Native UI 默认样式规范
 
-**v0.1 · 实现草案 · 2026-12-29**　适用于自绘桌面控件。以 Windows 和 macOS 为首批验收平台。本文定义目标效果，不代表现有 API 已支持这些能力。所有名称都是样式角色，可按 Nim 的命名习惯映射。
+**v0.2 · 统一桌面设计语言 · 2026-12-29**　面向 macOS / Windows / Linux 三端自绘原生桌面应用。定位为**克制、耐看、无违和的现代中性桌面风格**（收敛于 Arc-theme、macOS HIG、Windows Fluent 2 与 Linear 的审美公约数：冷中性 Slate/Zinc 层次、克制经典桌面蓝主操作、轻发丝边框配合 1px 微阴影、利落的 4/5/8/10px 桌面圆角、拒绝浮夸大圆角与荧光亮色），同时内置 `neutralLightTheme` / `neutralDarkTheme`（极简黑白灰）、`warmLightTheme` / `warmDarkTheme` 与 `highContrastTheme` 预设。
 
 [颜色](#颜色) · [尺寸与排版](#尺寸与排版) · [状态](#状态) · [基础组件](#基础组件) · [组合组件](#组合组件) · [绘制](#绘制) · [验收](#验收)
 
 ## 默认体验
 
-首次使用跟随系统明暗，标准密度，系统文字缩放，尊重高对比和减少动态效果设置。默认窗口用中性底色，内容面用实色，普通控件无阴影。一个操作区至多一个实心主按钮。选中、焦点、悬浮分别用标记、外环、底色表达。警告和错误同时提供图标与文字。
+首次使用跟随系统明暗，标准密度，系统文字缩放，尊重高对比和减少动态效果设置。默认窗口用中性冷灰底色，内容面用实色，普通交互控件通过**轻发丝边框 + 1px 极淡底部微阴影**建立触感（不依赖粗深灰线框）。一个操作区至多一个实心主按钮。选中、焦点、悬浮分别用标记、半透明柔光外环、底色表达。警告和错误同时提供图标与文字。
 
 实现时先解析主题和密度，再解析组件变体与状态，最后应用调用者显式覆盖。覆盖普通底色时同步定义对应前景和交互色。保留焦点、禁用和错误提示。默认值与显式传入的相同数值需能区分。基础绘图节点和自定义画布不自动套用按钮外观。
 
@@ -18,35 +18,38 @@
 
 |角色|浅色|深色|用途|
 |---|---|---|---|
-|canvas|#F7F8FA|#17181C|窗口|
-|sidebar|#F0F1F4|#1C1D22|侧栏、表头|
-|surface|#FFFFFF|#222329|内容、输入、弹层|
-|hover|#EBEDF2|#30323A|中性悬浮|
-|press|#DFE3EB|#3A3D47|中性按下|
-|text|#191B23|#F0F1F3|正文、标题|
-|muted|#515865|#BCC0CC|次要信息|
-|line|#DFE2E9|#393C46|装饰分隔线|
-|outline|#747B89|#9399A8|辨识控件所需边界|
-|accent|#4556CE|#9CA9FF|主操作、焦点、链接|
-|accentHover|#3949BA|#AFBAFF|主操作悬浮|
-|accentPress|#303FA2|#8C9AFF|主操作按下|
-|onAccent|#FFFFFF|#14162A|主操作前景、勾号|
-|selected|#E8ECFF|#303650|选中底色|
-|selectedHover|#DCE2FF|#394164|选中且悬浮|
-|danger|#B42332|#FF989F|错误、不可逆操作|
-|dangerHover|#A01B2A|#FFADB3|危险操作悬浮|
-|dangerPress|#881524|#F68A94|危险操作按下|
-|onDanger|#FFFFFF|#291418|危险按钮前景|
-|dangerSoft|#FDEBED|#41282F|错误提示底色|
-|warning|#854900|#FFCB79|警告|
-|warningSoft|#FFF2D9|#403320|警告底色|
-|success|#146742|#80DDAE|成功|
-|successSoft|#E4F6ED|#203B31|成功底色|
-|disabledBg|#ECEEF2|#2B2D34|禁用填充|
-|disabledFg|#777E8B|#9095A3|禁用前景|
-|scrim|#101321|#000000|遮罩，浅色 32%，深色 48%|
+|canvas|#F4F5F7|#181A1F|窗口底色|
+|sidebar|#ECEEF2|#1E2027|侧栏、表头|
+|surface|#FFFFFF|#23262E|内容、输入、弹层|
+|hover|#EFF1F5|#2D313B|中性悬浮|
+|press|#E4E7EE|#363B47|中性按下|
+|text|#181A20|#ECEEF2|正文、标题|
+|muted|#575E6E|#A2AAB9|次要信息、占位符|
+|line|#E4E7EE|#2E323C|装饰分隔线、卡片发丝边|
+|outline|#CDD2DC|#3E4452|控件轻边框（配合 1px 微阴影）|
+|track|#DDE1EA|#343946|开关、滑块、进度条未激活轨道|
+|accent|#2563EB|#2563EB|主按钮、选中指示、滑块已完成段|
+|accentHover|#1D4ED8|#316FF0|主操作悬浮|
+|accentPress|#1E40AF|#1D4ED8|主操作按下|
+|accentFg|#1D4ED8|#6BA6FF|画布/卡片上的链接与强调文字|
+|onAccent|#FFFFFF|#FFFFFF|主操作前景、勾号|
+|selected|#EBF2FF|#1D2C49|选中底色|
+|selectedHover|#DCE8FF|#25385C|选中且悬浮|
+|danger|#C92A2A|#C92A2A|危险实心按钮|
+|dangerHover|#B02222|#B52323|危险操作悬浮|
+|dangerPress|#961B1B|#9B1C1C|危险操作按下|
+|dangerFg|#C02424|#FF808A|错误文字、错误边框、危险标签前景|
+|onDanger|#FFFFFF|#FFFFFF|危险按钮前景|
+|dangerSoft|#FEF2F2|#3A1D22|错误提示与危险标签底色|
+|warning|#9A5B00|#F5B041|警告前景|
+|warningSoft|#FFF7ED|#3A2B14|警告底色|
+|success|#15703D|#4ADE80|成功前景|
+|successSoft|#ECFDF3|#173324|成功底色|
+|disabledBg|#ECEEF2|#282B34|禁用填充|
+|disabledFg|#8C93A3|#6B7285|禁用前景|
+|scrim|#0F172A|#000000|遮罩，浅色 32%，深色 48%|
 
-正文目标对比度 ≥ 4.5∶1，核心图形、焦点和必要边界 ≥ 3∶1。按实际相邻颜色检查。line 仅用于装饰。选中行文字用 text，强调色用于标记。高对比模式优先采用系统窗口、文本、突出显示及对应前景色，关闭半透明装饰，边界和焦点用实线，失去阴影后仍需辨识弹层。
+所有文本前景/背景组合均满足 WCAG AA ≥ 4.5∶1（其中深色模式把实心主按钮/危险按钮底色 `accent`/`danger` 与浅字 `onAccent`/`onDanger`、和深面可读前景 `accentFg`/`dangerFg` 分离，避免暗色按钮泛粉发白）。普通模式下 `outline` / `track` 采用克制中性灰配 1px 极淡微阴影保证现代质感；高对比模式（`highContrastTheme`）关闭所有阴影与半透明装饰，全部边框与焦点切换为高对比实线。
 
 ## 尺寸与排版
 
@@ -75,7 +78,7 @@
 |面板内距|20|16|
 |页面边距|24|16|
 
-圆角按用途取值。复选框 4，按钮和输入 6，菜单和面板 8，对话框 12，胶囊为高度的一半。禁止根据当前高度自动切换圆角档位。图标默认 16，辅助图标 14，页面图标 20。统一 16 单位画布，默认描边 1.5，圆端圆角，图形视觉居中，命中区域独立计算。
+圆角按用途固定，保持桌面工具的利落克制：复选框与徽章 `4`，按钮与输入框 `5`，菜单与面板 `8`，对话框 `10`，开关轨道为高度一半。禁止使用过大的 12–16px 气泡圆角，禁止根据当前高度自动切换圆角档位。图标默认 16，辅助图标 14，页面图标 20。macOS 默认使用系统 UI 字体 SF Pro（`CTFontCreateUIFontForLanguage`），Windows 使用 Segoe UI，Linux 跟随系统 Sans。
 
 文字缩放 s 仅乘一次。行盒 L 取向上取整的 max(规范行高 × s, 实际字体上伸 + 下伸 + 行间隙)。单行控件高度取 max(H, L + H − 20, 图标高 + 8)，表格行同理把 H 换成 R。多行按行盒累加。固定高度不足时优先扩高，再换行或滚动。禁用缩小字体适配容器的做法。
 
@@ -87,7 +90,7 @@
 2. busy 保持尺寸、焦点及原有变体，屏蔽重复提交，原图标换 16 的进度指示。无图标且宽度不足时用居中指示替换文字，保留可访问名称。
 3. checked 或 selected 决定持久底色和标记。瞬时反馈优先级为按下、悬浮、静止。选中项悬浮和按下用 selectedHover，按下再加内侧 1px accent 标记。
 4. invalid 用 danger 边框和下方错误说明，覆盖普通边框。只读字段仍可聚焦、选择、复制，底色 canvas，文字 text。
-5. 键盘焦点用距外框 2 的 2px accent 外环，外圆角为组件圆角 + 4。错误边框同时保留。滚动容器预留 4 或改画内环。鼠标点入输入框也显示聚焦边框。窗口失焦时隐藏外环，保留选择。
+5. 键盘焦点（`:focus-visible`）采用贴合控件外沿的 `3px` 半透明柔光外环（浅色 `accent @ 28%`，深色 `accentFg @ 38%`，高对比模式实色）配 `1px` `accent` 边框；鼠标点击按钮/复选框/开关不弹出外环，鼠标点入输入框显示 `accent` 聚焦边框。错误边框同时保留。窗口失焦时隐藏外环，保留选择。
 
 鼠标按下捕获，移出取消按下态，移回恢复，仅在控件内释放触发一次。拖动类控件持续更新直至释放。Tab 按阅读顺序移动，Shift+Tab 反向。仅对适用的控件启用状态。提供名称、角色、值、禁用、选中和错误语义，纯装饰图标不重复朗读。
 
@@ -125,7 +128,7 @@
 |Radio|直径 16|surface + outline|accent 底，直径 6 的 onAccent 圆点|
 |Switch|轨道 32 × 18，圆钮 14，内距 2|outline 底，圆钮靠左|accent 底，圆钮靠右|
 
-半选复选框用开启底色和 8 × 2 横杠，点击转为全选。勾号在 16 画布上经过 (4,8)、(7,11)、(12,5.5)。未选框悬浮和按下分别用 hover 和 press，边框 accent。开启时沿用主按钮色阶。开关圆钮两态均用 onAccent，关闭悬浮和按下轨道用 muted 和 text。禁用开关用 disabledBg 轨道与 disabledFg 圆钮。
+半选复选框用开启底色和 8 × 2 横杠，点击转为全选。勾号在 GPU 渲染后端统一采用居中字形（`✓`，避免发出 `opPolygon` 导致 Metal/D3D11/Vulkan 退回 CPU 路径造成文本基线跳变）。未选框悬浮和按下分别用 hover 和 press，边框 accent。开启时沿用主按钮色阶。开关圆钮两态均用 onAccent，关闭悬浮和按下轨道用 muted 和 text。禁用开关用 disabledBg 轨道与 disabledFg 圆钮。
 
 ### Slider / Progress
 
@@ -146,7 +149,7 @@
 |---|---|---|
 |Select|沿用单行框，右侧 16 箭头，间隔 8|打开用聚焦边框，菜单至少同宽，选中项带勾|
 |Menu|surface、line 边框、圆角 8、内距 4，项高 H，左右 8|悬浮 hover，快捷键 muted，方向键导航，Enter 确认，Esc 返回|
-|Segmented|sidebar 底，内距 2，圆角 8，子项高 H−4，左右 12|当前项 surface + outline，圆角 6，方向键切换|
+|Segmented|sidebar 底，内距 2，圆角 7，子项高 H−6，左右 12|当前项 surface + outline（高对比用 selected），圆角 5，点击/方向键切换|
 |Tabs|高 R，左右 12，间隔 4|当前项 text + 底部 2 accent，其他 muted，悬浮 hover|
 |Sidebar|首选宽 200，范围 168–280，内距 8，行高 R|当前项 selected + 左侧 3 accent 条，图标 16，计数右对齐|
 |Toolbar|左右 16，间隔 8，垂直居中|相关操作相邻，弹性空白分隔主次，溢出收入菜单|
@@ -171,7 +174,7 @@
 
 层级从低到高为页面、固定工具栏、当前模态遮罩、模态内容、所属菜单、提示。新模态打开时关闭旧菜单。菜单阴影用黑色 12% / 28%，偏移 (0,4)，模糊 12。对话框和抽屉用黑色 16% / 36%，偏移 (0,12)，模糊 32，扩展均为 0。无法绘制阴影时使用 outline 边框。
 
-对话框首选宽 420，圆角 12，内距 24。右抽屉首选宽 440，贴边直角，内距 20。距窗口边界至少 16，抽屉贴边方向除外。窄于 480 时抽屉可全屏。标题和底栏固定，中间独立滚动。按钮间距 8，顺序跟随平台惯例。首次聚焦主要输入框，破坏性确认优先聚焦取消。限制焦点在顶层模态内，关闭后还原。Esc 从最内层退出，有未保存内容时先询问。
+对话框首选宽 420，圆角 10，内距 24。右抽屉首选宽 440，贴边直角，内距 20。距窗口边界至少 16，抽屉贴边方向除外。窄于 480 时抽屉可全屏。标题和底栏固定，中间独立滚动。按钮间距 8，顺序跟随平台惯例。首次聚焦主要输入框，破坏性确认优先聚焦取消。限制焦点在顶层模态内，关闭后还原。Esc 从最内层退出，有未保存内容时先询问。
 
 ## 绘制
 
@@ -203,4 +206,11 @@
 
 **交付顺序**　先实现主题、文字度量、状态解析和焦点环，再完成 Button、TextInput、Checkbox 的全状态样例。通过后扩展其他基础组件与组合组件。每次变更默认值同时更新本文、色彩检查和对应截图。新增颜色角色需写明相邻背景。
 
-在本目录运行 `python3 check_contrast.py` 检查表中指定配色。脚本只校验不透明色对，不覆盖实际渲染、系统高对比或自定义主题。
+## 实现索引与验证
+
+- **主题与度量**：[`src/nimi/style/theme.nim`](../../src/nimi/style/theme.nim)（30 色阶 token、Light / Dark / Neutral / Warm / High Contrast 预设）、[`src/nimi/style/tokens.nim`](../../src/nimi/style/tokens.nim)（标准/紧凑密度、7 级排版、固定圆角与焦点环常量）。
+- **基础控件与绘制**：[`src/nimi/ui/paint_controls.nim`](../../src/nimi/ui/paint_controls.nim)（全 GPU 原生绘制 + 1px 微阴影 + `:focus-visible` 3px 柔光外环）、[`src/nimi/ui/retained_controls.nim`](../../src/nimi/ui/retained_controls.nim)（5 按钮变体、`iconButton`、`radio`/`radioOption`、`searchField`、`progressIndeterminate`、`badge`、排版助手）。
+- **组合组件**：[`src/nimi/ui/retained_composites.nim`](../../src/nimi/ui/retained_composites.nim)（`card`、`alert`、`formField`、`stepper`、`avatar`、`kbd`、`emptyState`、`segmented`、`tabs`、`sidebarItem`、`accordion`、`selectDropdown`、`overlayLayer`、`modalDialog`、`toastBanner`）。
+- **交互展厅与自动化测试**：[`examples/design-gallery/main.nim`](../../examples/design-gallery/main.nim)、[`tests/test_design_system.nim`](../../tests/test_design_system.nim)。
+
+在本目录运行 `python3 check_contrast.py` 检查表中全部 56 组色对对比度（WCAG AA ≥ 4.5∶1）。脚本只校验不透明色对，运行时渲染与控件回归由 `./scripts/test.sh test_design_system` 覆盖。

@@ -7,6 +7,7 @@
 | 示例 | 验证内容 |
 |---|---|
 | [hello](hello) | 三平台 WebView、类型化 IPC、可信页面 preload、链接和下载策略 |
+| [design-gallery](design-gallery) | Native UI Design System v0.2 多分区组件展厅：4 主题、2 密度、全部基础与组合组件、数据表格与设置工作台 |
 | [counter-native](counter-native) | 原生 UI、布局、键鼠、Tester |
 | [form-native](form-native) | TextInput/TextArea、菜单、对话框和原生 IME |
 | [widgets-native](widgets-native) | Checkbox、Switch、Slider、Progress、Image、ScrollView |

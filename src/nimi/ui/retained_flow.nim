@@ -55,6 +55,11 @@ proc show*(cond: Signal[bool],
            elseBody: proc() {.closure.} = nil) =
   show(proc(): bool = cond.get(), thenBody, elseBody)
 
+proc show*(cond: Memo[bool],
+           thenBody: proc() {.closure.},
+           elseBody: proc() {.closure.} = nil) =
+  show(proc(): bool = cond.get(), thenBody, elseBody)
+
 proc forEach*[T, K](source: proc(): seq[T] {.closure.},
                     keyFn: proc(item: T): K {.closure.},
                     rowBody: proc(item: T) {.closure.}) =

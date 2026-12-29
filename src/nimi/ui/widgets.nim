@@ -249,10 +249,10 @@ proc badge*(c: Context, label: string, tone: BadgeTone = btNeutral): Node {.disc
   let metrics = effectiveMetrics(c.engine)
   let (bgTok, fgTok) = case tone
     of btNeutral: (ptSidebar, ptMuted)
-    of btAccent:  (ptSelected, ptAccent)
+    of btAccent:  (ptSelected, ptAccentFg)
     of btSuccess: (ptSuccessSoft, ptSuccess)
     of btWarning: (ptWarningSoft, ptWarning)
-    of btDanger:  (ptDangerSoft, ptDanger)
+    of btDanger:  (ptDangerSoft, ptDangerFg)
   let box = addNode(c, Node(
     kind: nkRow,
     fixedH: BadgeHeight,
@@ -260,7 +260,10 @@ proc badge*(c: Context, label: string, tone: BadgeTone = btNeutral): Node {.disc
     radius: RadiusBadge,
     center: true,
     bg: theme.colors[bgTok],
+    borderWidth: 1.0'f32,
+    borderColor: theme.colors[ptLine],
     hasExplicitBg: true,
+    hasExplicitBorder: true,
     hasExplicitRadius: true,
   ))
   let prev = c.parent

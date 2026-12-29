@@ -13,7 +13,7 @@
 ## 桌面基建与文档
 
 - 系统级 **Secrets / Keychain**、**Power**（电源/休眠抑制）、**Network / Proxy** 状态感知。
-- Document 完整闭环：Autosave 定时器、崩溃恢复副本、最近文档列表、冲突 diff UI。
+- Document 后续增强：定时 Autosave 策略、最近文档列表、冲突 diff UI（`.nimi-recovery` 自动保存与崩溃恢复副本已落地）。
 - 作为拖放源（Drag Source）能力。
 
 ## 原生 UI 与渲染
@@ -21,7 +21,7 @@
 - 内核深化（已落地 `nimi/reactive` 细粒度信号图、`nimi/style` 样式即数据、`nimi/ui/retained` 扁平保留树 + Scene 子树重放 + `Tester` 诊断）：后续补齐 tight-dirty 固定尺寸局部布局截断、Flexbox `flex-shrink`/`flex-wrap`/`zIndex` 与锚点定位，并逐步将 `examples/environment` 迁移到保留式信号 API。
 - 文本管线：Rope / Piece Table 缓冲、平台原生段落命中（CoreText/DirectWrite/Pango `xy_to_index`）、Undo 合并与基础 Bidi/RTL。
 - [0.9 验收记录](0.9-execution.md) 已覆盖默认 GPU、图文比对和窗口局部提交。后续补齐显式帧节奏控制、硬件矩阵及旋转和多边形加速。
-- 高频控件：List/Table/Tree/Grid/Tabs/Select/Radio、日期/时间/颜色选择、Combobox/Autocomplete、Tooltip/Popover/Modal/Toast、SplitPane、可变行高虚拟列表、属性过渡动画。
+- 高频控件后续扩展（已落地 `Radio`/`Badge`/`SearchField`/`Card`/`Alert`/`FormField`/`Stepper`/`Segmented`/`Tabs`/`SidebarItem`/`Accordion`/`SelectDropdown`/`ModalDialog`/`ToastBanner`）：虚拟化 `Table`/`Tree`/`Grid`、日期/时间/颜色选择、`Combobox/Autocomplete`、`Tooltip/Popover`、`SplitPane`、可变行高虚拟列表、属性过渡动画。
 - 富文本/代码编辑器、Markdown 渲染、图表与视频组件（长线）。
 - 无障碍（`NSAccessibility` / `UIAutomation` / `AT-SPI`）。
 - 真实输入法矩阵（拼音、双拼、日文、韩文）与候选窗人工验收。
@@ -29,9 +29,9 @@
 ## 工具链、发布与示例
 
 - 完善 `nimi init` 独立前端工程模板与前端静态资源热刷新。
-- 自动更新（Ed25519 manifest / delta 签名校验、回滚与更新窗口）。
+- 自动更新后续增强：差分 delta 更新、签名证书轮换与内置更新进度 UI（Opt-in `nimi/updater` Ed25519 全包验签与原子替换回滚已落地）。
 - 生产证书复核 macOS 公证与 Windows 代码签名，补齐干净环境升级与回滚验收；Linux 扩展 PKGBUILD / AppImage，支持 DMG 自定义布局。
-- 兼容 `MYGO_AUTOMATION` 自动化 Socket、真实 GUI E2E 与输入延迟/内存/帧率回归基准。
+- 真实 GUI E2E 与输入延迟/内存/帧率回归基准（统一只读语义快照与 `-d:nimiAutomation` 实窗控制通道已落地）。
 - 示例深化：Nimi Notes（SQLite/FTS、多窗口、TS 接入打包）、Music（缓存淘汰 UI、流式播放、真实 Subsonic 账号与媒体键验收）。
 - i18n：locale 匹配、ICU/CLDR 复数/日期/数字、类型化消息目录生成。
 - 官网：多页文档与站内搜索、Windows/Linux 与浅色主题截图、Pages 构建前链接与 HTML 校验。

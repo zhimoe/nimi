@@ -1,8 +1,14 @@
-## Semantic color palette, light/dark/high-contrast themes, and type-safe StyleColor.
+## Semantic color palette, light/dark/neutral/high-contrast themes, and type-safe StyleColor.
 ##
-## Implements the 27 opaque sRGB color roles defined in `docs/design-system/README.md`
-## (verified against WCAG AA >= 4.5:1 for text and >= 3:1 for controls/focus).
-## Legacy `PaletteToken` names remain available as compile-time aliases.
+## Implements `docs/design-system/README.md` (v0.2):
+## - Neutral Slate/Zinc foundation with restrained classic Desktop Blue accent
+##   (universally pleasing across macOS, Windows, and Linux — inspired by Arc-theme,
+##   macOS HIG, Fluent 2, and Linear; zero neon greens or heavy wireframe borders).
+## - Separates filled accent/danger surfaces (`ptAccent`/`ptDanger` + white text)
+##   from surface-readable foregrounds (`ptAccentFg`/`ptDangerFg`) so both light
+##   and dark themes satisfy WCAG AA >= 4.5:1 without washed-out dark buttons.
+## - Ships optional `neutralLightTheme`/`neutralDarkTheme` (monochrome graphite),
+##   `warmLightTheme`/`warmDarkTheme`, and `highContrastTheme`.
 
 import std/[math, strutils]
 import ../scene/scene
@@ -28,15 +34,18 @@ type
     ptMuted
     ptLine
     ptOutline
+    ptTrack
     ptAccent
     ptAccentHover
     ptAccentPress
+    ptAccentFg
     ptOnAccent
     ptSelected
     ptSelectedHover
     ptDanger
     ptDangerHover
     ptDangerPress
+    ptDangerFg
     ptOnDanger
     ptDangerSoft
     ptWarning
@@ -158,79 +167,122 @@ proc contrastRatio*(a, b: Color): float64 =
   (hi + 0.05) / (lo + 0.05)
 
 proc lightTheme*(): Theme =
-  ## Default Nimi Native UI light palette (docs/design-system/README.md).
+  ## Default Nimi Native UI light palette (v0.2 Desktop Blue + Neutral Slate).
   Theme(
     dark: false,
     highContrast: false,
     colors: [
-      ptCanvas:        hexColor("#F7F8FA"),
-      ptSidebar:       hexColor("#F0F1F4"),
+      ptCanvas:        hexColor("#F4F5F7"),
+      ptSidebar:       hexColor("#ECEEF2"),
       ptSurface:       hexColor("#FFFFFF"),
-      ptHover:         hexColor("#EBEDF2"),
-      ptPress:         hexColor("#DFE3EB"),
-      ptText:          hexColor("#191B23"),
-      ptMuted:         hexColor("#515865"),
-      ptLine:          hexColor("#DFE2E9"),
-      ptOutline:       hexColor("#747B89"),
-      ptAccent:        hexColor("#4556CE"),
-      ptAccentHover:   hexColor("#3949BA"),
-      ptAccentPress:   hexColor("#303FA2"),
+      ptHover:         hexColor("#EFF1F5"),
+      ptPress:         hexColor("#E4E7EE"),
+      ptText:          hexColor("#181A20"),
+      ptMuted:         hexColor("#575E6E"),
+      ptLine:          hexColor("#E4E7EE"),
+      ptOutline:       hexColor("#CDD2DC"),
+      ptTrack:         hexColor("#DDE1EA"),
+      ptAccent:        hexColor("#2563EB"),
+      ptAccentHover:   hexColor("#1D4ED8"),
+      ptAccentPress:   hexColor("#1E40AF"),
+      ptAccentFg:      hexColor("#1D4ED8"),
       ptOnAccent:      hexColor("#FFFFFF"),
-      ptSelected:      hexColor("#E8ECFF"),
-      ptSelectedHover: hexColor("#DCE2FF"),
-      ptDanger:        hexColor("#B42332"),
-      ptDangerHover:   hexColor("#A01B2A"),
-      ptDangerPress:   hexColor("#881524"),
+      ptSelected:      hexColor("#EBF2FF"),
+      ptSelectedHover: hexColor("#DCE8FF"),
+      ptDanger:        hexColor("#C92A2A"),
+      ptDangerHover:   hexColor("#B02222"),
+      ptDangerPress:   hexColor("#961B1B"),
+      ptDangerFg:      hexColor("#C02424"),
       ptOnDanger:      hexColor("#FFFFFF"),
-      ptDangerSoft:    hexColor("#FDEBED"),
-      ptWarning:       hexColor("#854900"),
-      ptWarningSoft:   hexColor("#FFF2D9"),
-      ptSuccess:       hexColor("#146742"),
-      ptSuccessSoft:   hexColor("#E4F6ED"),
+      ptDangerSoft:    hexColor("#FEF2F2"),
+      ptWarning:       hexColor("#9A5B00"),
+      ptWarningSoft:   hexColor("#FFF7ED"),
+      ptSuccess:       hexColor("#15703D"),
+      ptSuccessSoft:   hexColor("#ECFDF3"),
       ptDisabledBg:    hexColor("#ECEEF2"),
-      ptDisabledFg:    hexColor("#777E8B"),
-      ptScrim:         hexColor("#101321"),
+      ptDisabledFg:    hexColor("#8C93A3"),
+      ptScrim:         hexColor("#0F172A"),
     ]
   )
 
 proc darkTheme*(): Theme =
-  ## Default Nimi Native UI dark palette (docs/design-system/README.md).
+  ## Default Nimi Native UI dark palette (v0.2 Arc-Dark / macOS Slate + Desktop Blue).
   Theme(
     dark: true,
     highContrast: false,
     colors: [
-      ptCanvas:        hexColor("#17181C"),
-      ptSidebar:       hexColor("#1C1D22"),
-      ptSurface:       hexColor("#222329"),
-      ptHover:         hexColor("#30323A"),
-      ptPress:         hexColor("#3A3D47"),
-      ptText:          hexColor("#F0F1F3"),
-      ptMuted:         hexColor("#BCC0CC"),
-      ptLine:          hexColor("#393C46"),
-      ptOutline:       hexColor("#9399A8"),
-      ptAccent:        hexColor("#9CA9FF"),
-      ptAccentHover:   hexColor("#AFBAFF"),
-      ptAccentPress:   hexColor("#8C9AFF"),
-      ptOnAccent:      hexColor("#14162A"),
-      ptSelected:      hexColor("#303650"),
-      ptSelectedHover: hexColor("#394164"),
-      ptDanger:        hexColor("#FF989F"),
-      ptDangerHover:   hexColor("#FFADB3"),
-      ptDangerPress:   hexColor("#F68A94"),
-      ptOnDanger:      hexColor("#291418"),
-      ptDangerSoft:    hexColor("#41282F"),
-      ptWarning:       hexColor("#FFCB79"),
-      ptWarningSoft:   hexColor("#403320"),
-      ptSuccess:       hexColor("#80DDAE"),
-      ptSuccessSoft:   hexColor("#203B31"),
-      ptDisabledBg:    hexColor("#2B2D34"),
-      ptDisabledFg:    hexColor("#9095A3"),
+      ptCanvas:        hexColor("#181A1F"),
+      ptSidebar:       hexColor("#1E2027"),
+      ptSurface:       hexColor("#23262E"),
+      ptHover:         hexColor("#2D313B"),
+      ptPress:         hexColor("#363B47"),
+      ptText:          hexColor("#ECEEF2"),
+      ptMuted:         hexColor("#A2AAB9"),
+      ptLine:          hexColor("#2E323C"),
+      ptOutline:       hexColor("#3E4452"),
+      ptTrack:         hexColor("#343946"),
+      ptAccent:        hexColor("#2563EB"),
+      ptAccentHover:   hexColor("#316FF0"),
+      ptAccentPress:   hexColor("#1D4ED8"),
+      ptAccentFg:      hexColor("#6BA6FF"),
+      ptOnAccent:      hexColor("#FFFFFF"),
+      ptSelected:      hexColor("#1D2C49"),
+      ptSelectedHover: hexColor("#25385C"),
+      ptDanger:        hexColor("#C92A2A"),
+      ptDangerHover:   hexColor("#B52323"),
+      ptDangerPress:   hexColor("#9B1C1C"),
+      ptDangerFg:      hexColor("#FF808A"),
+      ptOnDanger:      hexColor("#FFFFFF"),
+      ptDangerSoft:    hexColor("#3A1D22"),
+      ptWarning:       hexColor("#F5B041"),
+      ptWarningSoft:   hexColor("#3A2B14"),
+      ptSuccess:       hexColor("#4ADE80"),
+      ptSuccessSoft:   hexColor("#173324"),
+      ptDisabledBg:    hexColor("#282B34"),
+      ptDisabledFg:    hexColor("#6B7285"),
       ptScrim:         hexColor("#000000"),
     ]
   )
 
+proc neutralLightTheme*(): Theme =
+  ## Optional monochrome Neutral/Zinc light preset (inspired by shadcn/ui).
+  result = lightTheme()
+  result.colors[ptCanvas]        = hexColor("#FAFAFA")
+  result.colors[ptSidebar]       = hexColor("#F4F4F5")
+  result.colors[ptHover]         = hexColor("#F4F4F5")
+  result.colors[ptPress]         = hexColor("#E4E4E7")
+  result.colors[ptLine]          = hexColor("#E4E4E7")
+  result.colors[ptOutline]       = hexColor("#D4D4D8")
+  result.colors[ptTrack]         = hexColor("#E4E4E7")
+  result.colors[ptAccent]        = hexColor("#18181B")
+  result.colors[ptAccentHover]   = hexColor("#27272A")
+  result.colors[ptAccentPress]   = hexColor("#09090B")
+  result.colors[ptAccentFg]      = hexColor("#18181B")
+  result.colors[ptOnAccent]      = hexColor("#FAFAFA")
+  result.colors[ptSelected]      = hexColor("#F4F4F5")
+  result.colors[ptSelectedHover] = hexColor("#E4E4E7")
+
+proc neutralDarkTheme*(): Theme =
+  ## Optional monochrome Neutral/Zinc dark preset.
+  result = darkTheme()
+  result.colors[ptCanvas]        = hexColor("#141417")
+  result.colors[ptSidebar]       = hexColor("#18181B")
+  result.colors[ptSurface]       = hexColor("#1F1F23")
+  result.colors[ptHover]         = hexColor("#27272A")
+  result.colors[ptPress]         = hexColor("#323238")
+  result.colors[ptLine]          = hexColor("#2B2B31")
+  result.colors[ptOutline]       = hexColor("#3F3F46")
+  result.colors[ptTrack]         = hexColor("#34343B")
+  result.colors[ptAccent]        = hexColor("#ECECEE")
+  result.colors[ptAccentHover]   = hexColor("#FFFFFF")
+  result.colors[ptAccentPress]   = hexColor("#D4D4D8")
+  result.colors[ptAccentFg]      = hexColor("#F4F4F5")
+  result.colors[ptOnAccent]      = hexColor("#18181B")
+  result.colors[ptSelected]      = hexColor("#27272E")
+  result.colors[ptSelectedHover] = hexColor("#32323A")
+
 proc highContrastTheme*(dark: bool = false): Theme =
-  ## High-contrast accessible palette: solid boundaries, no translucent chrome.
+  ## High-contrast accessible palette: solid boundaries, zero translucent chrome.
   let bg = if dark: hexColor("#000000") else: hexColor("#FFFFFF")
   let fg = if dark: hexColor("#FFFFFF") else: hexColor("#000000")
   let accent = if dark: hexColor("#FFFF00") else: hexColor("#0000A0")
@@ -256,15 +308,18 @@ proc highContrastTheme*(dark: bool = false): Theme =
       ptMuted:         fg,
       ptLine:          fg,
       ptOutline:       fg,
+      ptTrack:         fg,
       ptAccent:        accent,
       ptAccentHover:   accent,
       ptAccentPress:   accent,
+      ptAccentFg:      accent,
       ptOnAccent:      onAcc,
       ptSelected:      selBg,
       ptSelectedHover: selBg,
       ptDanger:        danger,
       ptDangerHover:   danger,
       ptDangerPress:   danger,
+      ptDangerFg:      danger,
       ptOnDanger:      onAcc,
       ptDangerSoft:    bg,
       ptWarning:       warn,
@@ -288,10 +343,12 @@ proc warmLightTheme*(): Theme =
   result.colors[ptText]          = hexColor("#211E1B")
   result.colors[ptMuted]         = hexColor("#5F5953")
   result.colors[ptLine]          = hexColor("#E6E1D9")
-  result.colors[ptOutline]       = hexColor("#827B73")
+  result.colors[ptOutline]       = hexColor("#D5CEC4")
+  result.colors[ptTrack]         = hexColor("#E3DDD4")
   result.colors[ptAccent]        = hexColor("#A33E23")
   result.colors[ptAccentHover]   = hexColor("#842E19")
   result.colors[ptAccentPress]   = hexColor("#6E2413")
+  result.colors[ptAccentFg]      = hexColor("#A33E23")
   result.colors[ptOnAccent]      = hexColor("#FFFFFF")
   result.colors[ptSelected]      = hexColor("#F9E9E0")
   result.colors[ptSelectedHover] = hexColor("#F2D9CC")
@@ -307,11 +364,13 @@ proc warmDarkTheme*(): Theme =
   result.colors[ptText]          = hexColor("#EEE8DF")
   result.colors[ptMuted]         = hexColor("#BDB4AA")
   result.colors[ptLine]          = hexColor("#38322D")
-  result.colors[ptOutline]       = hexColor("#9E958B")
-  result.colors[ptAccent]        = hexColor("#E38462")
-  result.colors[ptAccentHover]   = hexColor("#ED9A7C")
-  result.colors[ptAccentPress]   = hexColor("#D47250")
-  result.colors[ptOnAccent]      = hexColor("#1A1715")
+  result.colors[ptOutline]       = hexColor("#4C453F")
+  result.colors[ptTrack]         = hexColor("#3D3732")
+  result.colors[ptAccent]        = hexColor("#C24D2C")
+  result.colors[ptAccentHover]   = hexColor("#D45B38")
+  result.colors[ptAccentPress]   = hexColor("#A33E23")
+  result.colors[ptAccentFg]      = hexColor("#F09A7B")
+  result.colors[ptOnAccent]      = hexColor("#FFFFFF")
   result.colors[ptSelected]      = hexColor("#422A22")
   result.colors[ptSelectedHover] = hexColor("#50342A")
 
@@ -331,8 +390,27 @@ proc themeFor*(mode: ThemeMode, systemDark: bool,
   else:
     lightTheme()
 
+proc focusHaloColor*(t: Theme): Color {.inline.} =
+  ## Soft macOS-style translucent outer focus halo (opaque in high contrast).
+  let c = if t.dark: t.colors[ptAccentFg] else: t.colors[ptAccent]
+  if t.highContrast:
+    rgba(c.r, c.g, c.b, 1.0'f32)
+  elif t.dark:
+    rgba(c.r, c.g, c.b, 0.38'f32)
+  else:
+    rgba(c.r, c.g, c.b, 0.28'f32)
+
+proc controlShadowColor*(t: Theme): Color {.inline.} =
+  ## Crisp 1px subtle drop shadow for elevated solid controls (disabled in HC).
+  if t.highContrast:
+    rgba(0, 0, 0, 0)
+  elif t.dark:
+    rgba(0, 0, 0, 0.28'f32)
+  else:
+    rgba(0.06'f32, 0.09'f32, 0.16'f32, 0.06'f32)
+
 proc scrimColor*(t: Theme): Color {.inline.} =
-  ## Modal backdrop scrim with spec alpha (32% light, 48% dark, opaque in high contrast).
+  ## Modal backdrop scrim with spec alpha (32% light, 48% dark, opaque in HC).
   let c = t.colors[ptScrim]
   if t.highContrast:
     rgba(c.r, c.g, c.b, 0.85'f32)

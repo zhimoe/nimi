@@ -1,10 +1,10 @@
-## Theme-aware painting for Nimi Native UI default controls.
+## Theme-aware painting for Nimi Native UI default controls (v0.2).
 ##
-## Implements the visual rules of `docs/design-system/README.md` (v0.1):
-## - 2px outer focus ring offset 2px outside control border (outer radius = r + 4)
-## - 1px rounded inner borders via Scene `roundedStroke`
-## - Layered state resolution: disabled / busy / selected / invalid / hover / press
-## - Zero hardcoded light-mode RGB values: works cleanly in Light, Dark, and HighContrast.
+## Implements `docs/design-system/README.md` (v0.2):
+## - Soft neutral borders (`ptOutline`) + subtle 1px control shadow (no dark wireframes)
+## - Translucent 3px macOS-style keyboard focus halo + 1px accent inner border
+## - 100% GPU-compatible primitives (zero `opPolygon` CPU fallbacks)
+## - Clean Light, Dark, Neutral, Warm, and HighContrast appearance.
 
 import std/unicode
 
@@ -34,23 +34,28 @@ proc paintInnerBorder*(s: var Scene, r: Rect, color: Color,
          w: max(0.0'f32, r.w - width), h: max(0.0'f32, r.h - width)),
     color, width, max(0.0'f32, radius - half))
 
+proc paintControlShadow*(s: var Scene, r: Rect, radius: float32, theme: Theme) =
+  let sh = theme.controlShadowColor()
+  if sh.a > 0:
+    s.dropShadow(r, sh, Point(x: 0.0'f32, y: 1.0'f32), 2.0'f32, radius)
+
 proc paintFocusRing*(n: Node, c: Context, radius: float32 = RadiusControl) =
-  ## Draw a 2px `accent` outer focus ring 2px outside the control border
-  ## (outer radius = radius + 4). Shown only for keyboard focus (`focusVisible`)
-  ## and hidden when disabled or window is unfocused.
+  ## Draw a macOS-style translucent 3px outer focus halo + crisp 1px accent edge.
+  ## Shown only for keyboard focus (`focusVisible`); hidden when disabled or unfocused.
   if c.engine == nil or n.disabled or not isWindowFocused(c.engine) or
       not c.engine.focusVisible:
     return
   if c.engine.focusedKey.len == 0 or c.engine.focusedKey != n.key:
     return
   let theme = effectiveTheme(c.engine)
-  let ringColor = if n.accent.a > 0: n.accent else: theme.colors[ptAccent]
-  # Centerline of a 2px stroke at offset 2px -> inset = offset + width/2 = 3px.
-  let inset = FocusRingOffset + FocusRingWidth * 0.5'f32
+  let halo = if n.accent.a > 0: rgba(n.accent.r, n.accent.g, n.accent.b, 0.32'f32)
+             else: theme.focusHaloColor()
+  let half = FocusRingWidth * 0.5'f32
+  let outset = FocusRingOffset + half
   c.scene.roundedStroke(
-    Rect(x: n.x - inset, y: n.y - inset,
-         w: n.w + inset * 2.0'f32, h: n.h + inset * 2.0'f32),
-    ringColor, FocusRingWidth, radius + inset)
+    Rect(x: n.x - outset, y: n.y - outset,
+         w: n.w + outset * 2.0'f32, h: n.h + outset * 2.0'f32),
+    halo, FocusRingWidth, radius + outset)
 
 proc isHovered(n: Node, c: Context): bool {.inline.} =
   not n.disabled and c.engine != nil and n.key.len > 0 and c.engine.hoveredKey == n.key
@@ -65,12 +70,16 @@ proc paintButton*(n: Node, c: Context) =
           else: RadiusControl
   let hovered = isHovered(n, c)
   let pressed = isPressed(n, c) and not n.busy
+  let keyFocused = c.engine != nil and c.engine.focusVisible and
+                   isWindowFocused(c.engine) and c.engine.focusedKey == n.key and
+                   not n.disabled
 
   var bg = rgba(0, 0, 0, 0)
   var fg = theme.colors[ptText]
   var borderCol = rgba(0, 0, 0, 0)
   var borderW = 0.0'f32
   var drawUnderline = false
+  var withShadow = false
 
   if n.disabled:
     fg = theme.colors[ptDisabledFg]
@@ -78,7 +87,7 @@ proc paintButton*(n: Node, c: Context) =
     of bvPrimary, bvSecondary, bvDanger:
       bg = theme.colors[ptDisabledBg]
       if n.buttonVariant == bvSecondary or theme.highContrast:
-        borderCol = theme.colors[ptDisabledFg]
+        borderCol = theme.colors[ptLine]
         borderW = 1.0'f32
     of bvGhost, bvLink:
       bg = rgba(0, 0, 0, 0)
@@ -89,6 +98,7 @@ proc paintButton*(n: Node, c: Context) =
            elif hovered: theme.colors[ptAccentHover]
            else: theme.colors[ptAccent]
       fg = theme.colors[ptOnAccent]
+      withShadow = not pressed
       if theme.highContrast:
         borderCol = theme.colors[ptOutline]
         borderW = 1.0'f32
@@ -97,8 +107,9 @@ proc paintButton*(n: Node, c: Context) =
            elif hovered: theme.colors[ptHover]
            else: theme.colors[ptSurface]
       fg = theme.colors[ptText]
-      borderCol = theme.colors[ptOutline]
+      borderCol = if keyFocused: theme.colors[ptAccent] else: theme.colors[ptOutline]
       borderW = 1.0'f32
+      withShadow = not pressed
     of bvGhost:
       bg = if pressed: theme.colors[ptPress]
            elif hovered: theme.colors[ptHover]
@@ -109,15 +120,15 @@ proc paintButton*(n: Node, c: Context) =
            elif hovered: theme.colors[ptDangerHover]
            else: theme.colors[ptDanger]
       fg = theme.colors[ptOnDanger]
+      withShadow = not pressed
       if theme.highContrast:
         borderCol = theme.colors[ptOutline]
         borderW = 1.0'f32
     of bvLink:
       bg = rgba(0, 0, 0, 0)
-      fg = theme.colors[ptAccent]
+      fg = theme.colors[ptAccentFg]
       drawUnderline = hovered or pressed
 
-    # Respect caller explicit overrides (per spec: explicit override wins last).
     if n.hasExplicitBg:
       bg = if pressed and n.pressedBg.a > 0: n.pressedBg
            elif hovered and n.hoverBg.a > 0: n.hoverBg
@@ -129,13 +140,14 @@ proc paintButton*(n: Node, c: Context) =
       borderW = n.borderWidth
 
   let box = Rect(x: n.x, y: n.y, w: n.w, h: n.h)
+  if withShadow and bg.a > 0:
+    c.scene.paintControlShadow(box, r, theme)
   if bg.a > 0:
     c.scene.rect(box, bg, r)
   if borderW > 0 and borderCol.a > 0:
     c.scene.paintInnerBorder(box, borderCol, borderW, r)
 
   if n.busy:
-    # Keep button size & variant; show 16px progress indicator bar/dots.
     let indW = min(max(16.0'f32, n.w * 0.35'f32), 28.0'f32)
     let indH = 4.0'f32
     let ix = n.x + (n.w - indW) * 0.5'f32
@@ -181,7 +193,7 @@ proc paintCheckbox*(n: Node, c: Context) =
       else: theme.colors[ptSurface]
 
   let borderCol =
-    if n.disabled: theme.colors[ptDisabledFg]
+    if n.disabled: theme.colors[ptLine]
     elif on: fillCol
     elif hovered or pressed: theme.colors[ptAccent]
     else: theme.colors[ptOutline]
@@ -196,14 +208,14 @@ proc paintCheckbox*(n: Node, c: Context) =
     else: theme.colors[ptText]
 
   let boxRect = Rect(x: bx, y: by, w: box, h: box)
+  if not n.disabled and not on:
+    c.scene.paintControlShadow(boxRect, RadiusCheckbox, theme)
   c.scene.rect(boxRect, fillCol, RadiusCheckbox)
   if not on or n.disabled or theme.highContrast:
     c.scene.paintInnerBorder(boxRect, borderCol, 1.0'f32, RadiusCheckbox)
 
   if n.checked:
-    # Render checkmark via GPU-accelerated text op so checked checkboxes never
-    # trigger opPolygon CPU fallback on Metal/D3D11/Vulkan.
-    let glyphSize = max(10.0'f32, box * 0.75'f32)
+    let glyphSize = max(10.0'f32, box * 0.72'f32)
     let cm = measureText("✓", glyphSize, true)
     c.scene.text("✓", bx + (box - cm.width) * 0.5'f32,
                  by + (box - cm.height) * 0.5'f32,
@@ -219,7 +231,7 @@ proc paintCheckbox*(n: Node, c: Context) =
     c.scene.text(n.text, bx + box + Space8, n.y + (n.h - m.height) * 0.5'f32,
                  n.fontSize, labelCol, false, n.family)
 
-  paintFocusRing(n, c, RadiusCheckbox)
+  paintFocusRing(n, c, RadiusControl)
 
 proc paintRadio*(n: Node, c: Context) =
   let theme = effectiveTheme(c.engine)
@@ -244,7 +256,7 @@ proc paintRadio*(n: Node, c: Context) =
       else: theme.colors[ptSurface]
 
   let borderCol =
-    if n.disabled: theme.colors[ptDisabledFg]
+    if n.disabled: theme.colors[ptLine]
     elif n.checked: fillCol
     elif hovered or pressed: theme.colors[ptAccent]
     else: theme.colors[ptOutline]
@@ -259,6 +271,8 @@ proc paintRadio*(n: Node, c: Context) =
     else: theme.colors[ptText]
 
   let circleRect = Rect(x: rx, y: ry, w: size, h: size)
+  if not n.disabled and not n.checked:
+    c.scene.paintControlShadow(circleRect, radius, theme)
   c.scene.rect(circleRect, fillCol, radius)
   if not n.checked or n.disabled or theme.highContrast:
     c.scene.paintInnerBorder(circleRect, borderCol, 1.0'f32, radius)
@@ -296,24 +310,27 @@ proc paintSwitch*(n: Node, c: Context) =
       elif n.accent.a > 0: n.accent
       else: theme.colors[ptAccent]
     else:
-      if pressed: theme.colors[ptText]
-      elif hovered: theme.colors[ptMuted]
-      else: theme.colors[ptOutline]
+      if pressed: theme.colors[ptOutline]
+      elif hovered: theme.colors[ptOutline]
+      else: theme.colors[ptTrack]
 
   let knobCol =
     if n.disabled: theme.colors[ptDisabledFg]
-    else: theme.colors[ptOnAccent]
+    else: rgb(1.0'f32, 1.0'f32, 1.0'f32)
 
   let trackRect = Rect(x: tx, y: ty, w: trackW, h: trackH)
   c.scene.rect(trackRect, trackCol, trackRadius)
   if n.disabled or theme.highContrast:
-    c.scene.paintInnerBorder(trackRect, theme.colors[ptDisabledFg], 1.0'f32, trackRadius)
+    c.scene.paintInnerBorder(trackRect, theme.colors[ptLine], 1.0'f32, trackRadius)
 
   let knob = SwitchKnobSize
   let kx = if n.checked: tx + trackW - knob - SwitchKnobInset
            else: tx + SwitchKnobInset
   let ky = ty + SwitchKnobInset
-  c.scene.rect(Rect(x: kx, y: ky, w: knob, h: knob), knobCol, knob * 0.5'f32)
+  let knobRect = Rect(x: kx, y: ky, w: knob, h: knob)
+  if not n.disabled:
+    c.scene.paintControlShadow(knobRect, knob * 0.5'f32, theme)
+  c.scene.rect(knobRect, knobCol, knob * 0.5'f32)
 
   if n.text.len > 0:
     let labelCol = if n.disabled: theme.colors[ptDisabledFg]
@@ -344,21 +361,21 @@ proc paintSlider*(n: Node, c: Context) =
   let maxCx = max(minCx, n.x + n.w - halfKnob)
   let cx = minCx + (maxCx - minCx) * t
 
-  # Draw hover/drag `selected` halo (radius 11) BEHIND track and knob per spec.
   if (hovered or pressed) and not n.disabled:
     let haloD = SliderHaloRadius * 2.0'f32
     c.scene.rect(Rect(x: cx - SliderHaloRadius, y: cy - SliderHaloRadius,
                       w: haloD, h: haloD),
-                 theme.colors[ptSelected], SliderHaloRadius)
+                 theme.focusHaloColor(), SliderHaloRadius)
 
-  let unfilledCol = if n.disabled: theme.colors[ptDisabledBg] else: theme.colors[ptOutline]
+  let unfilledCol = if n.disabled: theme.colors[ptDisabledBg] else: theme.colors[ptTrack]
   let filledCol = if n.disabled: theme.colors[ptDisabledFg]
                   elif n.accent.a > 0: n.accent
                   else: theme.colors[ptAccent]
-  let knobFill = if n.disabled: theme.colors[ptDisabledBg] else: theme.colors[ptSurface]
-  let knobBorder = if n.disabled: theme.colors[ptDisabledFg] else: filledCol
+  let knobFill = if n.disabled: theme.colors[ptDisabledBg] else: rgb(1.0'f32, 1.0'f32, 1.0'f32)
+  let knobBorder = if n.disabled: theme.colors[ptDisabledFg]
+                   elif hovered or pressed: filledCol
+                   else: theme.colors[ptOutline]
 
-  # Track split cleanly at knob center.
   c.scene.rect(Rect(x: n.x, y: ty, w: n.w, h: trackH), unfilledCol, trackR)
   let fillW = max(0.0'f32, cx - n.x)
   if fillW > 0:
@@ -366,8 +383,12 @@ proc paintSlider*(n: Node, c: Context) =
 
   let knobRect = Rect(x: cx - halfKnob, y: cy - halfKnob,
                       w: SliderKnobSize, h: SliderKnobSize)
+  if not n.disabled:
+    c.scene.paintControlShadow(knobRect, halfKnob, theme)
   c.scene.rect(knobRect, knobFill, halfKnob)
-  c.scene.paintInnerBorder(knobRect, knobBorder, 2.0'f32, halfKnob)
+  c.scene.paintInnerBorder(knobRect, knobBorder,
+                           if hovered or pressed or theme.highContrast: 1.5'f32 else: 1.0'f32,
+                           halfKnob)
 
   paintFocusRing(n, c, RadiusControl)
 
@@ -377,7 +398,7 @@ proc paintProgress*(n: Node, c: Context) =
   let ty = n.y + (n.h - trackH) * 0.5'f32
   let trackR = trackH * 0.5'f32
   let filledCol = if n.accent.a > 0: n.accent else: theme.colors[ptAccent]
-  let unfilledCol = theme.colors[ptOutline]
+  let unfilledCol = theme.colors[ptTrack]
 
   if n.indeterminate:
     c.scene.rect(Rect(x: n.x, y: ty, w: n.w, h: trackH), unfilledCol, trackR)
@@ -390,19 +411,16 @@ proc paintProgress*(n: Node, c: Context) =
     return
 
   if n.maxValue <= 0:
-    # Invalid range: empty track.
     c.scene.rect(Rect(x: n.x, y: ty, w: n.w, h: trackH), unfilledCol, trackR)
     return
 
   let t = max(0.0'f32, min(1.0'f32, n.value / n.maxValue))
   if t <= 0.0'f32:
-    # Zero value draws no fill segment.
     c.scene.rect(Rect(x: n.x, y: ty, w: n.w, h: trackH), unfilledCol, trackR)
     return
 
   let fillW = n.w * t
   c.scene.rect(Rect(x: n.x, y: ty, w: fillW, h: trackH), filledCol, trackR)
-  # Spec: 2px gap carved out of unfilled segment; skip unfilled if remaining < 2px.
   let rem = n.w - fillW
   if rem >= ProgressGap + 1.0'f32:
     c.scene.rect(Rect(x: n.x + fillW + ProgressGap, y: ty,
@@ -422,7 +440,7 @@ proc paintScrollBar*(n: Node, c: Context) =
   let hovered = c.engine != nil and c.engine.hoveredKey == scrollKey
   let dragged = c.engine != nil and c.engine.pressedKey == scrollKey
   let thumbW = if hovered or dragged: ScrollbarThumbHoverW else: ScrollbarThumbW
-  let thumbCol = if dragged: theme.colors[ptText]
+  let thumbCol = if dragged: theme.colors[ptMuted]
                  elif hovered: theme.colors[ptMuted]
                  else: theme.colors[ptOutline]
   let trackX = n.x + n.w - ScrollbarTrackW

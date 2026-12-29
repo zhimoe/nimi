@@ -17,12 +17,19 @@ src/nimi.nim (最小化公开门面，显式选择性 export)
 
 src/nimi/ui.nim (按需导入，纯 WebView 应用零原生 UI / 渲染依赖)
   ├─► reactive/    细粒度信号图（Signal / Memo / Effect / Owner，DAG 刷新 + 环路保护）
-  ├─► ui/          保留式信号节点树（retained_{arena,widgets,flow,render}.nim）、
+  ├─► style/       Design System v0.2 调色板/主题（theme）、密度与 7 级排版度量（tokens）、
+  │                样式即数据与状态表（attr）
+  ├─► ui/          保留式信号节点树（retained_{arena,widgets,controls,composites,flow,render}.nim）、
+  │                GPU 原生控件绘制（paint / paint_controls）、统一只读语义树（semantics）、
   │                布局与收尾（layout / frame）、文本编辑与 IME、虚拟列表、离屏 Tester
   ├─► scene/       平台无关显示列表（Scene / Rect / Color / Transform2D）
-  ├─► text/        CoreText / Pango / GDI 字体测量（经 platform/textmeasure）、grapheme 与换行
+  ├─► text/        CoreText (SF Pro) / Pango / GDI 字体测量（经 platform/textmeasure）、grapheme 与换行
   └─► render/      持久化 GPU 呈现（Metal / D3D11+DirectComposition / Vulkan+GDK）与
                    CPU 回退（CoreGraphics / GDI / Cairo），由 ui/view.nim 挂载时按需装配
+
+Opt-in 生产模块（不自动进入默认门面，按需导入/编译开关启用）：
+  ├─► nimi/updater      纯 Nim Ed25519 + SHA-256 签名校验、全包原子替换与失败回滚
+  └─► -d:nimiAutomation 实窗语义快照与动作控制本地 Socket 通道（release 默认剔除）
 ```
 
 **强制边界不变量**：
@@ -51,5 +58,7 @@ src/nimi/ui.nim (按需导入，纯 WebView 应用零原生 UI / 渲染依赖)
 
 ## 5. 门禁与测试体系
 
-- `./scripts/check.sh`：并行执行版本同步、依赖边界与 FFI 防火墙扫描、C/C++ 语法检查、三平台（含 `-d:nimiCpuOnly`）全库类型检查，以及全部 `examples/`、`benchmarks/`、`tests/` 的零 `UnusedImport`/`Deprecated` 静态检查。
+- `./scripts/check.sh`：并行执行版本同步、依赖边界与 FFI 防火墙扫描、`src/nimi/ui/*.nim` 单文件行数上限校验、C/C++ 语法检查、三平台（含 `-d:nimiCpuOnly` 与 `-d:nimiAutomation`）全库类型检查，以及全部 `examples/`、`benchmarks/`、`tests/` 的零 `UnusedImport`/`Deprecated` 静态检查。
 - `./scripts/test.sh`：自动发现平台适用测试，按 worker 独立 nimcache 并行编译并执行测试（带 60s 单测超时强杀、耗时统计与 skip 汇总）。
+- `nim r scripts/check_size.nim`：发布体积与零 UI 符号泄漏门禁（验证纯 WebView `examples/hello` 产物大小红线且零 `ui`/`render` 符号）。
+- `python3 docs/design-system/check_contrast.py`：校验 Design System v0.2 全色阶 WCAG AA ≥ 4.5∶1 对比度。

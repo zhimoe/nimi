@@ -107,6 +107,8 @@ elif defined(macosx):
 
     CTFontCreateWithName = fn(ct, "CTFontCreateWithName",
       proc(n: CFRef, size: float64, m: pointer): CFRef {.cdecl.})
+    CTFontCreateUIFontForLanguage = fn(ct, "CTFontCreateUIFontForLanguage",
+      proc(uiType: uint32, size: float64, language: CFRef): CFRef {.cdecl.})
     CTLineCreateWithAttributedString = fn(ct, "CTLineCreateWithAttributedString",
       proc(s: CFRef): CFRef {.cdecl.})
     CTLineGetTypographicBounds = fn(ct, "CTLineGetTypographicBounds",
@@ -185,9 +187,14 @@ elif defined(macosx):
     let existing = ctAttrsCache.getOrDefault(fk, nil)
     if existing != nil:
       return existing
-    let fontName = cfstr(faceName(family, bold))
-    defer: CFRelease(fontName)
-    let font = CTFontCreateWithName(fontName, float64(max(size, 1.0'f32)), nil)
+    var font: CFRef = nil
+    if family.len == 0 and CTFontCreateUIFontForLanguage != nil:
+      let uiType = if bold: 3'u32 else: 2'u32
+      font = CTFontCreateUIFontForLanguage(uiType, float64(max(size, 1.0'f32)), nil)
+    if font == nil:
+      let fontName = cfstr(faceName(family, bold))
+      defer: CFRelease(fontName)
+      font = CTFontCreateWithName(fontName, float64(max(size, 1.0'f32)), nil)
     defer: CFRelease(font)
     let attrs = CFDictionaryCreateMutable(nil, 1,
       kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks)

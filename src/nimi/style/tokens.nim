@@ -71,19 +71,19 @@ const
   Space24* = 24.0'f32
   Space32* = 32.0'f32
 
-  # Fixed radii by component role (never auto-switched by height)
+  # Fixed desktop radii by component role (crisp 4/5/8/10 scale, never bubbly)
   RadiusCheckbox* = 4.0'f32
   RadiusBadge* = 4.0'f32
-  RadiusTooltip* = 4.0'f32
-  RadiusControl* = 6.0'f32
+  RadiusTooltip* = 5.0'f32
+  RadiusControl* = 5.0'f32
   RadiusMenu* = 8.0'f32
   RadiusPanel* = 8.0'f32
-  RadiusDialog* = 12.0'f32
+  RadiusDialog* = 10.0'f32
 
-  # Focus ring geometry (2px offset, 2px stroke -> outer radius = r + 4)
-  FocusRingOffset* = 2.0'f32
-  FocusRingWidth* = 2.0'f32
-  FocusRingRadiusDelta* = 4.0'f32
+  # Focus ring geometry: flush 3px translucent halo (macOS / nsh-ui style)
+  FocusRingOffset* = 0.0'f32
+  FocusRingWidth* = 3.0'f32
+  FocusRingRadiusDelta* = 3.0'f32
 
   # Control geometry constants
   CheckboxSize* = 16.0'f32

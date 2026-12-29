@@ -247,7 +247,7 @@ proc renderInPlace*(t: RetainedTree, view: proc() {.closure.},
       if rootLive != nil:
         let needLayout = resized or scrolled or
           (rootDirtyBefore and (dfSelfLayout or dfSubLayout)) != 0
-        let needHits = resized or scrolled or
+        let needHits = resized or scrolled or eng.topModalLayer > 0 or
           (rootDirtyBefore and (dfSelfHits or dfSubHits or dfSelfStructure or dfSubStructure)) != 0
         if needLayout:
           inc t.stats.layoutPasses
@@ -269,6 +269,40 @@ proc renderInPlace*(t: RetainedTree, view: proc() {.closure.},
           eng.hoverLayers.clear()
           eng.topModalLayer = 0
           collectHits(rootLive, eng, Rect(x: 0, y: 0, w: width, h: height), 0)
+
+    # Render & hit-collect any mounted retained overlays above the root tree.
+    if t.overlayIds.len > 0:
+      var layer = 0
+      let ovNeedHits = resized or scrolled or eng.hits.len == 0 or
+        (t.rootId != NoNode and
+         (t.nodes[int(t.rootId)].dirty and (dfSelfHits or dfSubHits)) != 0) or true
+      if ovNeedHits and t.rootId != NoNode and t.liveNodes[int(t.rootId)] != nil:
+        eng.hits.setLen(0)
+        eng.scrollRegions.setLen(0)
+        eng.hoverRects.clear()
+        eng.hoverLayers.clear()
+        eng.topModalLayer = 0
+        collectHits(t.liveNodes[int(t.rootId)], eng,
+                    Rect(x: 0, y: 0, w: width, h: height), 0)
+      for ovId in t.overlayIds:
+        if ovId == NoNode or int(ovId) >= t.nodes.len or not t.nodes[int(ovId)].alive:
+          continue
+        inc layer
+        t.syncLiveTree(ovId)
+        let ovLive = t.liveNodes[int(ovId)]
+        if ovLive == nil:
+          continue
+        measure(ovLive, width, height)
+        ovLive.w = width
+        ovLive.h = height
+        arrangeRoot(ovLive, width, height)
+        if ovLive.modalOverlay:
+          c.scene.rect(Rect(x: 0, y: 0, w: width, h: height),
+                       effectiveTheme(eng).scrimColor())
+          eng.topModalLayer = layer
+        t.nodes[int(ovId)].painted = false
+        t.paintRetainedNode(ovId, c)
+        collectHits(ovLive, eng, Rect(x: 0, y: 0, w: width, h: height), layer)
 
     if applyFocusRequest(eng):
       t.sceneDirty = true

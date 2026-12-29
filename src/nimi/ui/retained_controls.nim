@@ -156,6 +156,22 @@ proc secret*(el: TextInputElement, on: bool = true): TextInputElement {.discarda
 proc ghostButton*(label: string, key: string = ""): Element {.discardable.} =
   button(label, key, bvGhost)
 
+proc button*(fn: proc(): string {.closure.}, key: string = "",
+             variant: ButtonVariant = bvSecondary): Element {.discardable.} =
+  let el = button("", key, variant)
+  let tree {.cursor.} = el.tree
+  let id = el.id
+  let gen = el.gen
+  createEffect(proc() =
+    let s = fn()
+    if int(id) < tree.nodes.len and tree.nodes[int(id)].alive and tree.nodes[int(id)].gen == gen:
+      let live = tree.liveNodes[int(id)]
+      if live != nil and live.text != s:
+        live.text = s
+        tree.markDirty(id, dfSelfLayout or dfSelfPaint)
+  , label = "button.label")
+  el
+
 proc dangerButton*(label: string, key: string = ""): Element {.discardable.} =
   button(label, key, bvDanger)
 
@@ -280,10 +296,10 @@ proc badge*(label: string, tone: BadgeTone = btNeutral): Element {.discardable.}
   ## Compact status/category tag: height 20, padX 6, radius 4, caption font.
   let (bgTok, fgTok) = case tone
     of btNeutral: (ptSidebar, ptMuted)
-    of btAccent:  (ptSelected, ptAccent)
+    of btAccent:  (ptSelected, ptAccentFg)
     of btSuccess: (ptSuccessSoft, ptSuccess)
     of btWarning: (ptWarningSoft, ptWarning)
-    of btDanger:  (ptDangerSoft, ptDanger)
+    of btDanger:  (ptDangerSoft, ptDangerFg)
   row().style(
     height(BadgeHeight),
     padding(BadgePadX, 0),
@@ -291,8 +307,27 @@ proc badge*(label: string, tone: BadgeTone = btNeutral): Element {.discardable.}
     align(saCenter),
     justify(sjCenter),
     background(bgTok),
+    border(1, ptLine),
   ).children do ():
     text(label, trCaption).style(textColor(fgTok))
+
+proc badge*(fn: proc(): string {.closure.}, tone: BadgeTone = btNeutral): Element {.discardable.} =
+  let (bgTok, fgTok) = case tone
+    of btNeutral: (ptSidebar, ptMuted)
+    of btAccent:  (ptSelected, ptAccentFg)
+    of btSuccess: (ptSuccessSoft, ptSuccess)
+    of btWarning: (ptWarningSoft, ptWarning)
+    of btDanger:  (ptDangerSoft, ptDangerFg)
+  row().style(
+    height(BadgeHeight),
+    padding(BadgePadX, 0),
+    radius(RadiusBadge),
+    align(saCenter),
+    justify(sjCenter),
+    background(bgTok),
+    border(1, ptLine),
+  ).children do ():
+    text(fn, trCaption).style(textColor(fgTok))
 
 proc title*(value: string): Element {.discardable.} = text(value, trTitle)
 proc heading*(value: string): Element {.discardable.} = text(value, trHeading)

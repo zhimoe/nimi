@@ -108,7 +108,7 @@ app.whenReady(proc() =
 app.run()
 ```
 
-原生 UI 采用信号驱动的保留式节点树（视图函数仅构建一次，状态更新局部生效），内置 flex 盒模型、Modal 遮罩、文本编辑与三端 IME、固定行高 `virtualList`、O(1) 字节预算 LRU 图像/文本缓存，以及可在无头 CI 中验证交互与离屏截图的 `Tester`。
+原生 UI 采用信号驱动的保留式节点树（视图函数仅构建一次，状态更新局部生效），内置 **Design System v0.2**（冷中性 Slate/Zinc + 经典桌面蓝，支持 Light / Dark / Neutral / Warm / High Contrast 主题与 Standard / Compact 双密度）、全套基础与组合桌面控件（`card` / `alert` / `formField` / `stepper` / `segmented` / `tabs` / `sidebarItem` / `accordion` / `selectDropdown` / `modalDialog` / `toastBanner`）、flex 盒模型、Modal 遮罩、文本编辑与三端 IME、固定行高 `virtualList`、O(1) 字节预算 LRU 图像/文本缓存，以及可在无头 CI 中验证交互与离屏截图的 `Tester`。
 
 ---
 
@@ -225,12 +225,13 @@ nimi/ui (按需导入)
 
 ## 示例与验证
 
-仓库内置 **14 个可运行示例**，覆盖从最小闭环到完整桌面应用（完整说明见 [examples/README.md](examples/README.md)）：
+仓库内置 **15 个可运行示例**，覆盖从最小闭环到完整桌面应用（完整说明见 [examples/README.md](examples/README.md)）：
 
 | 示例 | 展示重点 |
 |---|---|
 | [`hello`](examples/hello) | 三平台 WebView、可信来源隔离、preload、下载与类型化 IPC |
 | [`notes`](examples/notes) | WebView-first 完整笔记应用：Markdown 实时预览、自动保存、原生菜单与打包 |
+| [`design-gallery`](examples/design-gallery) | **Native UI Design System v0.2 全功能展厅**：Light/Dark/Neutral/HC 主题、双密度、全部基础与组合控件、数据表格与设置工作台 |
 | [`counter-native`](examples/counter-native) / [`widgets-native`](examples/widgets-native) | 保留式信号原生 UI、布局、基础控件、图片、滚动视图、焦点与离屏 `Tester` |
 | [`form-native`](examples/form-native) | 多行文本输入、选区/剪贴板、撤销重做、原生菜单对话框与三端 IME |
 | [`desktop-native`](examples/desktop-native) | 原生拖放、文件与 PNG 剪贴板、通知点击、多屏、托盘与全局快捷键 |
