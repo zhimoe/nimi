@@ -27,6 +27,4 @@
 
 - DMG 自定义背景与图标布局。
 - 真实 Developer ID 签名与 `notarytool` 公证验证，在干净机器验收首次启动、升级与回滚。
-- 自动更新（Ed25519 manifest/delta）与更新窗口。
-
-详见 [MyGo 能力对照](../30-mygo-alignment.md)。
+- 结合 `nimi/updater` 接入更新窗口与增量更新支持。

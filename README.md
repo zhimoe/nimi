@@ -262,6 +262,7 @@ nimi/ui (按需导入)
 | [开发基线](docs/28-remediation-status.md) | 三平台能力矩阵、自动化与实机验收状态、运行时契约 |
 | [工程踩坑手册](docs/pitfalls.md) | Nim/`atomicArc`、FFI、三端原生与 UI/IPC 防回归指南 |
 | [实施路线图](docs/05-roadmap.md) | 0.9 至 1.0 执行计划、路线原则与 1.0 发布门槛 |
+| [原生 UI 默认样式规范](docs/design-system/README.md) | 原生自绘控件色彩、排版、密度、状态与组件验收规范 |
 | [Backlog](docs/backlog/README.md) | 跨平台与分平台未实现项及实机验收清单 |
 | [异步 IPC 与工作池](docs/29-async-ipc.md) | 同步/后台/独立流式通道、取消语义与背压设计 |
 | [FileServer 与自定义协议](docs/15-m5-file-server.md) | `nimi://`、内存 VFS、单段 Range 与媒体地址代理 |
@@ -277,4 +278,4 @@ nimi/ui (按需导入)
 ## 致谢与许可
 
 - 本项目采用 [MIT License](LICENSE) 开源。
-- Nimi 的分层架构理念、JS Bridge、TypeScript 绑定与部分桌面协议设计受 [MyGo](https://github.com/egoist/mygo)（MIT License, Copyright (c) 2026 MyGo contributors）启发；Nimi 为独立的 Nim 语言原生实现，详见 [能力对照](docs/30-mygo-alignment.md)。
+- Nimi 的分层架构理念、JS Bridge、TypeScript 绑定与部分桌面协议设计受 [MyGo](https://github.com/egoist/mygo)（MIT License, Copyright (c) 2026 MyGo contributors）启发；Nimi 为独立的 Nim 语言原生实现，详见 [架构调研](docs/research.md)。

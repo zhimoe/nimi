@@ -2,9 +2,9 @@
 
 > Linux 后端尚未完成或仍需真实桌面验收的事项。已实现能力见 [开发基线](../28-remediation-status.md) 与 [Linux 后端](../33-linux-framework.md)。
 
-## 0.9 迁移
+## 0.9 现状
 
-按 [0.9 迁移与验收计划](0.9.md) 执行。默认使用 GTK 4.14+、WebKitGTK 6.0，已接入 Vulkan 和 DMA-BUF 导入尝试。保留 Cairo 降级路径和 GTK 默认渲染器选择。以下事项包含长期待办，版本范围以验收计划为准。
+已完成 GTK 4.14+、WebKitGTK 6.0、Vulkan 和 DMA-BUF 导入尝试迁移（见 [0.9 执行记录](0.9-execution.md)），保留 Cairo 降级路径。以下为 0.9 之后的待办与实机验收项。
 
 ## 桌面与渲染
 

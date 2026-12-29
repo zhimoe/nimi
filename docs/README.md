@@ -1,14 +1,14 @@
 # Nimi 设计文档
 
-> 更新于 2026-12-28 · v0.9.0（`main` 分支）。[迁移说明](migration-0.9.md)
+> 更新于 2026-12-29 · v0.9.0+（`main` 分支）。[迁移说明](migration-0.9.md)
 
 | 需求 | 入口 |
 |---|---|
 | 运行第一个应用或构建安装产物 | [快速开始](../README.md#快速开始)、[示例与验证](../examples/README.md)、[官网文档](https://nimi.zhi.moe/docs.html) |
 | 查询平台能力和验收状态 | [开发基线](28-remediation-status.md)、[macOS](14-macos-desktop-apis.md)、[Windows](32-windows-framework.md)、[Linux](33-linux-framework.md) |
 | 查阅历史缺陷与工程踩坑 | [代码缺陷与工程踩坑记录](pitfalls.md)、[Nim 实践参考](09-nim-practices.md) |
-| 了解后续优先级和未实现项 | [实施路线图](05-roadmap.md#当前执行计划)、[Backlog](backlog/README.md)、[三个框架的源码调研](research.md) |
-| 开发 WebView / 原生 UI | [异步 IPC](29-async-ipc.md)、[FileServer](15-m5-file-server.md)、[原生 UI 模块](../src/nimi/ui/README.md)、[输入法](24-m6-ime.md) |
+| 了解后续优先级和未实现项 | [实施路线图](05-roadmap.md)、[Backlog](backlog/README.md)、[三个框架的源码调研](research.md) |
+| 开发 WebView / 原生 UI | [异步 IPC](29-async-ipc.md)、[FileServer](15-m5-file-server.md)、[原生 UI 模块](../src/nimi/ui/README.md)、[原生 UI 默认样式规范](design-system/README.md)、[输入法](24-m6-ime.md) |
 
 ## 源码模块导航
 
@@ -32,7 +32,8 @@
 | [开发基线](28-remediation-status.md) | 三平台能力矩阵、自动化与实机验收状态、核心运行时契约 | 所有人 |
 | [实施路线图](05-roadmap.md) | 当前阶段计划（0.9 至 1.0）、路线原则与发布门槛 | 项目管理、贡献者 |
 | [Backlog](backlog/README.md) | 跨平台与分平台未实现清单及实机验收待办 | 所有人 |
-| [MyGo 能力对照](30-mygo-alignment.md) | 与 MyGo v0.10.0 / 本地快照的能力差异与校准 | 决策者、评审者 |
+| [原生 UI 默认样式规范](design-system/README.md) | 原生自绘控件色彩、排版、密度、状态、组件与绘制验收规范（附对比度校验脚本） | UI 实现者、设计师 |
+| [三个框架的源码调研](research.md) | 对照 `mygo`、`nsh`、`rune` 的架构优先级与实现参考 | 决策者、评审者 |
 
 ### 平台与专题实现文档
 
@@ -58,8 +59,8 @@
 
 ## 阅读说明
 
-- 引用当前 API、分层边界或平台支持状态时请以源码、[架构设计](01-architecture.md) 与 [开发基线](28-remediation-status.md) 为准。
-- 早期 M0 阶段设计草案（`00-feasibility`、`02-macos-backend`、`03-native-ui`、`04-tooling-and-ipc`、`06-windows-linux`、`07-api-mapping`）已移至 `docs/archive/` 归档，不再作为现行架构规范；历史工程经验统一沉淀在 [代码缺陷与工程踩坑记录](pitfalls.md)。
+- 引用当前 API、分层边界、默认样式或平台支持状态时请以源码、[架构设计](01-architecture.md)、[原生 UI 默认样式规范](design-system/README.md) 与 [开发基线](28-remediation-status.md) 为准。
+- 历史工程经验与已修复缺陷统一沉淀在 [代码缺陷与工程踩坑记录](pitfalls.md)；早期 M0 草案与过期能力快照已清理。
 - 早期可行性原型见 [spikes](../spikes/README.md)。
 
 ## 近期里程碑变更
@@ -73,3 +74,4 @@
 | 2026-12-04 | 发布 v0.7.0：修复 Windows `host.c` 光标资源类型与 macOS IPC 超时测试竞态，全面升级 README 与官网文档并发布三平台安装包。 |
 | 2026-12-08 | 0.8 引入信号驱动的保留式原生 UI 与响应式状态。 |
 | 2026-12-28 | 0.9 分支切换至 GTK4、WebKitGTK 6.0 和三端 GPU 窗口呈现。见 [执行记录](backlog/0.9-execution.md)。 |
+| 2026-12-29 | 发布 v0.9.0；完成 Phase 1 可观测性与宿主闭环（统一只读语义快照、`-d:nimiAutomation` 实窗通道、逐窗口渲染诊断、Document 自动保存与崩溃恢复、Opt-in Ed25519 签名自更新与体积门禁），并迁入 [原生 UI 默认样式规范](design-system/README.md) 与清理过期历史文档。 |
