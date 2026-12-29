@@ -72,6 +72,7 @@ proc applyFocusRequest*(engine: Engine): bool =
   for hit in engine.hits:
     if hit.key == engine.focusRequest and hit.layer >= engine.topModalLayer:
       engine.focusedKey = hit.key
+      engine.focusVisible = true
       engine.manuallyScrolledInput = ""
       if hit.input:
         engine.caretKey = hit.key

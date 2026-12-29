@@ -3,6 +3,7 @@
 import std/[math, tables]
 
 import ../scene/scene
+import ../style
 import ./node
 
 # --- constructors ----------------------------------------------------------
@@ -13,24 +14,56 @@ proc column*(c: Context): Node {.discardable.} =
 proc row*(c: Context): Node {.discardable.} =
   addNode(c, Node(kind: nkRow))
 
-proc text*(c: Context, text: string, size: float32 = 14,
-           color: Color = defaultText, bold: bool = false): Node {.discardable.} =
-  addNode(c, Node(kind: nkText, text: text, fontSize: size,
-                  color: color, bold: bold))
+proc text*(c: Context, text: string, size: float32 = 0,
+           color: Color = Color(), bold: bool = false): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
+  let sz = if size > 0: size else: metrics.fonts[trBody].size
+  let explicitCol = color.a > 0
+  let col = if explicitCol: color else: theme.colors[ptText]
+  addNode(c, Node(kind: nkText, text: text, fontSize: sz,
+                  color: col, bold: bold, hasExplicitColor: explicitCol))
 
 proc button*(c: Context, label: string, onClick: proc(),
-             key: string = "", size: float32 = 14): Node {.discardable.} =
+             key: string = "", size: float32 = 0,
+             variant: ButtonVariant = bvSecondary): Node {.discardable.} =
+  let metrics = effectiveMetrics(c.engine)
+  let sz = if size > 0: size else: metrics.fonts[trAction].size
   addNode(c, Node(
     kind: nkButton,
     key: if key.len > 0: key else: label,
     text: label,
-    fontSize: size,
-    color: rgb(1, 1, 1),
-    bg: defaultButton,
-    radius: 6,
-    padX: 12, padY: 6,
+    fontSize: sz,
+    buttonVariant: variant,
+    controlHeight: metrics.controlH,
+    radius: RadiusControl,
+    padX: metrics.controlPadX, padY: 0,
     focusable: true, tabStop: true,
     onClick: onClick))
+
+proc primaryButton*(c: Context, label: string, onClick: proc(),
+                    key: string = "", size: float32 = 0): Node {.discardable.} =
+  button(c, label, onClick, key, size, bvPrimary)
+
+proc ghostButton*(c: Context, label: string, onClick: proc(),
+                  key: string = "", size: float32 = 0): Node {.discardable.} =
+  button(c, label, onClick, key, size, bvGhost)
+
+proc dangerButton*(c: Context, label: string, onClick: proc(),
+                   key: string = "", size: float32 = 0): Node {.discardable.} =
+  button(c, label, onClick, key, size, bvDanger)
+
+proc linkButton*(c: Context, label: string, onClick: proc(),
+                 key: string = "", size: float32 = 0): Node {.discardable.} =
+  button(c, label, onClick, key, size, bvLink)
+
+proc iconButton*(c: Context, glyph: string, onClick: proc(),
+                 key: string = "", variant: ButtonVariant = bvGhost): Node {.discardable.} =
+  let n = button(c, glyph, onClick, key, 0, variant)
+  n.iconOnly = true
+  n.padX = 0
+  n.padY = 0
+  n
 
 proc buttonBase*(c: Context, key: string, onClick: proc() {.closure.} = nil): Node {.discardable.} =
   addNode(c, Node(
@@ -57,31 +90,56 @@ proc custom*(c: Context, key: string, w, h: float32,
 
 proc checkbox*(c: Context, label: string, checked: bool, onToggle: proc(),
                key: string = ""): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
   addNode(c, Node(
     kind: nkCheckbox,
     key: if key.len > 0: key else: label,
     text: label,
     checked: checked,
-    fontSize: 14,
-    color: defaultText,
-    boxSize: 16,
+    fontSize: metrics.fonts[trControl].size,
+    color: theme.colors[ptText],
+    boxSize: CheckboxSize,
+    controlHeight: metrics.controlH,
     focusable: true, tabStop: true,
     onClick: onToggle))
 
+proc radio*(c: Context, label: string, checked: bool, onSelect: proc(),
+            key: string = ""): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
+  addNode(c, Node(
+    kind: nkRadio,
+    key: if key.len > 0: key else: label,
+    text: label,
+    checked: checked,
+    fontSize: metrics.fonts[trControl].size,
+    color: theme.colors[ptText],
+    boxSize: RadioSize,
+    controlHeight: metrics.controlH,
+    focusable: true, tabStop: true,
+    onClick: onSelect))
+
 proc switch*(c: Context, on: bool, onToggle: proc(),
-             key: string = ""): Node {.discardable.} =
+             key: string = "", label: string = ""): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
   addNode(c, Node(
     kind: nkSwitch,
     key: if key.len > 0: key else: "switch",
+    text: label,
     checked: on,
-    boxSize: 22,
-    bg: defaultButton,
+    fontSize: metrics.fonts[trControl].size,
+    color: theme.colors[ptText],
+    boxSize: SwitchTrackH,
+    controlHeight: metrics.controlH,
     focusable: true, tabStop: true,
     onClick: onToggle))
 
 proc slider*(c: Context, value: float32, onInput: proc(v: float32),
              minValue: float32 = 0, maxValue: float32 = 1,
              key: string = ""): Node {.discardable.} =
+  let metrics = effectiveMetrics(c.engine)
   let lo = minValue
   let hi = maxValue
   let cb = onInput
@@ -91,12 +149,12 @@ proc slider*(c: Context, value: float32, onInput: proc(v: float32),
     value: value,
     minValue: lo,
     maxValue: hi,
-    bg: rgb(0.85, 0.85, 0.88),
-    color: defaultButton,
+    controlHeight: metrics.controlH,
     focusable: true, tabStop: true,
     onDrag: proc(rect: Rect, x, y: float32) =
-      let span = max(rect.w, 1.0'f32)
-      let t = max(0.0'f32, min(1.0'f32, (x - rect.x) / span))
+      let halfKnob = SliderKnobSize * 0.5'f32
+      let span = max(rect.w - SliderKnobSize, 1.0'f32)
+      let t = max(0.0'f32, min(1.0'f32, (x - (rect.x + halfKnob)) / span))
       cb(lo + t * (hi - lo))))
 
 proc progress*(c: Context, value: float32, maxValue: float32 = 1,
@@ -106,16 +164,17 @@ proc progress*(c: Context, value: float32, maxValue: float32 = 1,
     key: if key.len > 0: key else: "progress",
     value: value,
     minValue: 0,
-    maxValue: maxValue,
-    bg: rgb(0.88, 0.88, 0.90),
-    color: defaultButton))
+    maxValue: maxValue))
 
 proc divider*(c: Context): Node {.discardable.} =
-  addNode(c, Node(kind: nkDivider, color: rgb(0.82, 0.82, 0.85)))
+  addNode(c, Node(kind: nkDivider, color: effectiveTheme(c.engine).colors[ptLine]))
 
 proc textInput*(c: Context, value: string, onText: proc(text: string),
                 key: string = "", placeholder: string = "",
-                size: float32 = 14, family: string = ""): Node {.discardable.} =
+                size: float32 = 0, family: string = ""): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
+  let sz = if size > 0: size else: metrics.fonts[trControl].size
   let name = if key.len > 0: key else: "input"
   addNode(c, Node(
     kind: nkInput,
@@ -124,11 +183,13 @@ proc textInput*(c: Context, value: string, onText: proc(text: string),
     displayText: displayTextFor(c.engine, name, value).text,
     onText: onText,
     placeholder: placeholder,
-    fontSize: size,
+    fontSize: sz,
     family: family,
-    color: defaultText,
-    bg: rgb(1, 1, 1),
-    padX: 8, padY: 5,
+    color: theme.colors[ptText],
+    bg: theme.colors[ptSurface],
+    controlHeight: metrics.controlH,
+    radius: RadiusControl,
+    padX: metrics.controlPadX, padY: 0,
     focusable: true, tabStop: true))
 
 proc scrollView*(c: Context, key: string, height: float32 = 240): Node {.discardable.} =
@@ -145,19 +206,25 @@ proc image*(c: Context, path: string, width: float32 = 120,
   addNode(c, Node(kind: nkImage, imagePath: path,
                   fixedW: width, fixedH: height))
 
-proc richText*(c: Context, runs: openArray[TextRun], size: float32 = 14,
+proc richText*(c: Context, runs: openArray[TextRun], size: float32 = 0,
                family: string = "", bold: bool = false): Node {.discardable.} =
+  let metrics = effectiveMetrics(c.engine)
+  let sz = if size > 0: size else: metrics.fonts[trBody].size
   addNode(c, Node(
     kind: nkRichText,
     richRuns: @runs,
-    fontSize: size,
+    fontSize: sz,
     family: family,
     bold: bold))
 
 proc textArea*(c: Context, value: string, onText: proc(text: string),
                key: string = "", placeholder: string = "",
-               size: float32 = 14, height: float32 = 120,
+               size: float32 = 0, height: float32 = 0,
                family: string = ""): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
+  let sz = if size > 0: size else: metrics.fonts[trBody].size
+  let h = if height > 0: height else: metrics.fonts[trBody].lineHeight * 4.0'f32 + Space8 * 2.0'f32
   let name = if key.len > 0: key else: "textarea"
   addNode(c, Node(
     kind: nkInput,
@@ -167,13 +234,42 @@ proc textArea*(c: Context, value: string, onText: proc(text: string),
     onText: onText,
     placeholder: placeholder,
     multiline: true,
-    fixedH: height,
-    fontSize: size,
+    fixedH: h,
+    fontSize: sz,
     family: family,
-    color: defaultText,
-    bg: rgb(1, 1, 1),
-    padX: 8, padY: 6,
+    color: theme.colors[ptText],
+    bg: theme.colors[ptSurface],
+    controlHeight: metrics.controlH,
+    radius: RadiusControl,
+    padX: metrics.controlPadX, padY: Space8,
     focusable: true, tabStop: true))
+
+proc badge*(c: Context, label: string, tone: BadgeTone = btNeutral): Node {.discardable.} =
+  let theme = effectiveTheme(c.engine)
+  let metrics = effectiveMetrics(c.engine)
+  let (bgTok, fgTok) = case tone
+    of btNeutral: (ptSidebar, ptMuted)
+    of btAccent:  (ptSelected, ptAccent)
+    of btSuccess: (ptSuccessSoft, ptSuccess)
+    of btWarning: (ptWarningSoft, ptWarning)
+    of btDanger:  (ptDangerSoft, ptDanger)
+  let box = addNode(c, Node(
+    kind: nkRow,
+    fixedH: BadgeHeight,
+    padX: BadgePadX,
+    radius: RadiusBadge,
+    center: true,
+    bg: theme.colors[bgTok],
+    hasExplicitBg: true,
+    hasExplicitRadius: true,
+  ))
+  let prev = c.parent
+  c.parent = box
+  try:
+    discard text(c, label, metrics.fonts[trCaption].size, theme.colors[fgTok])
+  finally:
+    c.parent = prev
+  box
 
 # --- fluent options --------------------------------------------------------
 
@@ -188,12 +284,23 @@ proc height*(n: Node, px: float32): Node {.discardable.} = (n.fixedH = px; n)
 proc fontSize*(n: Node, size: float32): Node {.discardable.} = (n.fontSize = size; n)
 proc bold*(n: Node): Node {.discardable.} = (n.bold = true; n)
 proc wrap*(n: Node): Node {.discardable.} = (n.wrap = true; n)
-proc color*(n: Node, c: Color): Node {.discardable.} = (n.color = c; n)
-proc background*(n: Node, c: Color): Node {.discardable.} = (n.bg = c; n)
-proc radius*(n: Node, px: float32): Node {.discardable.} = (n.radius = px; n)
+proc color*(n: Node, c: Color): Node {.discardable.} =
+  n.color = c; n.hasExplicitColor = true; n
+proc background*(n: Node, c: Color): Node {.discardable.} =
+  n.bg = c; n.hasExplicitBg = true; n
+proc radius*(n: Node, px: float32): Node {.discardable.} =
+  n.radius = px; n.hasExplicitRadius = true; n
 proc key*(n: Node, k: string): Node {.discardable.} = (n.key = k; n)
 proc border*(n: Node, width: float32, color: Color): Node {.discardable.} =
-  n.borderWidth = width; n.borderColor = color; n
+  n.borderWidth = width; n.borderColor = color; n.hasExplicitBorder = true; n
+proc variant*(n: Node, v: ButtonVariant): Node {.discardable.} = (n.buttonVariant = v; n)
+proc invalid*(n: Node, on = true): Node {.discardable.} = (n.invalid = on; n)
+proc readOnly*(n: Node, on = true): Node {.discardable.} = (n.readOnly = on; n)
+proc busy*(n: Node, on = true): Node {.discardable.} = (n.busy = on; n)
+proc selected*(n: Node, on = true): Node {.discardable.} = (n.selected = on; n)
+proc mixed*(n: Node, on = true): Node {.discardable.} = (n.mixed = on; n)
+proc secret*(n: Node, on = true): Node {.discardable.} = (n.secret = on; n)
+proc indeterminate*(n: Node, on = true): Node {.discardable.} = (n.indeterminate = on; n)
 proc margin*(n: Node, x, y: float32): Node {.discardable.} =
   n.marginL = x; n.marginR = x; n.marginT = y; n.marginB = y; n
 proc margin*(n: Node, l, t, r, b: float32): Node {.discardable.} =
@@ -277,6 +384,7 @@ proc revealListRow*(engine: Engine, key: string, index, count: int,
   elif bottom > current + viewportHeight: offset = bottom - viewportHeight
   engine.scrollOffsets[key] = clamp(offset, 0'f32,
     max(0'f32, float32(count) * rowHeight - viewportHeight))
+  inc engine.scrollEpoch
   engine.notifyFrame()
 
 proc virtualList*(c: Context, key: string, count: int, rowHeight, viewportHeight: float32,

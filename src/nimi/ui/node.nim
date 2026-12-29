@@ -5,6 +5,7 @@ import std/[strutils, tables]
 import ../keys
 import ../platform/contract
 import ../scene/scene
+import ../style
 import ../text/measure
 
 export scene, contract.MouseButton, contract.CursorShape
@@ -24,6 +25,7 @@ type
     nkButton
     nkButtonBase
     nkCheckbox
+    nkRadio
     nkSwitch
     nkSlider
     nkProgress
@@ -136,6 +138,21 @@ type
     mixed*: bool
     disabled*: bool
     secret*: bool
+    selected*: bool
+    invalid*: bool
+    readOnly*: bool
+    busy*: bool
+    iconOnly*: bool
+    indeterminate*: bool
+    buttonVariant*: ButtonVariant
+    badgeTone*: BadgeTone
+    controlHeight*: float32
+    textRole*: TextRole
+    hasTextRole*: bool
+    hasExplicitBg*: bool
+    hasExplicitColor*: bool
+    hasExplicitBorder*: bool
+    hasExplicitRadius*: bool
     cursor*: CursorShape
     value*, minValue*, maxValue*: float32
     boxSize*: float32
@@ -153,6 +170,7 @@ type
     onSubmit*: proc() {.closure.}
     onDrag*: proc(rect: Rect, x, y: float32) {.closure.}
     input*: bool
+    readOnly*: bool
     focusable*, tabStop*, blocks*, disabled*: bool
     cursor*: CursorShape
     layer*: int
@@ -175,6 +193,7 @@ type
   Engine* = ref object
     inputOffsets*: Table[string, float32]
     scrollOffsets*: Table[string, float32]
+    scrollEpoch*: uint64
     scrollRegions*: seq[ScrollRegion]
     frameCounter*: uint64
     keyLastSeen*: Table[string, uint64]
@@ -187,6 +206,7 @@ type
     scrollbarDrag*: InputScrollbarDrag
     pressedRect*: Rect
     focusedKey*: string
+    focusVisible*: bool
     focusRequest*: string
     focusSelectAll*: bool
     caretKey*: string
@@ -215,6 +235,13 @@ type
     requestFrame*: proc() {.closure.}
     setCursor*: proc(cursor: CursorShape) {.closure.}
     activeCursor*: CursorShape
+    theme*: Theme
+    themeSet*: bool
+    density*: Density
+    textScale*: float32
+    windowFocused*: bool
+    windowFocusSet*: bool
+    reducedMotion*: bool
 
   Context* = ref object
     width*, height*: float32
@@ -228,15 +255,58 @@ const
   inputScrollbarInset* = 2.0'f32
 
 let
-  defaultText* = rgb(0.08, 0.08, 0.10)
-  defaultButton* = rgb(0.16, 0.40, 0.90)
+  defaultText* = hexColor("#191B23")
+  defaultButton* = hexColor("#4556CE")
+
+proc effectiveTheme*(engine: Engine): Theme {.inline.} =
+  if engine != nil and engine.themeSet: engine.theme
+  else: lightTheme()
+
+proc effectiveMetrics*(engine: Engine): UiMetrics {.inline.} =
+  if engine != nil:
+    computeMetrics(engine.density,
+                   if engine.textScale > 0: engine.textScale else: 1.0'f32)
+  else:
+    defaultMetrics()
+
+proc isWindowFocused*(engine: Engine): bool {.inline.} =
+  if engine == nil or not engine.windowFocusSet: true
+  else: engine.windowFocused
+
+proc setTheme*(engine: Engine, theme: Theme) =
+  if engine == nil: return
+  engine.theme = theme
+  engine.themeSet = true
+  if engine.requestFrame != nil: (engine.requestFrame)()
+
+proc setDensity*(engine: Engine, density: Density) =
+  if engine == nil: return
+  engine.density = density
+  if engine.requestFrame != nil: (engine.requestFrame)()
+
+proc setTextScale*(engine: Engine, scale: float32) =
+  if engine == nil: return
+  engine.textScale = sanitizeTextScale(scale)
+  if engine.requestFrame != nil: (engine.requestFrame)()
+
+proc setWindowFocused*(engine: Engine, focused: bool) =
+  if engine == nil: return
+  engine.windowFocused = focused
+  engine.windowFocusSet = true
+  if engine.requestFrame != nil: (engine.requestFrame)()
+
+proc setReducedMotion*(engine: Engine, on: bool) =
+  if engine == nil: return
+  engine.reducedMotion = on
+  if engine.requestFrame != nil: (engine.requestFrame)()
 
 proc initContext*(width, height: float32, engine: Engine): Context =
   Context(
     width: width,
     height: height,
     engine: engine,
-    scene: Scene(width: width, height: height, clear: rgb(1, 1, 1)))
+    scene: Scene(width: width, height: height,
+                 clear: effectiveTheme(engine).colors[ptCanvas]))
 
 proc addNode*(c: Context, n: Node): Node =
   if c.parent != nil:

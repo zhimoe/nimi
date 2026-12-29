@@ -192,6 +192,8 @@ proc redo*(engine: Engine) =
 proc applyInput*(engine: Engine, index: int, text: string,
                  caret, anchor: int) =
   let hit = engine.hits[index]
+  if hit.readOnly:
+    return
   engine.clearComposition()
   engine.hits[index].text = text
   engine.caretKey = hit.key

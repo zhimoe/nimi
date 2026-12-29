@@ -17,6 +17,7 @@ type
     srText = "text"
     srButton = "button"
     srCheckbox = "checkbox"
+    srRadio = "radio"
     srSwitch = "switch"
     srSlider = "slider"
     srProgress = "progress"
@@ -45,6 +46,10 @@ type
     disabled*: bool
     checked*: bool
     mixed*: bool
+    selected*: bool
+    invalid*: bool
+    readOnly*: bool
+    busy*: bool
     modal*: bool
     secret*: bool
     valueNum*: float32
@@ -68,6 +73,7 @@ proc roleForNode(n: Node): SemanticRole =
   of nkText, nkRichText: srText
   of nkButton, nkButtonBase: srButton
   of nkCheckbox: srCheckbox
+  of nkRadio: srRadio
   of nkSwitch: srSwitch
   of nkSlider: srSlider
   of nkProgress: srProgress
@@ -88,7 +94,7 @@ proc nameForNode(n: Node): string =
   if n == nil:
     return ""
   case n.kind
-  of nkText, nkButton, nkButtonBase, nkCheckbox, nkSwitch:
+  of nkText, nkButton, nkButtonBase, nkCheckbox, nkRadio, nkSwitch:
     n.text
   of nkRichText:
     var parts: seq[string]
@@ -109,12 +115,12 @@ proc makeSemanticNode(id, gen, parentId: uint32, n: Node,
   let focused = engine != nil and n.key.len > 0 and engine.focusedKey == n.key
   var actions: set[SemanticAction]
   if not n.disabled and not occluded:
-    if n.onClick != nil or n.onActivate != nil or
-        n.kind in {nkButton, nkButtonBase, nkCheckbox, nkSwitch}:
+    if not n.busy and (n.onClick != nil or n.onActivate != nil or
+        n.kind in {nkButton, nkButtonBase, nkCheckbox, nkRadio, nkSwitch}):
       actions.incl saClick
     if n.focusable or n.tabStop or n.kind == nkInput:
       actions.incl saFocus
-    if n.kind == nkInput and n.onText != nil:
+    if n.kind == nkInput and not n.readOnly and n.onText != nil:
       actions.incl saSetValue
     if n.kind == nkScroll or (n.kind == nkInput and n.multiline):
       actions.incl saScroll
@@ -138,6 +144,10 @@ proc makeSemanticNode(id, gen, parentId: uint32, n: Node,
     disabled: n.disabled,
     checked: n.checked,
     mixed: n.mixed,
+    selected: n.selected,
+    invalid: n.invalid,
+    readOnly: n.readOnly,
+    busy: n.busy,
     modal: n.modalOverlay,
     secret: secret,
     valueNum: n.value,
@@ -251,6 +261,10 @@ proc toJson*(n: SemanticNode): JsonNode =
     "disabled": n.disabled,
     "checked": n.checked,
     "mixed": n.mixed,
+    "selected": n.selected,
+    "invalid": n.invalid,
+    "readOnly": n.readOnly,
+    "busy": n.busy,
     "modal": n.modal,
     "secret": n.secret,
     "actions": acts,
@@ -300,7 +314,7 @@ proc performActionOnLive(engine: Engine, live: Node, action: SemanticAction,
     notifyFrame(engine)
     true
   of saSetValue:
-    if live.kind != nkInput or live.onText == nil:
+    if live.kind != nkInput or live.readOnly or live.onText == nil:
       return false
     if live.key.len > 0:
       engine.focusRequest = live.key

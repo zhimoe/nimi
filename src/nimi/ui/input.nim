@@ -77,6 +77,7 @@ proc handleMouseDown*(engine: Engine, x, y: float32, clicks: int = 1,
       engine.markedKey = ""
     if hit.focusable:
       engine.focusedKey = hit.key
+      engine.focusVisible = false
     if hit.scrollbar.inputKey.len > 0:
       engine.beginScrollbarDrag(hit, x, y)
     elif hit.onDrag != nil:
@@ -231,6 +232,7 @@ proc handleKeyDown*(engine: Engine, key: string, modifiers: uint32 = 0) =
         else: (current + step + stops.len) mod stops.len
       engine.clearComposition()
       engine.focusedKey = engine.hits[stops[next]].key
+      engine.focusVisible = true
       engine.manuallyScrolledInput = ""
       engine.caretKey = ""
       engine.selectionAnchor = 0
@@ -279,6 +281,7 @@ proc handleScroll*(engine: Engine, x, y, dy: float32) =
       let next = max(0.0'f32, min(old + dy, maxOff))
       if next != old:
         engine.scrollOffsets[r.key] = next
+        inc engine.scrollEpoch
         engine.notifyFrame()
       return
 
@@ -294,6 +297,7 @@ proc handleHorizontalScroll*(engine: Engine, x, y, dx: float32): bool {.discarda
       let next = clamp(old + dx, 0'f32, hit.maxScrollX)
       if next != old:
         engine.manualScrollX(key, next)
+        inc engine.scrollEpoch
         engine.notifyFrame()
       return true
 

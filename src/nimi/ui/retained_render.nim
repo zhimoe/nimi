@@ -202,9 +202,17 @@ proc renderInPlace*(t: RetainedTree, view: proc() {.closure.},
         t.markDirty(t.rootId, dfSelfAll)
 
     let eng = t.engine
+    let scrolled = eng.scrollEpoch != t.lastScrollEpoch
+    if scrolled:
+      t.lastScrollEpoch = eng.scrollEpoch
+      t.hasCachedScene = false
+      t.sceneDirty = true
+      if t.rootId != NoNode:
+        t.markDirty(t.rootId, dfSelfLayout or dfSelfPaint or dfSelfHits)
     if eng.hoveredKey != t.lastHoveredKey or
        eng.pressedKey != t.lastPressedKey or
        eng.focusedKey != t.lastFocusedKey or
+       eng.focusVisible != t.lastFocusVisible or
        eng.markedText != t.lastMarkedText or
        eng.caretPos != t.lastCaretPos or
        eng.selectionAnchor != t.lastSelAnchor or
@@ -214,6 +222,7 @@ proc renderInPlace*(t: RetainedTree, view: proc() {.closure.},
       t.lastHoveredKey = eng.hoveredKey
       t.lastPressedKey = eng.pressedKey
       t.lastFocusedKey = eng.focusedKey
+      t.lastFocusVisible = eng.focusVisible
       t.lastMarkedText = eng.markedText
       t.lastCaretPos = eng.caretPos
       t.lastSelAnchor = eng.selectionAnchor
@@ -236,9 +245,9 @@ proc renderInPlace*(t: RetainedTree, view: proc() {.closure.},
       t.syncLiveTree(t.rootId)
       let rootLive = t.liveNodes[int(t.rootId)]
       if rootLive != nil:
-        let needLayout = resized or
+        let needLayout = resized or scrolled or
           (rootDirtyBefore and (dfSelfLayout or dfSubLayout)) != 0
-        let needHits = resized or
+        let needHits = resized or scrolled or
           (rootDirtyBefore and (dfSelfHits or dfSubHits or dfSelfStructure or dfSubStructure)) != 0
         if needLayout:
           inc t.stats.layoutPasses

@@ -1,6 +1,7 @@
 ## Two-pass flex, scroll, and text measurement & arrangement pass.
 
 import ./node
+import ../style
 import ../text/measure
 
 proc textLayoutFor*(n: Node, width: float32) =
@@ -52,44 +53,59 @@ proc measure*(n: Node, availW, availH: float32) =
     n.h = if n.fixedH > 0: n.fixedH
           else: m.height + topPad(n) + bottomPad(n)
   of nkButton:
+    let hSpec = if n.controlHeight > 0: n.controlHeight else: 32.0'f32
     let m = measureText(n.text, n.fontSize, n.bold, n.family)
-    n.w = if n.fixedW > 0: n.fixedW
-          else: m.width + leftPad(n) + rightPad(n)
-    n.h = if n.fixedH > 0: n.fixedH
-          else: m.height + topPad(n) + bottomPad(n)
-  of nkCheckbox:
+    if n.iconOnly:
+      n.w = if n.fixedW > 0: n.fixedW else: hSpec
+      n.h = if n.fixedH > 0: n.fixedH else: hSpec
+    else:
+      let minButtonW = if n.buttonVariant == bvLink: 0.0'f32 else: 64.0'f32
+      n.w = if n.fixedW > 0: n.fixedW
+            else: max(minButtonW, m.width + leftPad(n) + rightPad(n))
+      n.h = if n.fixedH > 0: n.fixedH
+            else: max(hSpec, m.height + topPad(n) + bottomPad(n))
+  of nkCheckbox, nkRadio:
+    let hSpec = if n.controlHeight > 0: n.controlHeight else: 32.0'f32
+    let box = if n.boxSize > 0: n.boxSize else: CheckboxSize
     let m = measureText(n.text, n.fontSize, false, n.family)
     n.w = if n.fixedW > 0: n.fixedW
-          else: (if n.text.len > 0: n.boxSize + 8 + m.width else: n.boxSize) +
+          else: (if n.text.len > 0: box + Space8 + m.width else: max(24.0'f32, box)) +
                 leftPad(n) + rightPad(n)
     n.h = if n.fixedH > 0: n.fixedH
-          else: max(n.boxSize, m.height) + topPad(n) + bottomPad(n)
+          else: max(hSpec, max(box, m.height) + topPad(n) + bottomPad(n))
   of nkSwitch:
-    n.w = if n.fixedW > 0: n.fixedW else: 40 + leftPad(n) + rightPad(n)
-    n.h = if n.fixedH > 0: n.fixedH else: 22 + topPad(n) + bottomPad(n)
+    let hSpec = if n.controlHeight > 0: n.controlHeight else: 32.0'f32
+    let m = if n.text.len > 0: measureText(n.text, n.fontSize, false, n.family)
+            else: TextMetrics()
+    let baseW = SwitchTrackW + (if n.text.len > 0: Space8 + m.width else: 0.0'f32)
+    n.w = if n.fixedW > 0: n.fixedW else: baseW + leftPad(n) + rightPad(n)
+    n.h = if n.fixedH > 0: n.fixedH
+          else: max(hSpec, max(SwitchTrackH, m.height) + topPad(n) + bottomPad(n))
   of nkSlider:
-    n.w = if n.fixedW > 0: n.fixedW else: 160
-    n.h = if n.fixedH > 0: n.fixedH else: 24
+    let hSpec = if n.controlHeight > 0: n.controlHeight else: 32.0'f32
+    n.w = if n.fixedW > 0: n.fixedW else: 160.0'f32
+    n.h = if n.fixedH > 0: n.fixedH else: hSpec
   of nkProgress:
-    n.w = if n.fixedW > 0: n.fixedW else: 160
-    n.h = if n.fixedH > 0: n.fixedH else: 8
+    n.w = if n.fixedW > 0: n.fixedW else: 160.0'f32
+    n.h = if n.fixedH > 0: n.fixedH else: ProgressTrackH
   of nkDivider:
     n.w = if n.fixedW > 0: n.fixedW elif availW > 0: availW else: 0
     n.h = if n.fixedH > 0: n.fixedH else: 1
   of nkInput:
+    let hSpec = if n.controlHeight > 0: n.controlHeight else: 32.0'f32
     if n.multiline:
       n.w = if n.fixedW > 0: n.fixedW
             elif availW > 0: availW
             else: 320.0'f32
-      n.h = if n.fixedH > 0: n.fixedH else: 120.0'f32
+      n.h = if n.fixedH > 0: n.fixedH else: 104.0'f32
       n.layoutInput()
     else:
       let sample = if n.displayText.len > 0: n.displayText else: n.placeholder
       let m = measureText(sample, n.fontSize, false, n.family)
       n.w = if n.fixedW > 0: n.fixedW
-            else: max(200.0'f32, m.width + leftPad(n) + rightPad(n))
+            else: max(240.0'f32, m.width + leftPad(n) + rightPad(n))
       n.h = if n.fixedH > 0: n.fixedH
-            else: max(28.0'f32, m.height + topPad(n) + bottomPad(n))
+            else: max(hSpec, m.height + topPad(n) + bottomPad(n))
   of nkImage:
     n.w = if n.fixedW > 0: n.fixedW else: 120
     n.h = if n.fixedH > 0: n.fixedH else: 120
@@ -173,7 +189,7 @@ proc remeasureAllocated*(n: Node, w, h: float32) =
     n.h = h
     if widthChanged and (n.wrap or n.singleLine):
       n.textLayoutFor(w)
-  of nkRichText, nkCustom, nkImage, nkDivider, nkButton, nkCheckbox,
+  of nkRichText, nkCustom, nkImage, nkDivider, nkButton, nkCheckbox, nkRadio,
      nkSwitch, nkSlider, nkProgress:
     n.w = w
     n.h = h
@@ -317,7 +333,7 @@ proc arrange*(n: Node, x, y, slotW, slotH: float32) =
   of nkText:
     if (n.wrap or n.singleLine) and abs(prevW - w) >= 0.01:
       n.textLayoutFor(w)
-  of nkRichText, nkImage, nkCustom, nkDivider, nkButton, nkCheckbox,
+  of nkRichText, nkImage, nkCustom, nkDivider, nkButton, nkCheckbox, nkRadio,
      nkSwitch, nkSlider, nkProgress:
     discard
   of nkInput:

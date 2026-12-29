@@ -12,6 +12,10 @@ type
     ssHover
     ssPressed
     ssFocused
+    ssSelected
+    ssInvalid
+    ssReadOnly
+    ssBusy
     ssDisabled
 
   StyleDirection* = enum
@@ -214,6 +218,10 @@ proc onState*(st: StyleState, attrs: varargs[StyleAttr]): StyleAttr =
 proc hover*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssHover, attrs)
 proc pressed*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssPressed, attrs)
 proc focused*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssFocused, attrs)
+proc selectedStyle*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssSelected, attrs)
+proc invalidStyle*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssInvalid, attrs)
+proc readOnlyStyle*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssReadOnly, attrs)
+proc busyStyle*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssBusy, attrs)
 proc disabledStyle*(attrs: varargs[StyleAttr]): StyleAttr = onState(ssDisabled, attrs)
 
 proc width*(px: float32): StyleAttr {.inline.} = StyleAttr(kind: skWidth, num: px)
@@ -361,7 +369,8 @@ proc resolveWithStates*(base: ResolvedStyle, active: set[StyleState]): ResolvedS
   result = base
   if (active * base.hasStates) == {}:
     return
-  for st in [ssHover, ssFocused, ssPressed, ssDisabled]:
+  # Spec layer order: selected -> hover -> pressed -> invalid/readOnly -> focused -> busy -> disabled.
+  for st in [ssSelected, ssHover, ssPressed, ssInvalid, ssReadOnly, ssFocused, ssBusy, ssDisabled]:
     if st in active and st in base.hasStates:
       for a in base.stateAttrs[st]:
         applyAttr(result, a)

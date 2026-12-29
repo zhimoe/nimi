@@ -139,6 +139,36 @@ proc resize*(t: Tester, width, height: float32) =
   t.width = width
   t.height = height
 
+proc setTheme*(t: Tester, theme: Theme) =
+  if t.retainedTree != nil:
+    t.retainedTree.setTheme(theme)
+  else:
+    t.engine.setTheme(theme)
+
+proc setDensity*(t: Tester, density: Density) =
+  if t.retainedTree != nil:
+    t.retainedTree.setDensity(density)
+  else:
+    t.engine.setDensity(density)
+
+proc setTextScale*(t: Tester, scale: float32) =
+  if t.retainedTree != nil:
+    t.retainedTree.setTextScale(scale)
+  else:
+    t.engine.setTextScale(scale)
+
+proc setWindowFocused*(t: Tester, focused: bool) =
+  if t.retainedTree != nil:
+    t.retainedTree.setWindowFocused(focused)
+  else:
+    t.engine.setWindowFocused(focused)
+
+proc setReducedMotion*(t: Tester, on: bool) =
+  if t.retainedTree != nil:
+    t.retainedTree.setReducedMotion(on)
+  else:
+    t.engine.setReducedMotion(on)
+
 proc texts*(t: Tester): seq[string] =
   for op in t.scene.ops:
     if op.kind == opText:

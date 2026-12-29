@@ -200,6 +200,31 @@ proc dispatchSemanticAction*(content: Content, nodeId, generation: uint32,
   else:
     dispatchSemanticAction(u.engine, nodeId, generation, action, text, scrollDy)
 
+proc setTheme*(content: Content, theme: Theme) =
+  let u = asUi(content)
+  if u.retainedTree != nil: u.retainedTree.setTheme(theme)
+  else: u.engine.setTheme(theme)
+
+proc setDensity*(content: Content, density: Density) =
+  let u = asUi(content)
+  if u.retainedTree != nil: u.retainedTree.setDensity(density)
+  else: u.engine.setDensity(density)
+
+proc setTextScale*(content: Content, scale: float32) =
+  let u = asUi(content)
+  if u.retainedTree != nil: u.retainedTree.setTextScale(scale)
+  else: u.engine.setTextScale(scale)
+
+proc setWindowFocused*(content: Content, focused: bool) =
+  let u = asUi(content)
+  if u.retainedTree != nil: u.retainedTree.setWindowFocused(focused)
+  else: u.engine.setWindowFocused(focused)
+
+proc setReducedMotion*(content: Content, on: bool) =
+  let u = asUi(content)
+  if u.retainedTree != nil: u.retainedTree.setReducedMotion(on)
+  else: u.engine.setReducedMotion(on)
+
 proc parseSemanticAction(name: string): tuple[ok: bool, action: SemanticAction] =
   case name
   of "click": (true, saClick)

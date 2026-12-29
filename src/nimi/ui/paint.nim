@@ -2,26 +2,17 @@
 
 import std/[strutils, tables]
 
-import ./node
+import ./[node, paint_controls]
+import ../style
 import ../text/measure
-
-const
-  selectionColor = Color(r: 0.22, g: 0.47, b: 0.95, a: 0.18)
-  compositionColor = Color(r: 0.22, g: 0.47, b: 0.95)
-
-proc lighten(c: Color, amount: float32): Color =
-  Color(r: min(c.r + amount, 1), g: min(c.g + amount, 1),
-        b: min(c.b + amount, 1), a: c.a)
-
-proc darken(c: Color, amount: float32): Color =
-  Color(r: max(c.r - amount, 0), g: max(c.g - amount, 0),
-        b: max(c.b - amount, 0), a: c.a)
 
 proc paintSelection*(n: Node, c: Context,
                      engine: Engine): tuple[start, finish: int] =
   result = selectionRange(engine, n.key, n.text.len)
   if result.start >= result.finish:
     return
+  let theme = effectiveTheme(engine)
+  let selColor = theme.colors[ptSelected]
   if n.multiline:
     let viewport = n.inputViewport()
     let viewTop = n.y + topPad(n)
@@ -49,75 +40,87 @@ proc paintSelection*(n: Node, c: Context,
           measureText(line[0 ..< min(right, line.len)], n.fontSize, false,
                       n.family).width
         c.scene.rect(Rect(x: x1, y: ly, w: max(1.0'f32, x2 - x1),
-                          h: n.lineHeight), selectionColor)
+                          h: n.lineHeight), selColor)
       ly += n.lineHeight
   else:
+    let shown = if n.secret: maskSecretText(n.text) else: n.text
+    let sStart = min(result.start, shown.len)
+    let sEnd = min(result.finish, shown.len)
     let x1 = n.x + leftPad(n) - n.scrollX +
-      measureText(n.text[0 ..< result.start], n.fontSize, false,
-                  n.family).width
+      measureText(shown[0 ..< sStart], n.fontSize, false, n.family).width
     let x2 = n.x + leftPad(n) - n.scrollX +
-      measureText(n.text[0 ..< result.finish], n.fontSize, false,
-                  n.family).width
+      measureText(shown[0 ..< sEnd], n.fontSize, false, n.family).width
     c.scene.rect(Rect(x: x1, y: n.y + 4, w: max(1.0'f32, x2 - x1),
-                      h: n.h - 8), selectionColor)
+                      h: max(1.0'f32, n.h - 8)), selColor)
 
-proc paintFocus*(n: Node, c: Context, radius: float32 = 6) =
-  if c.engine != nil and c.engine.focusedKey == n.key:
-    var color = rgb(0.35, 0.62, 1.0)
-    if n.accent.a > 0:
-      color = Color(r: n.accent.r, g: n.accent.g, b: n.accent.b, a: 0.55)
-    c.scene.rect(Rect(x: n.x - 3, y: n.y - 3, w: n.w + 6, h: n.h + 6),
-                 color, radius)
+proc paintFocus*(n: Node, c: Context, radius: float32 = RadiusControl) =
+  paintFocusRing(n, c, radius)
 
 proc paintInputLine*(n: Node, c: Context, line: string, x, y: float32,
                      lineStart, markedStart, markedLen: int) =
+  let theme = effectiveTheme(c.engine)
+  let textCol = if n.disabled: theme.colors[ptDisabledFg]
+                elif n.hasExplicitColor: n.color
+                else: theme.colors[ptText]
+  let compCol = theme.colors[ptAccent]
   let lineFinish = lineStart + line.len
   let markStart = max(lineStart, markedStart)
   let markFinish = min(lineFinish, markedStart + markedLen)
   if markedLen <= 0 or markStart >= markFinish:
-    c.scene.text(line, x, y, n.fontSize, n.color, false, n.family)
+    c.scene.text(line, x, y, n.fontSize, textCol, false, n.family)
     return
   let a = markStart - lineStart
   let b = markFinish - lineStart
   var cx = x
   if a > 0:
     let prefix = line[0 ..< a]
-    c.scene.text(prefix, cx, y, n.fontSize, n.color, false, n.family)
+    c.scene.text(prefix, cx, y, n.fontSize, textCol, false, n.family)
     cx += measureText(prefix, n.fontSize, false, n.family).width
   let marked = line[a ..< b]
-  c.scene.text(marked, cx, y, n.fontSize, compositionColor, false, n.family)
+  c.scene.text(marked, cx, y, n.fontSize, compCol, false, n.family)
   let markedWidth = measureText(marked, n.fontSize, false, n.family).width
   let underlineY =
     y + (if n.multiline: max(1.0'f32, n.lineHeight - 2)
          else: n.fontSize + 2)
-  c.scene.rect(Rect(x: cx, y: underlineY, w: markedWidth, h: 1),
-               compositionColor)
+  c.scene.rect(Rect(x: cx, y: underlineY, w: markedWidth, h: 1), compCol)
   cx += markedWidth
   if b < line.len:
-    c.scene.text(line[b .. ^1], cx, y, n.fontSize, n.color, false, n.family)
+    c.scene.text(line[b .. ^1], cx, y, n.fontSize, textCol, false, n.family)
 
 proc paintContainerBox*(n: Node, c: Context) =
+  let theme = effectiveTheme(c.engine)
   var bg = n.bg
+  var isPressed = false
   if c.engine != nil:
-    if n.pressedBg.a > 0 and c.engine.pressedKey == n.key:
+    if n.selected:
+      if (c.engine.pressedKey == n.key or c.engine.hoveredKey == n.key) and n.key.len > 0:
+        bg = theme.colors[ptSelectedHover]
+        isPressed = c.engine.pressedKey == n.key
+      else:
+        bg = theme.colors[ptSelected]
+    elif n.pressedBg.a > 0 and c.engine.pressedKey == n.key:
       bg = n.pressedBg
     elif n.hoverBg.a > 0 and
         (c.engine.hoveredKey == n.key or c.pointerIn(n.key)):
       bg = n.hoverBg
+  let box = Rect(x: n.x, y: n.y, w: n.w, h: n.h)
   if bg.a > 0:
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: n.h), bg, n.radius)
-  if n.borderWidth > 0:
-    let bw = n.borderWidth
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: bw), n.borderColor)
-    c.scene.rect(Rect(x: n.x, y: n.y + n.h - bw, w: n.w, h: bw),
-                 n.borderColor)
-    c.scene.rect(Rect(x: n.x, y: n.y, w: bw, h: n.h), n.borderColor)
-    c.scene.rect(Rect(x: n.x + n.w - bw, y: n.y, w: bw, h: n.h),
-                 n.borderColor)
+    c.scene.rect(box, bg, n.radius)
+  if n.borderWidth > 0 and n.borderColor.a > 0:
+    if n.radius > 0:
+      c.scene.paintInnerBorder(box, n.borderColor, n.borderWidth, n.radius)
+    else:
+      let bw = n.borderWidth
+      c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: bw), n.borderColor)
+      c.scene.rect(Rect(x: n.x, y: n.y + n.h - bw, w: n.w, h: bw), n.borderColor)
+      c.scene.rect(Rect(x: n.x, y: n.y, w: bw, h: n.h), n.borderColor)
+      c.scene.rect(Rect(x: n.x + n.w - bw, y: n.y, w: bw, h: n.h), n.borderColor)
+  if n.selected and isPressed:
+    c.scene.paintInnerBorder(box, theme.colors[ptAccent], 1.0'f32, n.radius)
 
-proc placeholderPaintColor(n: Node): Color =
+proc placeholderPaintColor(n: Node, c: Context): Color =
   if n.placeholderColor.a > 0: n.placeholderColor
-  else: rgb(0.55, 0.55, 0.60)
+  else: effectiveTheme(c.engine).colors[ptMuted]
 
 proc textLineX(n: Node, line: string): float32 =
   if n.textAlign == taStart:
@@ -175,23 +178,7 @@ proc paint*(n: Node, c: Context) =
   of nkRichText:
     paintRichText(n, c)
   of nkButton:
-    if not n.disabled:
-      paintFocus(n, c, n.radius + 3)
-    var bg = n.bg
-    var fg = n.color
-    if n.disabled:
-      bg = Color(r: bg.r, g: bg.g, b: bg.b, a: bg.a * 0.45)
-      fg = Color(r: fg.r, g: fg.g, b: fg.b, a: fg.a * 0.55)
-    elif c.engine != nil:
-      if c.engine.pressedKey == n.key:
-        bg = darken(bg, 0.12)
-      elif c.engine.hoveredKey == n.key:
-        bg = lighten(bg, 0.08)
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: n.h), bg, n.radius)
-    let m = measureText(n.text, n.fontSize, n.bold, n.family)
-    c.scene.text(n.text, n.x + (n.w - m.width) / 2,
-                 n.y + (n.h - m.height) / 2, n.fontSize, fg,
-                 n.bold, n.family)
+    paintButton(n, c)
   of nkButtonBase:
     n.paintContainerBox(c)
     if n.clipChildren:
@@ -200,71 +187,44 @@ proc paint*(n: Node, c: Context) =
       paint(ch, c)
     if n.clipChildren:
       c.scene.restoreClip()
+    paintFocusRing(n, c, if n.radius > 0: n.radius else: RadiusControl)
   of nkCustom:
     if n.customPaint != nil:
       n.customPaint(c, Rect(x: n.x, y: n.y, w: n.w, h: n.h))
   of nkCheckbox:
-    paintFocus(n, c, 6)
-    let box = n.boxSize
-    let bx = n.x + leftPad(n)
-    let by = n.y + (n.h - box) / 2
-    let fill = if n.accent.a > 0: n.accent else: defaultButton
-    c.scene.rect(Rect(x: bx - 1, y: by - 1, w: box + 2, h: box + 2),
-                 rgb(0.62, 0.62, 0.68), 5)
-    c.scene.rect(Rect(x: bx, y: by, w: box, h: box),
-                 if n.checked or n.mixed: fill else: rgb(1, 1, 1), 4)
-    if n.checked:
-      let check = measureText("✓", 12, true)
-      c.scene.text("✓", bx + (box - check.width) / 2,
-                   by + (box - check.height) / 2, 12, rgb(1, 1, 1), true)
-    elif n.mixed:
-      c.scene.rect(Rect(x: bx + 4, y: by + box / 2 - 1,
-                        w: box - 8, h: 2), rgb(1, 1, 1), 1)
-    if n.text.len > 0:
-      let m = measureText(n.text, n.fontSize, false, n.family)
-      c.scene.text(n.text, bx + box + 8, n.y + (n.h - m.height) / 2,
-                   n.fontSize, n.color, false, n.family)
+    paintCheckbox(n, c)
+  of nkRadio:
+    paintRadio(n, c)
   of nkSwitch:
-    paintFocus(n, c, n.h / 2 + 3)
-    let radius = min(n.h, 22) / 2
-    let fill = if n.accent.a > 0: n.accent else: defaultButton
-    let track = if n.checked: fill else: rgb(0.80, 0.80, 0.84)
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: n.h), track, radius)
-    let knob = max(4.0'f32, n.h - 4)
-    let kx = if n.checked: n.x + n.w - knob - 2 else: n.x + 2
-    c.scene.rect(Rect(x: kx, y: n.y + 2, w: knob, h: knob), rgb(1, 1, 1), knob / 2)
+    paintSwitch(n, c)
   of nkSlider:
-    paintFocus(n, c, 6)
-    let span =
-      if n.maxValue > n.minValue:
-        (n.value - n.minValue) / (n.maxValue - n.minValue)
-      else:
-        0.0'f32
-    let t = max(0.0'f32, min(1.0'f32, span))
-    let trackH = 4.0'f32
-    let ty = n.y + n.h / 2 - trackH / 2
-    let fill = if n.accent.a > 0: n.accent else: n.color
-    c.scene.rect(Rect(x: n.x, y: ty, w: n.w, h: trackH), n.bg, trackH / 2)
-    c.scene.rect(Rect(x: n.x, y: ty, w: n.w * t, h: trackH), fill, trackH / 2)
-    let knob = 16.0'f32
-    let kx = n.x + n.w * t - knob / 2
-    c.scene.rect(Rect(x: kx, y: n.y + (n.h - knob) / 2, w: knob, h: knob),
-                 fill, knob / 2)
+    paintSlider(n, c)
   of nkProgress:
-    let t =
-      if n.maxValue > 0: max(0.0'f32, min(1.0'f32, n.value / n.maxValue))
-      else: 0.0'f32
-    let fill = if n.accent.a > 0: n.accent else: n.color
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: n.h), n.bg, n.h / 2)
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w * t, h: n.h), fill, n.h / 2)
+    paintProgress(n, c)
   of nkDivider:
-    c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: max(1.0'f32, n.h)), n.color)
+    paintDivider(n, c)
   of nkInput:
-    paintFocus(n, c, 6)
+    let theme = effectiveTheme(c.engine)
+    let focused = c.engine != nil and c.engine.focusedKey == n.key and not n.disabled
+    let hovered = c.engine != nil and c.engine.hoveredKey == n.key and not n.disabled
+    let r = if n.hasExplicitRadius: n.radius else: RadiusControl
+    let fillCol =
+      if n.disabled: theme.colors[ptDisabledBg]
+      elif n.readOnly: theme.colors[ptCanvas]
+      elif n.hasExplicitBg: n.bg
+      else: theme.colors[ptSurface]
+    let borderCol =
+      if n.disabled: theme.colors[ptDisabledFg]
+      elif n.invalid: theme.colors[ptDanger]
+      elif focused: theme.colors[ptAccent]
+      elif hovered: theme.colors[ptText]
+      elif n.hasExplicitBorder: n.borderColor
+      else: theme.colors[ptOutline]
+    let caretCol = if n.hasExplicitColor: n.color else: theme.colors[ptText]
     if not n.plain:
-      c.scene.rect(Rect(x: n.x - 1, y: n.y - 1, w: n.w + 2, h: n.h + 2),
-                   rgb(0.62, 0.62, 0.68), 6)
-      c.scene.rect(Rect(x: n.x, y: n.y, w: n.w, h: n.h), n.bg, 5)
+      let box = Rect(x: n.x, y: n.y, w: n.w, h: n.h)
+      c.scene.rect(box, fillCol, r)
+      c.scene.paintInnerBorder(box, borderCol, 1.0'f32, r)
     let lp = leftPad(n)
     let tp = topPad(n)
     let bp = bottomPad(n)
@@ -310,7 +270,7 @@ proc paint*(n: Node, c: Context) =
       c.scene.clip(textRect)
       if n.displayText.len == 0:
         c.scene.text(n.placeholder, n.x + lp + gutter, n.y + tp,
-                     n.fontSize, placeholderPaintColor(n), false, n.family)
+                     n.fontSize, placeholderPaintColor(n, c), false, n.family)
       else:
         if c.engine != nil and c.engine.focusedKey == n.key and not composing:
           discard paintSelection(n, c, c.engine)
@@ -337,7 +297,7 @@ proc paint*(n: Node, c: Context) =
             c.scene.rect(Rect(x: cx, y: cy, w: 1.5'f32,
                               h: max(1.0'f32, min(n.lineHeight - 2,
                                                  viewBottom - cy))),
-                         n.color)
+                         caretCol)
       c.scene.restoreClip()
       if gutter > 0:
         let digits = max(2, ($n.lines.len).len)
@@ -362,17 +322,18 @@ proc paint*(n: Node, c: Context) =
         let maximum = if horizontal == 1: viewport.maxX else: viewport.contentH - extent
         let thumb = inputThumb(track, extent, maximum,
                                if horizontal == 1: hx else: off, horizontal == 1)
-        c.scene.rect(track, rgb(n.color.r, n.color.g, n.color.b, 0.15), 3)
-        c.scene.rect(thumb, rgb(n.color.r, n.color.g, n.color.b, 0.6), 3)
+        c.scene.rect(thumb, theme.colors[ptOutline], 3)
     else:
+      let shown = if n.secret: maskSecretText(n.displayText) else: n.displayText
       c.scene.clip(Rect(x: n.x + 1, y: n.y + 1, w: max(1'f32, n.w - 2), h: max(1'f32, n.h - 2)))
       if c.engine != nil and c.engine.focusedKey == n.key:
         let pos = displayCaretFor(c.engine, n.key, n.text,
           if c.engine.caretKey == n.key: c.engine.caretPos else: n.text.len)
-        let prefix = n.displayText[0 ..< min(pos, n.displayText.len)]
+        let prefix = if n.secret: maskSecretText(n.displayText[0 ..< min(pos, n.displayText.len)])
+                     else: n.displayText[0 ..< min(pos, n.displayText.len)]
         let caretWidth = measureText(prefix, n.fontSize, false, n.family).width
         let visible = max(1'f32, n.w - lp - rp - 2)
-        let maxOffset = max(0'f32, measureText(n.displayText, n.fontSize,
+        let maxOffset = max(0'f32, measureText(shown, n.fontSize,
                                                false, n.family).width - visible)
         n.scrollX = min(maxOffset, max(0'f32, c.engine.inputOffsets.getOrDefault(n.key, 0)))
         if caretWidth < n.scrollX: n.scrollX = caretWidth
@@ -381,30 +342,34 @@ proc paint*(n: Node, c: Context) =
       let composing = c.engine != nil and markedActive(c.engine, n.key)
       if c.engine != nil and c.engine.focusedKey == n.key and not composing:
         discard paintSelection(n, c, c.engine)
-      let m = measureText(n.displayText, n.fontSize, false, n.family)
-      if n.displayText.len == 0:
+      let m = measureText(shown, n.fontSize, false, n.family)
+      if shown.len == 0:
         c.scene.text(n.placeholder, n.x + lp,
                      n.y + (n.h - measureText(n.placeholder, n.fontSize,
                                                false, n.family).height) / 2,
-                     n.fontSize, placeholderPaintColor(n), false, n.family)
+                     n.fontSize, placeholderPaintColor(n, c), false, n.family)
       else:
         let info =
-          if c.engine != nil: displayTextFor(c.engine, n.key, n.text)
+          if n.secret: (text: shown, markedStart: 0, markedLen: 0)
+          elif c.engine != nil: displayTextFor(c.engine, n.key, n.text)
           else: (text: n.text, markedStart: 0, markedLen: 0)
-        paintInputLine(n, c, n.displayText, n.x + lp - n.scrollX,
+        paintInputLine(n, c, shown, n.x + lp - n.scrollX,
                        n.y + (n.h - m.height) / 2, 0,
                        info.markedStart, info.markedLen)
-      if c.engine != nil and c.engine.focusedKey == n.key:
+      if focused and not n.readOnly:
         let pos = displayCaretFor(c.engine, n.key, n.text,
           if c.engine.caretKey == n.key: c.engine.caretPos else: n.text.len)
         let prefix =
-          if pos > 0: n.displayText[0 ..< min(pos, n.displayText.len)]
+          if pos > 0:
+            if n.secret: maskSecretText(n.displayText[0 ..< min(pos, n.displayText.len)])
+            else: n.displayText[0 ..< min(pos, n.displayText.len)]
           else: ""
         let pw = measureText(prefix, n.fontSize, false, n.family).width
         let cx = n.x + lp + pw - n.scrollX
-        c.scene.rect(Rect(x: cx, y: n.y + 6, w: 1.5'f32, h: n.h - 12),
-                     n.color)
+        c.scene.rect(Rect(x: cx, y: n.y + 6, w: 1.5'f32, h: max(1.0'f32, n.h - 12)),
+                     caretCol)
       c.scene.restoreClip()
+    paintFocusRing(n, c, r)
   of nkImage:
     c.scene.image(n.imagePath, Rect(x: n.x, y: n.y, w: n.w, h: n.h))
   of nkScroll:
@@ -417,17 +382,7 @@ proc paint*(n: Node, c: Context) =
         continue
       paint(ch, c)
     c.scene.restoreClip()
-    if n.contentH > n.h and n.w > 12:
-      let track = Rect(x: n.x + n.w - 8, y: n.y + 2,
-                       w: 6, h: max(1.0'f32, n.h - 4))
-      c.scene.rect(track, rgb(0.35, 0.35, 0.40, 0.10), 3)
-      let maxOff = max(0.0'f32, n.contentH - n.h)
-      let thumbH = max(24.0'f32, track.h * n.h / max(n.contentH, 1))
-      let travel = max(0.0'f32, track.h - thumbH)
-      let t = if maxOff > 0: n.scrollY / maxOff else: 0
-      c.scene.rect(Rect(x: track.x, y: track.y + t * travel,
-                        w: track.w, h: thumbH),
-                   rgb(0.45, 0.45, 0.52, 0.55), 3)
+    paintScrollBar(n, c)
   of nkColumn, nkRow:
     n.paintContainerBox(c)
     if n.clipChildren:
@@ -453,10 +408,11 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
   let viewport = if n.kind == nkInput and n.multiline: n.inputViewport()
                  else: InputViewport()
   let interactive = not n.disabled
-  if (interactive and (n.onClick != nil or n.onRightClick != nil or n.onDrag != nil or n.kind == nkInput)) or
+  let canInvoke = interactive and not n.busy
+  if (interactive and (n.onClick != nil or n.onRightClick != nil or n.onDrag != nil or n.kind == nkInput or n.kind == nkButton)) or
       n.blockClicks:
     let resolvedCursor =
-      if not interactive: csDefault
+      if not interactive or n.busy: csDefault
       elif n.cursor != csDefault: n.cursor
       elif n.kind == nkInput: csText
       elif n.onClick != nil or n.onDrag != nil: csPointer
@@ -464,14 +420,15 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
     engine.hits.add Hit(
       rect: Rect(x: n.x, y: n.y, w: n.w, h: n.h),
       key: n.key,
-      onClick: (if interactive: n.onClick else: nil),
-      onRightClick: (if interactive: n.onRightClick else: nil),
-      onDoubleClick: (if interactive: n.onDoubleClick else: nil),
-      onActivate: (if interactive: n.onActivate else: nil),
-      onSpace: (if interactive: n.onSpace else: nil),
-      onSubmit: (if interactive: n.onSubmit else: nil),
-      onDrag: (if interactive: n.onDrag else: nil),
+      onClick: (if canInvoke: n.onClick else: nil),
+      onRightClick: (if canInvoke: n.onRightClick else: nil),
+      onDoubleClick: (if canInvoke: n.onDoubleClick else: nil),
+      onActivate: (if canInvoke: n.onActivate else: nil),
+      onSpace: (if canInvoke: n.onSpace else: nil),
+      onSubmit: (if canInvoke: n.onSubmit else: nil),
+      onDrag: (if canInvoke: n.onDrag else: nil),
       input: interactive and n.kind == nkInput,
+      readOnly: n.readOnly,
       focusable: interactive and n.focusable,
       tabStop: interactive and n.tabStop,
       blocks: n.blockClicks,
@@ -480,7 +437,7 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
       layer: layer,
       text: n.text,
       displayText: n.displayText,
-      onText: n.onText,
+      onText: (if interactive and not n.readOnly: n.onText else: nil),
       multiline: n.multiline,
       noWrap: n.noWrap,
       lineNumbers: n.lineNumbers,
@@ -514,11 +471,11 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
           thumb: inputThumb(track, extent, maximum, offset, horizontal)))
   for ch in n.children:
     collectHits(ch, engine, currentClip, layer)
-  if n.kind == nkScroll and n.contentH > n.h and n.w > 12:
-    let track = Rect(x: n.x + n.w - 8, y: n.y + 2,
-                     w: 6, h: max(1.0'f32, n.h - 4))
+  if n.kind == nkScroll and n.contentH > n.h and n.w > ScrollbarTrackW:
+    let track = Rect(x: n.x + n.w - ScrollbarTrackW, y: n.y + 2,
+                     w: ScrollbarTrackW, h: max(1.0'f32, n.h - 4))
     let maxOff = max(0.0'f32, n.contentH - n.h)
-    let thumbH = max(24.0'f32, track.h * n.h / max(n.contentH, 1))
+    let thumbH = max(ScrollbarMinThumb, track.h * n.h / max(n.contentH, 1))
     let travel = max(0.0'f32, track.h - thumbH)
     engine.hits.add Hit(
       rect: track,
@@ -529,4 +486,5 @@ proc collectHits*(n: Node, engine: Engine, clip: Rect, layer: int = 0) =
         let t = if travel > 0: max(0.0'f32, min(1.0'f32,
                       (y - rect.y - thumbH / 2) / travel)) else: 0.0'f32
         engine.scrollOffsets[n.key] = t * maxOff
+        inc engine.scrollEpoch
         engine.notifyFrame())

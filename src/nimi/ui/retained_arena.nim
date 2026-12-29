@@ -75,8 +75,10 @@ type
     mounted*: bool
     lastWidth*, lastHeight*: float32
     lastHoveredKey*, lastPressedKey*, lastFocusedKey*: string
+    lastFocusVisible*: bool
     lastMarkedText*: string
     lastCaretPos*, lastSelAnchor*: int
+    lastScrollEpoch*: uint64
     cachedScene*: Scene
     hasCachedScene*: bool
     sceneDirty*: bool
@@ -105,8 +107,17 @@ proc isValid*(el: Element): bool {.inline.} =
   el.tree != nil and el.id != NoNode and int(el.id) < el.tree.nodes.len and
     el.tree.nodes[int(el.id)].alive and el.tree.nodes[int(el.id)].gen == el.gen
 
-proc newRetainedTree*(engine: Engine = nil, theme: Theme = lightTheme()): RetainedTree =
+proc newRetainedTree*(engine: Engine = nil, theme: Theme = lightTheme(),
+                      density: Density = tdStandard,
+                      textScale: float32 = 1.0'f32): RetainedTree =
   let eng = if engine != nil: engine else: Engine()
+  eng.theme = theme
+  eng.themeSet = true
+  eng.density = density
+  eng.textScale = sanitizeTextScale(textScale)
+  if not eng.windowFocusSet:
+    eng.windowFocused = true
+    eng.windowFocusSet = true
   let rt = ReactiveRuntime()
   result = RetainedTree(
     engine: eng,
@@ -378,6 +389,12 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
       of saUnset: aiAuto
   live.center = resolved.center
   live.clipChildren = resolved.clip
+  live.hasExplicitBg = appSt.background.isSet()
+  live.hasExplicitColor = appSt.textColor.isSet()
+  live.hasExplicitBorder = appSt.borderWidth > 0 or appSt.borderColor.isSet()
+  live.hasExplicitRadius = appSt.radius > 0
+  let metrics = effectiveMetrics(t.engine)
+  live.controlHeight = metrics.controlH
   if resolved.background.isSet():
     live.bg = t.theme.resolve(resolved.background)
   if resolved.textColor.isSet():
@@ -394,6 +411,17 @@ proc syncStyleToLive*(t: RetainedTree, id: NodeId) =
     live.bold = resolved.bold
   if resolved.fontFamily.len > 0:
     live.family = resolved.fontFamily
+  if live.hasTextRole and appSt.fontSize <= 0:
+    let spec = metrics.fonts[live.textRole]
+    live.fontSize = spec.size
+    if not appSt.boldSet:
+      live.bold = spec.bold
+    if spec.mono and appSt.fontFamily.len == 0:
+      live.family = "mono"
+  if live.kind in {nkButton, nkInput} and appSt.padX == 0 and appSt.padY == 0 and not live.iconOnly:
+    live.padX = metrics.controlPadX
+    if live.kind == nkInput and live.multiline:
+      live.padY = Space8
   if resolved.textAlign != staUnset:
     live.textAlign = case resolved.textAlign
       of staStart: taStart
@@ -419,3 +447,54 @@ proc setBaseStyle*(t: RetainedTree, id: NodeId, attrs: openArray[StyleAttr]) =
   applyAttrs(st, attrs)
   t.nodes[int(id)].baseStyle = t.styles.intern(st)
   t.syncStyleToLive(id)
+
+proc refreshAllNodes(t: RetainedTree, flags: uint32) =
+  if t == nil: return
+  for i in 1 ..< t.nodes.len:
+    if t.nodes[i].alive:
+      t.syncStyleToLive(NodeId(i))
+      t.nodes[i].dirty = t.nodes[i].dirty or flags
+      t.nodes[i].painted = false
+      if t.liveNodes[i] != nil:
+        t.liveNodes[i].hasMeasured = false
+  t.hasCachedScene = false
+  t.sceneDirty = true
+  notifyFrame(t.engine)
+
+proc setTheme*(t: RetainedTree, theme: Theme) =
+  ## Switch theme at runtime and re-resolve every live node with zero stale colors.
+  if t == nil: return
+  t.theme = theme
+  if t.engine != nil:
+    t.engine.theme = theme
+    t.engine.themeSet = true
+  if t.themeSig != nil:
+    let prevRt = gRuntime
+    gRuntime = t.runtime
+    try: t.themeSig.set(theme)
+    finally: gRuntime = prevRt
+  t.refreshAllNodes(dfSelfPaint or dfSelfStyle)
+
+proc setDensity*(t: RetainedTree, density: Density) =
+  ## Switch between Standard and Compact density at runtime, preserving focus & scroll.
+  if t == nil or t.engine == nil: return
+  t.engine.density = density
+  t.refreshAllNodes(dfSelfAll)
+
+proc setTextScale*(t: RetainedTree, scale: float32) =
+  ## Update system text scale (single-pass spec scaling) and relayout.
+  if t == nil or t.engine == nil: return
+  t.engine.textScale = sanitizeTextScale(scale)
+  t.refreshAllNodes(dfSelfAll)
+
+proc setWindowFocused*(t: RetainedTree, focused: bool) =
+  ## Update window focus state and repaint so focus rings hide/show immediately.
+  if t == nil or t.engine == nil: return
+  t.engine.setWindowFocused(focused)
+  t.refreshAllNodes(dfSelfPaint)
+
+proc setReducedMotion*(t: RetainedTree, on: bool) =
+  ## Update reduced-motion preference and repaint animated indicators.
+  if t == nil or t.engine == nil: return
+  t.engine.setReducedMotion(on)
+  t.refreshAllNodes(dfSelfPaint)
