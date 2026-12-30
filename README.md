@@ -237,7 +237,7 @@ nimi/ui (按需导入)
 | [`desktop-native`](examples/desktop-native) | 原生拖放、文件与 PNG 剪贴板、通知点击、多屏、托盘与全局快捷键 |
 | [`protocol-native`](examples/protocol-native) / [`watch-native`](examples/watch-native) / [`document-native`](examples/document-native) | 自定义 `nimi://` 协议、HTTP Range、三端文件监视、文件关联与外部冲突检测 |
 | [`music`](examples/music) | 原生音乐播放器：虚拟列表、三端音频解码、系统媒体控制与 Subsonic |
-| [`environment`](examples/environment) | Windows 环境变量管理器：原生 UI、注册表持久化与 UAC 提权流程 |
+| [`envman`](examples/envman) | 跨平台环境变量管理器：原生 UI、PATH 展开与差异预览、Windows 注册表与 UAC 提权（macOS/Linux 自动演示模式） |
 | [`shredder`](examples/shredder) / [`shred-native`](examples/shred-native) / [`shred-metal`](examples/shred-metal) | WebGL 碎纸物理、跨平台原生纹理四边形动画与 macOS Metal 离屏/特效管线 |
 
 ### 门禁与测试

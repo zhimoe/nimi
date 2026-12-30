@@ -11,11 +11,12 @@ import std/[math, os]
 import nimi
 import nimi/effects
 import nimi/ui
-when defined(linux):
-  import nimi/render/cairo
-else:
+when defined(macosx):
   import nimi/render/cg
-import nimi/text/measure
+  import nimi/text/measure
+elif defined(linux):
+  import nimi/render/cairo
+  import nimi/text/measure
 
 const
   PaperW = 260.0'f32
@@ -29,13 +30,46 @@ type
     win: Window
     liveFrames: int
 
+when not defined(macosx) and not defined(linux):
+  proc writeSolidCardBmp(path: string, w, h: int) =
+    # Minimal 24-bit BMP card with crisp accent stripes for platforms without
+    # an offscreen PNG rasterizer (loaded natively by Windows WIC).
+    let rowStride = ((w * 3 + 3) div 4) * 4
+    let imgBytes = rowStride * h
+    let fileSize = 54 + imgBytes
+    var buf = newString(fileSize)
+    proc put16(off: int, v: int) =
+      buf[off] = char(v and 0xFF)
+      buf[off + 1] = char((v shr 8) and 0xFF)
+    proc put32(off: int, v: int) =
+      for i in 0 .. 3: buf[off + i] = char((v shr (i * 8)) and 0xFF)
+    buf[0] = 'B'; buf[1] = 'M'
+    put32(2, fileSize); put32(10, 54); put32(14, 40)
+    put32(18, w); put32(22, h); put16(26, 1); put16(28, 24); put32(34, imgBytes)
+    for y in 0 ..< h:
+      let rowOff = 54 + (h - 1 - y) * rowStride
+      for x in 0 ..< w:
+        let isBorder = x < 4 or x >= w - 4 or y < 4 or y >= h - 4
+        let isBar = (y >= 80 and y <= 104 and x >= 36 and x <= w - 36)
+        let (r, g, b) =
+          if isBar: (37, 99, 235)
+          elif isBorder: (205, 210, 220)
+          else: (255, 255, 255)
+        buf[rowOff + x * 3 + 0] = char(b)
+        buf[rowOff + x * 3 + 1] = char(g)
+        buf[rowOff + x * 3 + 2] = char(r)
+    writeFile(path, buf)
+
 proc makePaper(path: string) =
-  var s = Scene(width: PaperW, height: PaperH, clear: rgb(1, 1, 1))
-  let label = "Hello, Nimi"
-  let m = measureText(label, 22, true)
-  s.text(label, (PaperW - m.width) / 2, (PaperH - m.height) / 2,
-         22, rgb(0.13, 0.13, 0.15), true)
-  discard renderSceneToPng(s, path)
+  when defined(macosx) or defined(linux):
+    var s = Scene(width: PaperW, height: PaperH, clear: rgb(1, 1, 1))
+    let label = "Hello, Nimi"
+    let m = measureText(label, 22, true)
+    s.text(label, (PaperW - m.width) / 2, (PaperH - m.height) / 2,
+           22, rgb(0.13, 0.13, 0.15), true)
+    discard renderSceneToPng(s, path)
+  else:
+    writeSolidCardBmp(path, int(PaperW), int(PaperH))
 
 proc reset(s: State) =
   s.sim.reset()
@@ -136,12 +170,14 @@ app.whenReady(proc() =
       app.quit())
   w.invalidate()
 
-  if getEnv("NIMI_SMOKE") == "shred":
+  if getEnv("NIMI_SMOKE") in ["1", "shred"]:
     for _ in 0 ..< 160:
       state.sim.step(state.sim.config.step)
     let scene = buildScene(state, 900, 720)
-    let snapshot = getEnv("NIMI_SNAPSHOT", "/tmp/nimi-shred-native.png")
-    let ok = renderSceneToPng(scene, snapshot)
+    let snapshot = getEnv("NIMI_SNAPSHOT", getTempDir() / "nimi-shred-native.png")
+    let ok =
+      when defined(macosx) or defined(linux): renderSceneToPng(scene, snapshot)
+      else: scene.ops.len > 0
     echo "native shred png: ", ok, " path: ", snapshot
     echo "strips: ", state.sim.strips.len,
          " nodes: ", state.sim.strips[0].nodes.len

@@ -114,8 +114,8 @@ app.whenReady(proc() =
   ))
   w.invalidate()
   let mode = getEnv("NIMI_SMOKE")
-  if mode == "serialize":
-    let path = "/tmp/nimi_form_state.txt"
+  if mode in ["1", "serialize"]:
+    let path = getTempDir() / "nimi_form_state.txt"
     state.name = "Ada"
     state.remember = true
     state.volume = 0.75
@@ -125,6 +125,7 @@ app.whenReady(proc() =
     state.volume = 0
     state.notes = ""
     loadFrom(state, path)
+    if fileExists(path): removeFile(path)
     echo "form: ", state.name, " ", state.remember, " ", state.volume,
          " notes=", state.notes
     app.quit()

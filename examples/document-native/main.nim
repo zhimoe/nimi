@@ -115,7 +115,7 @@ app.whenReady(proc() =
   state.watchChanges()
   w.onClosed(proc() = state.doc.close())
   w.invalidate()
-  if getEnv("NIMI_SMOKE") == "document":
+  if getEnv("NIMI_SMOKE") in ["1", "document"]:
     state.doc.setText("# Smoke\n\nline two")
     echo "document saved: ", state.doc.save()
     echo "document text: ", state.doc.text.replace("\n", " / ")

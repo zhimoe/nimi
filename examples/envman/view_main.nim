@@ -16,7 +16,7 @@ proc valueWidth(c: Context, metrics: Metrics): float32 =
   max(120.0'f32, cardWidth(c, metrics) - 34 - 200 - 72 - 8)
 
 proc chipWidth(label: string, metrics: Metrics): float32 =
-  measureText(label, metrics.fontCaption, true, "").width + 10
+  measureText(label, metrics.fontCaption, true, labelFamily(true)).width + 10
 
 proc fixedSpace(c: Context, height: float32): Node {.discardable.} =
   column(c).height(height)
@@ -26,19 +26,19 @@ proc sideItem(c: Context, app: AppState, pal: Palette, metrics: Metrics,
               accent: Color, locked: bool,
               onClick: proc() {.closure.}, key: string) =
   let item = buttonBase(c, key, onClick)
-  item.height(metrics.controlMd)
+  item.height(metrics.controlMd + space2)
   item.padding(space8, 0, space8, 0)
-  item.radius(radiusControl)
   item.gap(space8)
   item.alignItems(aiCenter)
   item.background(if active: pal.surface else: transparent())
-  item.border(1, if active: pal.line else: transparent())
+  item.radius(6)
   item.hoverBg(if active: pal.surface else: pal.surface2)
   item.pressedBg(pal.surface3)
   item.children(c, proc() =
-    icon(c, name, 15, if active: accent else: pal.text3)
-    text(c, label).fontSize(metrics.fontBody).bold().
+    icon(c, name, 16, if active: accent else: pal.text2)
+    let caption = text(c, label).fontSize(metrics.fontBody).
       color(if active: pal.text else: pal.text2).grow(1).singleLine()
+    if active: caption.bold()
     if locked:
       icon(c, icLock, 11, pal.text3)
     if count >= 0:
@@ -47,21 +47,20 @@ proc sideItem(c: Context, app: AppState, pal: Palette, metrics: Metrics,
 
 proc adminCard(c: Context, app: AppState, pal: Palette, metrics: Metrics) =
   let bg = if app.admin: pal.successSoft else: pal.surface
-  let border = if app.admin: pal.successSoft else: pal.line
   let icoBg = if app.admin: pal.successSoft else: pal.warnSoft
   let icoFg = if app.admin: pal.success else: pal.warn
   column(c).fillWidth().radius(radiusOverlay).background(bg).
-    border(1, border).padding(space8, space8, space8, space8).gap(space4).
+    padding(space8, space8, space8, space8).gap(space4).
     children(c, proc() =
       row(c).gap(space8).alignItems(aiCenter).children(c, proc() =
         row(c).width(24).height(24).radius(tileRadius(24)).background(icoBg).
           center().children(c, proc() =
             icon(c, if app.admin: icShieldDone else: icShield, 14, icoFg)
           )
-        column(c).grow(1).children(c, proc() =
-          text(c, if app.admin: "管理员权限" else: "标准权限").
+        column(c).grow(1).gap(space4).children(c, proc() =
+          text(c, if app.demo: "演示模式" elif app.admin: "管理员权限" else: "标准权限").
             fontSize(metrics.fontSmall).bold().color(pal.text).singleLine()
-          text(c, if app.admin: "可修改系统变量" else: "保存系统变量时提权").
+          text(c, if app.demo: "仅修改示例数据" elif app.admin: "可修改系统变量" else: "保存系统变量时提权").
             fontSize(metrics.fontCaption).color(pal.text3).singleLine()
         )
       )
@@ -90,7 +89,7 @@ proc sidebar(c: Context, app: AppState, pal: Palette, metrics: Metrics) =
           background(pal.accent).center().children(c, proc() =
             icon(c, icSliders, 15, pal.accentText)
           )
-        text(c, "Nimi Env").fontSize(metrics.fontBody).bold().color(pal.text).
+        text(c, "EnvMan").fontSize(metrics.fontBody).bold().color(pal.text).
           singleLine()
       )
       fixedSpace(c, space12)
@@ -129,7 +128,11 @@ proc sidebar(c: Context, app: AppState, pal: Palette, metrics: Metrics) =
       themeItem.alignItems(aiCenter)
       themeItem.hoverBg(pal.surface2)
       themeItem.children(c, proc() =
-        icon(c, if app.effectiveDark(): icSun else: icMoon, 14, pal.text3)
+        let symbol = case app.themeMode
+          of tmLight: icSun
+          of tmDark: icMoon
+          of tmSystem: icMonitor
+        icon(c, symbol, 16, pal.text2)
         text(c, themeModeLabel(app.themeMode)).fontSize(metrics.fontBody).
           color(pal.text2).grow(1).singleLine()
       )
@@ -168,7 +171,7 @@ proc mainHeader(c: Context, app: AppState, pal: Palette, metrics: Metrics) =
             singleLine()
         )
       )
-      row(c).gap(space6).alignItems(aiCenter).children(c, proc() =
+      row(c).gap(space8).alignItems(aiCenter).children(c, proc() =
         let hasBatch = app.vars[scope].anyIt(isBatchEditable(it))
         discard button(c, pal, metrics, "批量编辑", iconName = icList,
           showIcon = true, kind = bkSecondary, enabled = hasBatch,
@@ -212,7 +215,7 @@ proc searchField(c: Context, app: AppState, pal: Palette,
 
 proc toolbar(c: Context, app: AppState, pal: Palette, metrics: Metrics) =
   let scope = app.scope
-  row(c).padding(space24, space12, space24, space8).gap(space8).
+  row(c).padding(space24, space16, space24, space12).gap(space8).
     alignItems(aiCenter).children(c, proc() =
       let search = searchField(c, app, pal, metrics)
       discard search
@@ -339,6 +342,16 @@ proc valueCell(c: Context, app: AppState, pal: Palette, metrics: Metrics,
     row(c).grow(1).height(metrics.rowH - 1).alignItems(aiCenter).
       gap(space6).children(c, proc() =
         let expanded = app.isExpanded(scope, variable.name)
+        let label =
+          if missing > 0: $entries.len & " 项 · " & $missing & " 缺失"
+          else: $entries.len & " 项"
+        let textWidth = max(40.0'f32, available - 12 - 17 - 12 -
+          chipWidth(label, metrics))
+        let summary = richText(c,
+          entryRuns(app, scope, variable.name, entries),
+          size = metrics.fontBody, family = "mono")
+        summary.width(textWidth)
+        summary.height(20)
         let toggle = buttonBase(c, "row:toggle:" & scopeShort(scope) & ":" &
           lowerName(variable.name), proc() =
           app.toggleExpanded(scope, variable.name))
@@ -351,19 +364,9 @@ proc valueCell(c: Context, app: AppState, pal: Palette, metrics: Metrics,
           icon(c, if expanded: icChevronDown else: icChevron, 10,
                if expanded: pal.accent else: pal.text3)
         )
-        let label =
-          if missing > 0: $entries.len & " 项 · " & $missing & " 缺失"
-          else: $entries.len & " 项"
         discard chip(c, pal, metrics, label,
           if missing > 0: pal.danger else: pal.text3,
           if missing > 0: pal.dangerSoft else: pal.surface2)
-        let textWidth = max(40.0'f32, available - 12 - 17 - 12 -
-          chipWidth(label, metrics))
-        let summary = richText(c,
-          entryRuns(app, scope, variable.name, entries),
-          size = metrics.fontBody, family = "mono")
-        summary.width(textWidth)
-        summary.height(20)
       )
   else:
     let base = if missing > 0: pal.danger else: pal.text2
@@ -376,14 +379,14 @@ proc entryRow(c: Context, app: AppState, pal: Palette, metrics: Metrics,
               scope: Scope, variableName, entry: string, index: int,
               panelWidth: float32) =
   let missing = missingKey(scope, variableName, entry) in app.missing
-  row(c).height(22).fillWidth().alignItems(aiCenter).gap(space6).
+  row(c).height(24).fillWidth().alignItems(aiCenter).gap(space8).
     children(c, proc() =
       text(c, align($(index + 1), 2)).fontSize(metrics.fontSmall).
         family("mono").textAlign(taEnd).color(pal.text3).width(24).
         singleLine()
       let chipW = if missing: chipWidth("路径不存在", metrics) else: 0.0'f32
       let textWidth = max(60.0'f32,
-        panelWidth - 8 - 24 - 18 - 18 - chipW)
+        panelWidth - 8 - 24 - 18 - 24 - chipW)
       let value = richText(c, valueRuns(entry, app.query,
         if missing: pal.danger else: pal.text2, pal),
         size = metrics.fontSmall, family = "mono")
@@ -411,7 +414,7 @@ proc expandedPanel(c: Context, app: AppState, pal: Palette,
     column(c).fillWidth().background(pal.surface2).border(1, pal.line).
       radius(radiusControl).padding(space4, space4, space4, space4).
       gap(space2).children(c, proc() =
-        row(c).height(22).fillWidth().alignItems(aiCenter).gap(space6).
+        row(c).height(24).fillWidth().alignItems(aiCenter).gap(space8).
           children(c, proc() =
             text(c, $entries.len & " 个条目 · 以 ; 分隔").
               fontSize(metrics.fontCaption).color(pal.text3).singleLine()

@@ -8,7 +8,7 @@
 - 原生菜单(新建/保存/导入/导出/搜索)
 - 系统文件对话框导入、导出 Markdown
 - 自动保存、搜索、实时预览、明暗主题
-- `NIMI_NOTES_DIR` 可覆盖存储目录。默认沿用 `~/Library/Application Support/Nimi Notes/notes.json`，其他系统也使用同一相对主目录路径。
+- `NIMI_NOTES_DIR` 可覆盖存储目录。默认通过 `nimi/paths.appDataDir("nimi-notes")` 存入各平台标准应用数据目录。
 - 可打包成 `.app` 与 DMG
 
 ## 运行

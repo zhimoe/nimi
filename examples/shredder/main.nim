@@ -19,7 +19,7 @@ proc snapshot(self: Shell, data: string) =
   let comma = data.find(',')
   if comma < 0:
     return
-  let path = getEnv("NIMI_SNAPSHOT", "/tmp/nimi-shredder.png")
+  let path = getEnv("NIMI_SNAPSHOT", getTempDir() / "nimi-shredder.png")
   writeFile(path, decode(data[comma + 1 .. ^1]))
   echo "shredder snapshot: ", path
 
@@ -31,7 +31,9 @@ proc frontendRoot(): string =
   if dirExists(bundled):
     return bundled
   let cwd = getCurrentDir()
-  for candidate in [cwd / "frontend", cwd / "examples" / "shredder" / "frontend"]:
+  let srcDir = parentDir(currentSourcePath())
+  for candidate in [cwd / "frontend", cwd / "examples" / "shredder" / "frontend",
+                    srcDir / "frontend"]:
     if dirExists(candidate):
       return candidate
   result = cwd / "frontend"

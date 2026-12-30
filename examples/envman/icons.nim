@@ -37,6 +37,7 @@ type
     icFold
     icSun
     icMoon
+    icMonitor
     icSliders
     icRefresh
     icSort
@@ -74,11 +75,11 @@ proc ring(c: Context, center: Point, radius, width: float32, color: Color) =
   let outer = radius + width / 2
   let inner = max(0.1'f32, radius - width / 2)
   var points: seq[Point]
-  for i in 0 ..< 24:
+  for i in 0 .. 24:
     let a = float32(i) * 2 * PI / 24
     points.add Point(x: center.x + cos(a) * outer,
                      y: center.y + sin(a) * outer)
-  for i in countdown(23, 0):
+  for i in countdown(24, 0):
     let a = float32(i) * 2 * PI / 24
     points.add Point(x: center.x + cos(a) * inner,
                      y: center.y + sin(a) * inner)
@@ -223,24 +224,19 @@ proc drawIcon*(c: Context, r: Rect, name: IconName, color: Color) =
     for i in 0 ..< 8:
       let a = float32(i) * PI / 4
       let r1 = min(r.w, r.h) * 6.5 / 24
-      let r2 = min(r.w, r.h) * 9.0 / 24
+      let r2 = min(r.w, r.h) * 10.5 / 24
       let cx = p(12, 12)
       c.stroke(Point(x: cx.x + cos(a) * r1, y: cx.y + sin(a) * r1),
                Point(x: cx.x + cos(a) * r2, y: cx.y + sin(a) * r2), w, color)
   of icMoon:
-    var points: seq[Point]
-    let center = p(11, 12)
-    let radius = min(r.w, r.h) * 8.0 / 24
-    for i in 0 .. 20:
-      let a = (40 + (320 - 40) * float32(i) / 20) * PI / 180
-      points.add Point(x: center.x + cos(a) * radius,
-                       y: center.y + sin(a) * radius)
-    let inner = p(16, 9)
-    for i in countdown(20, 0):
-      let a = (40 + (320 - 40) * float32(i) / 20) * PI / 180
-      points.add Point(x: inner.x + cos(a) * radius * 0.9,
-                       y: inner.y + sin(a) * radius * 0.9)
-    c.scene.polygon(points, color)
+    # Outer and inner arcs meet at the same two tips.
+    let scale = min(r.w, r.h) / 24
+    c.arcStroke(p(12, 12), 9 * scale, w, 0, 270, color)
+    c.arcStroke(p(19, 5), sqrt(53.0'f32) * scale, w, 74.05, 195.95, color)
+  of icMonitor:
+    c.roundedOutline(p(2, 4), p(22, 17), w, color)
+    c.stroke(p(12, 17), p(12, 21), w, color)
+    c.stroke(p(7, 21), p(17, 21), w, color)
   of icSliders:
     for y in [7.0'f32, 12, 17]:
       c.stroke(p(4, y), p(20, y), w, color)

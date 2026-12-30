@@ -1,0 +1,9 @@
+{
+  "name": "Nimi Design Gallery",
+  "slug": "nimi-design-gallery",
+  "identifier": "dev.nimi.design-gallery",
+  "version": "0.2.0",
+  "main": "main.nim",
+  "linux": { "webView": false },
+  "windows": { "webView2": false }
+}

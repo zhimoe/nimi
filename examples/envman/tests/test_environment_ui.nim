@@ -1,6 +1,6 @@
 ## Native UI smoke tests and macOS screenshots for the new environment app.
 
-import std/[os, strutils, tables, tempfiles, unittest]
+import std/[os, sets, strutils, tables, tempfiles, unittest]
 
 import nimi/ui
 when defined(macosx):
@@ -126,3 +126,24 @@ suite "environment UI":
     check t.click("modal:confirm")
     check app.batch.target == "PYTHONPATH"
     check app.batch.text == "C:\\Py\nC:\\Py2"
+
+  test "theme switch and row selection stay usable in a compact window":
+    let dir = createTempDir("envman-theme-", "")
+    defer: removeDir(dir)
+    let app = makeApp(fixture(), dir)
+    let t = newTester(proc(c: Context) = app.appView(c), 900, 620)
+    app.themeMode = theme.tmLight
+    for mode in [theme.tmLight, theme.tmDark, theme.tmSystem]:
+      discard t.render()
+      check app.themeMode == mode
+      checkHits(t)
+      check t.click("theme")
+    discard t.render()
+    check t.click("check:user:path")
+    check app.checked.len == 1
+    discard t.render()
+    check t.click("check:all")
+    check app.checked.len > 1
+    discard t.render()
+    check t.click("check:all")
+    check app.checked.len == 0

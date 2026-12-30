@@ -10,7 +10,7 @@
 
 实现时先解析主题和密度，再解析组件变体与状态，最后应用调用者显式覆盖。覆盖普通底色时同步定义对应前景和交互色。保留焦点、禁用和错误提示。默认值与显式传入的相同数值需能区分。基础绘图节点和自定义画布不自动套用按钮外观。
 
-当前 Nimi 的 ui/widgets.nim 在构造时给部分控件赋色和尺寸。建议让即时和保留模式共用一份样式解析结果，测量、绘制、命中、无障碍边界都读取同一份布局。EnvMan 示例的 [theme.nim](../../examples/environment/theme.nim) 和 [widgets.nim](../../examples/environment/widgets.nim) 可作为迁移样例。现有正文基准 12，迁移后须重测列宽和抽屉高度。
+当前 Nimi 的 ui/widgets.nim 在构造时给部分控件赋色和尺寸。建议让即时和保留模式共用一份样式解析结果，测量、绘制、命中、无障碍边界都读取同一份布局。EnvMan 示例的 [theme.nim](../../examples/envman/theme.nim) 和 [widgets.nim](../../examples/envman/widgets.nim) 可作为迁移样例。现有正文基准 12，迁移后须重测列宽和抽屉高度。
 
 ## 颜色
 

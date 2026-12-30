@@ -271,8 +271,9 @@ app.whenReady(proc() =
       player.seek(position)
     updateNowPlaying()
   )
+  let viewContent = uiView(view)
   let w = newWindow(WindowOptions(title: "Nimi Music", width: 760, height: 820,
-    content: uiView(view), onDrop: proc(data: DropData): bool = addTracks(data.files)))
+    content: viewContent, onDrop: proc(data: DropData): bool = addTracks(data.files)))
   let saved = loadSession(sessionPath)
   queue = saved.queue
   volume = saved.volume
@@ -293,6 +294,9 @@ app.whenReady(proc() =
   )
   for path in commandLineParams():
     if fileExists(path): queue.add(path)
+  if existsEnv("NIMI_SMOKE"):
+    discard renderContent(viewContent, 760, 820)
+    app.quit()
 )
 app.onBeforeQuit(proc(e: var QuitEvent) = persist())
 app.run()

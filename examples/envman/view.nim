@@ -64,6 +64,15 @@ proc registerShortcuts(app: AppState, c: Context) =
     c.registerShortcut("n", KeyShortcut, proc() = app.openCreate())
     c.registerShortcut("e", KeyShortcut, proc() = app.openBatch())
 
+when defined(macosx):
+  # Nimi calculates line boxes from "Ag". Use the same typeface for that
+  # sample and Chinese glyphs so CoreText fallback cannot shift the baseline.
+  proc applyTypography(n: Node) =
+    if n == nil: return
+    if n.kind == nkText and n.family.len == 0:
+      n.family = labelFamily(n.bold)
+    for child in n.children: applyTypography(child)
+
 proc appView*(app: AppState, c: Context) =
   app.tickToast()
   if app.batch != nil:
@@ -77,3 +86,6 @@ proc appView*(app: AppState, c: Context) =
   modalOverlay(c, app)
   toastOverlay(c, app, pal, metrics)
   registerShortcuts(app, c)
+  when defined(macosx):
+    applyTypography(c.root)
+    for layer in c.overlays: applyTypography(layer)

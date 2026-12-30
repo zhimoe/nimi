@@ -14,7 +14,7 @@
 | `=destroy` 钩子内捕获异常报 `[Effect]` 警告/失败 | Nim `=destroy` 隐式带有 `{.raises: [].}`，仅写 `except CatchableError:` 无法覆盖 `Defect` | `=destroy` 内的清理逻辑统一用 `try ... except Exception: discard` |
 | 宏解析 `nnkIdentDefs` 在多变量声明（如 `a, b: int`）时类型错位 | `nnkIdentDefs` 末尾两个子节点才是类型和默认值，取 `formal[i][1]` 会误拿到第二个参数名 `b` | 宏取参数类型始终用 `formal[i][^2]`（见 `core/ipc_macros.nim`） |
 | 对象构造器中多行 `proc() = ...` 字段被初始化为 `nil` 导致 `EXC_BAD_ACCESS` | 构造器字面量内混写多行 `proc` 易触发缩进/逗号解析歧义（早期 `AppHandler.ready` 崩溃） | 含多个回调字段的 handler 结构体先初始化默认对象，再逐字段赋值，且调用前加 `nil` 检查 |
-| 循环体中注册控件回调总是作用于最后一项 | 闭包捕获循环变量引用而非当次迭代值（`examples/environment` 变量列表踩坑） | 在循环内用独立 `let` / 辅助工厂 proc 显式绑定当次迭代值再生成闭包 |
+| 循环体中注册控件回调总是作用于最后一项 | 闭包捕获循环变量引用而非当次迭代值（`examples/envman` 变量列表踩坑） | 在循环内用独立 `let` / 辅助工厂 proc 显式绑定当次迭代值再生成闭包 |
 | 帧回调内调用 `stopAnimation` 导致 `seq` 迭代崩溃 | 遍历监听器 `seq` 时回调直接清空或缩短同一 `seq` | 派发监听器前先拷贝快照，或允许在遍历期间延迟删除 |
 | Nim 2.4.0 Windows 编译器报 `0xC00000FD`（栈溢出）且 `--app:gui` 报 `MessageBoxA` 声明冲突 | Windows 版 `nim.exe` 默认栈仅 2 MiB，编译过大单文件易溢出；`--app:gui` 与运行库头文件声明顺序冲突 | 保持单模块体积精简（CI 必要时将 `nim.exe` PE `SizeOfStackReserve` 调至 8 MiB）；Windows GUI 子系统显式传 `--passL:-Wl,--subsystem,windows` 替代 `--app:gui` |
 

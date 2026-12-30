@@ -15,7 +15,7 @@
 | [watch-native](watch-native) | FSEvents、ReadDirectoryChangesW、inotify |
 | [document-native](document-native) | `.nimidoc` 文件关联、拖入打开、保存和外部冲突 |
 | [desktop-native](desktop-native) | 原生拖放、文件与图片剪贴板、通知点击、显示、主题和托盘 |
-| [environment](environment/README.md) | Windows 环境变量、注册表、UAC 和原生 UI |
+| [envman](envman/README.md) | 跨平台原生环境变量管理器：PATH 展开、差异预览、备份回滚、Windows 注册表与 UAC 提权（非 Windows 自动演示模式） |
 | [notes](notes/README.md) | WebView Markdown 笔记、外部链接、IPC、原生菜单和导入导出 |
 | [music](music/README.md) | 三平台本地音频、拖入曲目、媒体控制、队列和 Subsonic |
 | [shredder](shredder) | WebView/WebGL 与 Nim 碎纸物理 |

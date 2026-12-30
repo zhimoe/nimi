@@ -292,8 +292,7 @@ proc osFlagsForFile(path: string): string =
     "--os:linux --cpu:amd64"
   elif "/platform/windows/" in norm or norm.endsWith("/gdi.nim") or
        norm.endsWith("/d3d11.nim") or "/test_windows_" in norm or
-       norm.startsWith("test_windows_") or "windows.nim" in norm or
-       "/examples/environment/main.nim" in ("/" & norm):
+       norm.startsWith("test_windows_") or "windows.nim" in norm:
     "--os:windows --cpu:amd64"
   elif "/platform/darwin/" in norm or norm.endsWith("/cg.nim") or
        norm.endsWith("/metal.nim") or "/test_darwin_" in norm or
@@ -485,6 +484,8 @@ proc main() =
 
   for rel in extraTargets:
     jobs.add buildCheckJob(rel, nimExe, osFlagsForFile(rel), rel)
+    if rel == "examples/envman/main.nim":
+      jobs.add buildCheckJob(rel & " [windows]", nimExe, "--os:windows --cpu:amd64", rel)
 
   echo "=== running " & $jobs.len & " nim check jobs across " & $workers & " workers ==="
   let failed = runJobsParallel(jobs, workers)

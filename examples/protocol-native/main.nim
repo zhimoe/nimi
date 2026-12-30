@@ -26,7 +26,9 @@ proc frontendRoot(): string =
   if dirExists(bundled):
     return bundled
   let cwd = getCurrentDir()
-  for candidate in [cwd / "frontend", cwd / "examples" / "protocol-native" / "frontend"]:
+  let srcDir = parentDir(currentSourcePath())
+  for candidate in [cwd / "frontend", cwd / "examples" / "protocol-native" / "frontend",
+                    srcDir / "frontend"]:
     if dirExists(candidate):
       return candidate
   result = cwd / "frontend"

@@ -57,11 +57,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { $failed += "nimi version" }
             .\nimi.exe build examples/hello
             if ($LASTEXITCODE -ne 0) { $failed += "nimi build examples/hello" }
-            .\nimi.exe build examples/environment
-            if ($LASTEXITCODE -ne 0) { $failed += "nimi build examples/environment" }
+            .\nimi.exe build examples/envman
+            if ($LASTEXITCODE -ne 0) { $failed += "nimi build examples/envman" }
           }
-          nim c --passL:-Wl,--subsystem,windows --hints:off -o:NimiEnvironment.exe examples/environment/main.nim
-          if ($LASTEXITCODE -ne 0) { $failed += "environment gui" }
+          nim c --passL:-Wl,--subsystem,windows --hints:off -o:EnvMan.exe examples/envman/main.nim
+          if ($LASTEXITCODE -ne 0) { $failed += "envman gui" }
           if ($failed.Count -gt 0) {
             Write-Output "FAILED BUILDS: $($failed -join ', ')"
             exit 1

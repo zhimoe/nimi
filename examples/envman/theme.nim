@@ -230,3 +230,8 @@ proc sidebarWidth*(metrics: Metrics, windowWidth: float32): float32 =
   if windowWidth < 1000: sidebarMin
   elif windowWidth < 1120: sidebarMid
   else: sidebarMax
+
+proc labelFamily*(bold: bool): string =
+  when defined(macosx):
+    if bold: "PingFangSC-Semibold" else: "PingFangSC-Regular"
+  else: ""

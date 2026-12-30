@@ -27,8 +27,8 @@ for test_path in $tests; do
 done
 "${NIM:-nim}" c --os:windows --cpu:"$cpu" --cc:clang --passL:-Wl,--subsystem,windows \
   --clang.exe:"$compiler_dir/cc" --clang.linkerexe:"$compiler_dir/cc" \
-  --nimcache:"$output/nimcache/environment" --hints:off \
-  -o:"$output/NimiEnvironment.exe" examples/environment/main.nim
+  --nimcache:"$output/nimcache/envman" --hints:off \
+  -o:"$output/EnvMan.exe" examples/envman/main.nim
 "${NIM:-nim}" c --os:windows --cpu:"$cpu" --cc:clang \
   --clang.exe:"$compiler_dir/cc" --clang.linkerexe:"$compiler_dir/cc" \
   --nimcache:"$output/nimcache/nimi" --hints:off -o:"$output/nimi.exe" src/nimi/cli.nim

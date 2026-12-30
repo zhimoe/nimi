@@ -1,8 +1,9 @@
 {
-  "linux": { "webView": false },
   "name": "Widgets",
   "slug": "widgets",
   "identifier": "com.example.widgets",
   "version": "0.1.0",
-  "main": "main.nim"
+  "main": "main.nim",
+  "linux": { "webView": false },
+  "windows": { "webView2": false }
 }

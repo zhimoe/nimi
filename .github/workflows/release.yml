@@ -187,10 +187,10 @@ jobs:
           }
           .\nimi.exe build examples/hello --portable
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\nimi.exe build examples/environment --portable
+          .\nimi.exe build examples/envman --portable
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Compress-Archive -Path examples\hello\dist\windows-amd64-portable\* -DestinationPath release-out\hello-nimi-windows-amd64.zip -Force
-          Compress-Archive -Path examples\environment\dist\windows-amd64-portable\* -DestinationPath release-out\nimi-environment-windows-amd64.zip -Force
+          Compress-Archive -Path examples\envman\dist\windows-amd64-portable\* -DestinationPath release-out\nimi-envman-windows-amd64.zip -Force
           .\nimi.exe build examples\hello --installer
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\nimi.exe build examples\document-native --installer

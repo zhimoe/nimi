@@ -18,7 +18,7 @@
 
 ## 原生 UI 与渲染
 
-- 内核深化（已落地 `nimi/reactive` 细粒度信号图、`nimi/style` 样式即数据、`nimi/ui/retained` 扁平保留树 + Scene 子树重放 + `Tester` 诊断）：后续补齐 tight-dirty 固定尺寸局部布局截断、Flexbox `flex-shrink`/`flex-wrap`/`zIndex` 与锚点定位，并逐步将 `examples/environment` 迁移到保留式信号 API。
+- 内核深化（已落地 `nimi/reactive` 细粒度信号图、`nimi/style` 样式即数据、`nimi/ui/retained` 扁平保留树 + Scene 子树重放 + `Tester` 诊断）：后续补齐 tight-dirty 固定尺寸局部布局截断、Flexbox `flex-shrink`/`flex-wrap`/`zIndex` 与锚点定位，并逐步将 `examples/envman` 迁移到保留式信号 API。
 - 文本管线：Rope / Piece Table 缓冲、平台原生段落命中（CoreText/DirectWrite/Pango `xy_to_index`）、Undo 合并与基础 Bidi/RTL。
 - [0.9 验收记录](0.9-execution.md) 已覆盖默认 GPU、图文比对和窗口局部提交。后续补齐显式帧节奏控制、硬件矩阵及旋转和多边形加速。
 - 高频控件后续扩展（已落地 `Radio`/`Badge`/`SearchField`/`Card`/`Alert`/`FormField`/`Stepper`/`Segmented`/`Tabs`/`SidebarItem`/`Accordion`/`SelectDropdown`/`ModalDialog`/`ToastBanner`）：虚拟化 `Table`/`Tree`/`Grid`、日期/时间/颜色选择、`Combobox/Autocomplete`、`Tooltip/Popover`、`SplitPane`、可变行高虚拟列表、属性过渡动画。

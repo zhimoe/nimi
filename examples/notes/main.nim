@@ -11,6 +11,7 @@
 import std/[json, os, strutils, sysrand, times]
 
 import nimi
+import nimi/paths
 import nimi/shell as systemShell
 
 const frontendHtml = staticRead("frontend/index.html")
@@ -52,7 +53,7 @@ proc notesDir(): string =
   let override = getEnv("NIMI_NOTES_DIR")
   result =
     if override.len > 0: override
-    else: getHomeDir() / "Library" / "Application Support" / "Nimi Notes"
+    else: appDataDir("nimi-notes")
   createDir(result)
 
 proc nowStamp(): int64 =
@@ -363,7 +364,7 @@ setTimeout(async function () {
 setTimeout(function () { window.nimi.call("Shell.quit"); }, 700);
 </script>
 """
-  elif mode == "title":
+  elif mode in ["1", "title"]:
     result = """
 <script>
 setTimeout(async function () {

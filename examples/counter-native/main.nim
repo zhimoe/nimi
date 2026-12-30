@@ -79,7 +79,7 @@ app.whenReady do ():
       echo "clipboard: ", clipboard.readText()
       clipboard.writeText(previous)
       app.quit()
-    if mode in ["check", "mouse", "appkit", "keys", "appkitkey",
+    if mode in ["1", "check", "mouse", "appkit", "keys", "appkitkey",
                 "appkitfocus", "clipboard"]:
       app.quit()
 app.run()

@@ -76,16 +76,19 @@ proc button*(c: Context, pal: Palette, metrics: Metrics, label: string,
   result = buttonBase(c, key, action)
   result.height(height)
   result.padding(px, 0, px, 0)
-  result.radius(if kind == bkPrimary: radiusControl else: radiusControl)
+  result.radius(6)
+  result.alignItems(aiCenter)
+  result.gap(space6)
   result.background(bg)
-  result.border(if kind in {bkText, bkQuiet}: 0.0 else: 1.0, border)
+  result.border(if kind in {bkText, bkQuiet, bkPrimary, bkDanger}: 0.0 else: 1.0, border)
   result.hoverBg(hover)
   result.pressedBg(pressed)
   result.active(enabled)
   result.children(c, proc() =
     if showIcon:
-      icon(c, iconName, 14, fg)
-    text(c, label).fontSize(metrics.fontBody).bold().color(fg).singleLine()
+      icon(c, iconName, 16, fg)
+    let caption = text(c, label).fontSize(metrics.fontBody).color(fg).singleLine()
+    if kind notin {bkQuiet, bkText}: caption.bold()
   )
 
 proc iconButton*(c: Context, pal: Palette, metrics: Metrics,
@@ -106,7 +109,7 @@ proc iconButton*(c: Context, pal: Palette, metrics: Metrics,
 proc chip*(c: Context, pal: Palette, metrics: Metrics, label: string,
            fg, bg: Color): Node {.discardable.} =
   discard pal
-  row(c).padding(space4, 1.5, space4, 1.5).radius(radiusPill).
+  row(c).padding(space4, space2, space4, space2).radius(5).
     background(bg).children(c, proc() =
       text(c, label).fontSize(metrics.fontCaption).bold().color(fg).
         singleLine()
@@ -122,7 +125,7 @@ proc scopePill*(c: Context, pal: Palette, metrics: Metrics,
                 label: string, system: bool): Node {.discardable.} =
   let fg = if system: pal.warn else: pal.accent
   let bg = if system: pal.warnSoft else: pal.accentSoft
-  row(c).padding(space6, space2, space6, space2).radius(radiusPill).
+  row(c).padding(space6, space2, space6, space2).radius(6).
     background(bg).gap(space4).alignItems(aiCenter).children(c, proc() =
       icon(c, if system: icShield else: icUser, 10, fg)
       text(c, label).fontSize(metrics.fontCaption).bold().color(fg).singleLine()
@@ -130,8 +133,8 @@ proc scopePill*(c: Context, pal: Palette, metrics: Metrics,
 
 proc sectionLabel*(c: Context, pal: Palette, metrics: Metrics,
                    label: string): Node {.discardable.} =
-  text(c, label).fontSize(metrics.fontCaption).bold().color(pal.text3).
-    padding(space8, 0, space8, 0)
+  text(c, label).fontSize(metrics.fontSmall).bold().color(pal.text3).
+    padding(space8, space2, space8, space6).singleLine()
 
 proc segmentItem(c: Context, pal: Palette, metrics: Metrics, label: string,
                  active: bool, onClick: proc() {.closure.}, key: string) =
@@ -184,14 +187,18 @@ proc tableCheckbox*(c: Context, pal: Palette, metrics: Metrics,
                     checked, mixed: bool,
                     onToggle: proc() {.closure.},
                     key: string): Node {.discardable.} =
-  result = checkbox(c, "", checked, onToggle, key = key)
-  result.boxSize = 15
-  result.accent(pal.accent)
-  result.mixed = mixed
-  result.padding(0, 0, 0, 0)
-  result.focusable(false)
-  result.tabStop(false)
-  discard metrics
+  # The stock checkbox paints an opaque white interior even in dark mode.
+  let selected = mixed or checked
+  result = buttonBase(c, key, onToggle)
+  result.width(16).height(16).radius(4).focusable(false).tabStop(false)
+  result.background(if selected: pal.accent else: pal.text3)
+  result.hoverBg(if selected: pal.accentHover else: pal.accent)
+  result.children(c, proc() =
+    if selected:
+      icon(c, if mixed: icMinus else: icCheck, 15, pal.accentText)
+    else:
+      row(c).width(14).height(14).radius(3).background(pal.surface)
+  )
 
 proc infoRow*(c: Context, pal: Palette, metrics: Metrics,
               label, value: string): Node {.discardable.} =

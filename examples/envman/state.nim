@@ -62,6 +62,7 @@ type
     expanded*: HashSet[string]
     focus*: array[Scope, int]
     admin*: bool
+    demo*: bool
     sheet*: SheetState
     batch*: BatchState
     modal*: ModalState
@@ -710,7 +711,7 @@ proc commit*(app: AppState, scope: Scope, desired: seq[Variable],
     return
   if scope == esMachine and not app.admin:
     app.openModal(mkElevation, "需要管理员权限",
-      "修改系统变量会影响这台电脑上的所有用户。Nimi Env 将以管理员身份重新启动，Windows 会显示 UAC 授权提示。",
+      "修改系统变量会影响这台电脑上的所有用户。EnvMan 将以管理员身份重新启动，Windows 会显示 UAC 授权提示。",
       confirmLabel = "以管理员身份重启", cancelLabel = "取消", danger = false,
       onConfirm = proc() =
         app.modal = nil

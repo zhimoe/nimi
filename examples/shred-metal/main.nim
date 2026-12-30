@@ -114,14 +114,14 @@ app.whenReady(proc() =
     echo "metal unavailable: ", gRenderer.error
     app.quit()
     return
-  if getEnv("NIMI_SMOKE") == "metal":
+  if getEnv("NIMI_SMOKE") in ["1", "metal"]:
     for _ in 0 ..< 160:
       gSim.step(gSim.config.step)
     let slot = StageH * 0.49
     let cardTop = min(slot, slot + gSim.top())
     let pixels = gRenderer.renderOffscreen(gSim, int(StageW), int(StageH),
                                            slot, cardTop)
-    let path = getEnv("NIMI_SNAPSHOT", "/tmp/nimi-metal-shred.png")
+    let path = getEnv("NIMI_SNAPSHOT", getTempDir() / "nimi-metal-shred.png")
     let ok = writeRgbaPng(pixels, int(StageW), int(StageH), path)
     echo "metal png: ", ok, " path: ", path, " bytes: ", pixels.len
     app.quit()

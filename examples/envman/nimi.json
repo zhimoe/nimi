@@ -1,10 +1,11 @@
 {
-  "name": "Nimi Environment Manager",
-  "slug": "nimi-environment",
-  "identifier": "com.zhimoe.nimi.environment",
+  "name": "EnvMan",
+  "slug": "EnvMan",
+  "identifier": "com.zhimoe.envman.native",
   "version": "0.1.0",
   "main": "main.nim",
   "out": "dist",
   "icon": "resources/icon.png",
+  "linux": { "webView": false },
   "windows": { "webView2": false }
 }

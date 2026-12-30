@@ -9,15 +9,17 @@ import std/[os, tables]
 
 import nimi
 import nimi/ui
-when defined(linux):
-  import nimi/render/cairo
-else:
+when defined(macosx):
   import nimi/render/cg
+elif defined(linux):
+  import nimi/render/cairo
 
 proc iconPath(): string =
   let cwd = getCurrentDir()
+  let srcDir = parentDir(currentSourcePath())
   for candidate in [cwd / "examples" / "notes" / "resources" / "icon.png",
-                    cwd / "notes" / "resources" / "icon.png"]:
+                    cwd / "notes" / "resources" / "icon.png",
+                    parentDir(srcDir) / "notes" / "resources" / "icon.png"]:
     if fileExists(candidate):
       return candidate
   result = ""
@@ -32,13 +34,21 @@ let
 app.name = "Nimi Widgets"
 app.version = "0.1.0"
 
+proc writePng(scene: Scene, path: string): bool =
+  when defined(macosx) or defined(linux):
+    renderSceneToPng(scene, path)
+  else:
+    discard scene
+    discard path
+    false
+
 proc runSmoke(content: Content, mode: string) =
   let width = 640.0'f32
   let height = 760.0'f32
   case mode
   of "image":
     let scene = renderContent(content, width, height)
-    let ok = renderSceneToPng(scene, "/tmp/nimi_image_widget.png")
+    let ok = writePng(scene, getTempDir() / "nimi_image_widget.png")
     echo "image path: ", imgPath
     echo "png written: ", ok
   of "scroll":
@@ -52,7 +62,7 @@ proc runSmoke(content: Content, mode: string) =
       echo "offset: ", int(content.engine.scrollOffsets.getOrDefault("list", 0))
   else:
     let scene = renderContent(content, width, height)
-    let ok = renderSceneToPng(scene, "/tmp/nimi_widgets.png")
+    let ok = writePng(scene, getTempDir() / "nimi_widgets.png")
     echo "png written: ", ok
   app.quit()
 
