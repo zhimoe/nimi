@@ -64,30 +64,37 @@ jobs:
 
       - name: Build CLI and macOS release DMGs
         run: |
-          mkdir -p release-out
+          mkdir -p release-out smoke-out
           nim c -d:release --hints:off -o:nimi src/nimi/cli.nim
           ./nimi version
           tar -czf release-out/nimi-cli-darwin-arm64.tar.gz nimi LICENSE README.md src
           smoke=$(mktemp -d)
           tar -xzf release-out/nimi-cli-darwin-arm64.tar.gz -C "$smoke"
           (cd "$smoke" && ./nimi init demo && ./nimi generate demo)
+          ./nimi build examples/design-gallery
           ./nimi build examples/notes
-          ./nimi build examples/music
           ./nimi build examples/hello
           ./nimi build examples/document-native
-          for dmg in examples/{notes,music,hello,document-native}/dist/darwin-*/*.dmg; do
+          for dmg in examples/{design-gallery,notes,hello,document-native}/dist/darwin-*/*.dmg; do
             hdiutil verify "$dmg" || (sleep 2 && hdiutil verify "$dmg")
           done
+          cp examples/design-gallery/dist/darwin-*/*.dmg release-out/nimi-design-gallery-darwin-arm64.dmg
           cp examples/notes/dist/darwin-*/*.dmg release-out/nimi-notes-darwin-arm64.dmg
-          cp examples/music/dist/darwin-*/*.dmg release-out/nimi-music-darwin-arm64.dmg
-          cp examples/hello/dist/darwin-*/*.dmg release-out/nimi-hello-darwin-arm64.dmg
-          cp examples/document-native/dist/darwin-*/*.dmg release-out/nimi-document-darwin-arm64.dmg
+          cp examples/hello/dist/darwin-*/*.dmg smoke-out/nimi-hello-darwin-arm64.dmg
+          cp examples/document-native/dist/darwin-*/*.dmg smoke-out/nimi-document-darwin-arm64.dmg
 
       - name: Upload macOS release artifacts
         uses: actions/upload-artifact@v7
         with:
           name: release-darwin-arm64
           path: release-out/*
+          if-no-files-found: error
+
+      - name: Upload macOS install-smoke artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-darwin-arm64
+          path: smoke-out/*
           if-no-files-found: error
 
   linux:
@@ -116,27 +123,34 @@ jobs:
 
       - name: Build CLI and Linux .deb packages
         run: |
-          mkdir -p release-out
+          mkdir -p release-out smoke-out
           nim c -d:release --hints:off -o:nimi src/nimi/cli.nim
           ./nimi version
           tar -czf release-out/nimi-cli-linux-amd64.tar.gz nimi LICENSE README.md src
           smoke=$(mktemp -d)
           tar -xzf release-out/nimi-cli-linux-amd64.tar.gz -C "$smoke"
           (cd "$smoke" && ./nimi init demo && ./nimi generate demo)
+          ./nimi build examples/design-gallery
           ./nimi build examples/notes
-          ./nimi build examples/counter-native
           ./nimi build examples/hello
           ./nimi build examples/document-native
+          cp examples/design-gallery/dist/linux-*/*.deb release-out/nimi-design-gallery-linux-amd64.deb
           cp examples/notes/dist/linux-*/*.deb release-out/nimi-notes-linux-amd64.deb
-          cp examples/counter-native/dist/linux-*/*.deb release-out/nimi-counter-linux-amd64.deb
-          cp examples/hello/dist/linux-*/*.deb release-out/nimi-hello-linux-amd64.deb
-          cp examples/document-native/dist/linux-*/*.deb release-out/nimi-document-linux-amd64.deb
+          cp examples/hello/dist/linux-*/*.deb smoke-out/nimi-hello-linux-amd64.deb
+          cp examples/document-native/dist/linux-*/*.deb smoke-out/nimi-document-linux-amd64.deb
 
       - name: Upload Linux release artifacts
         uses: actions/upload-artifact@v7
         with:
           name: release-linux-amd64
           path: release-out/*
+          if-no-files-found: error
+
+      - name: Upload Linux install-smoke artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-linux-amd64
+          path: smoke-out/*
           if-no-files-found: error
 
   windows:
@@ -169,6 +183,7 @@ jobs:
       - name: Build CLI, portable packages and Windows installers
         run: |
           New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          New-Item -ItemType Directory -Force -Path smoke-out | Out-Null
           nim c -d:release --hints:off -o:nimi.exe src/nimi/cli.nim
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\nimi.exe version
@@ -185,24 +200,31 @@ jobs:
           } finally {
             Pop-Location
           }
-          .\nimi.exe build examples/hello --portable
+          .\nimi.exe build examples/design-gallery --portable
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\nimi.exe build examples/envman --portable
+          Compress-Archive -Path examples\design-gallery\dist\windows-amd64-portable\* -DestinationPath release-out\nimi-design-gallery-windows-amd64.zip -Force
+          .\nimi.exe build examples/notes --installer
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Compress-Archive -Path examples\hello\dist\windows-amd64-portable\* -DestinationPath release-out\hello-nimi-windows-amd64.zip -Force
-          Compress-Archive -Path examples\envman\dist\windows-amd64-portable\* -DestinationPath release-out\nimi-envman-windows-amd64.zip -Force
-          .\nimi.exe build examples\hello --installer
+          Copy-Item examples\notes\dist\windows-amd64\installer\nimi-notes-setup-*.exe release-out\nimi-notes-windows-amd64-setup.exe
+          .\nimi.exe build examples/hello --installer
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          .\nimi.exe build examples\document-native --installer
+          .\nimi.exe build examples/document-native --installer
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Copy-Item examples\hello\dist\windows-amd64\installer\hello-nimi-setup-*.exe release-out\nimi-hello-windows-amd64-setup.exe
-          Copy-Item examples\document-native\dist\windows-amd64\installer\nimi-document-setup-*.exe release-out\nimi-document-windows-amd64-setup.exe
+          Copy-Item examples\hello\dist\windows-amd64\installer\hello-nimi-setup-*.exe smoke-out\nimi-hello-windows-amd64-setup.exe
+          Copy-Item examples\document-native\dist\windows-amd64\installer\nimi-document-setup-*.exe smoke-out\nimi-document-windows-amd64-setup.exe
 
       - name: Upload Windows release artifacts
         uses: actions/upload-artifact@v7
         with:
           name: release-windows-amd64
           path: release-out/*
+          if-no-files-found: error
+
+      - name: Upload Windows install-smoke artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-windows-amd64
+          path: smoke-out/*
           if-no-files-found: error
 
   install-macos:
@@ -215,7 +237,7 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - uses: actions/download-artifact@v7
         with:
-          name: release-darwin-arm64
+          name: smoke-darwin-arm64
           path: install-out
       - run: sh scripts/smoke-install-macos.sh install-out
 
@@ -229,7 +251,7 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - uses: actions/download-artifact@v7
         with:
-          name: release-linux-amd64
+          name: smoke-linux-amd64
           path: install-out
       - run: |
           # WebKitGTK 6 uses bubblewrap, which needs a real user namespace.
@@ -246,7 +268,7 @@ jobs:
           ref: ${{ needs.source.outputs.sha }}
       - uses: actions/download-artifact@v7
         with:
-          name: release-windows-amd64
+          name: smoke-windows-amd64
           path: install-out
       - run: ./scripts/smoke-install-windows.ps1 -Packages install-out
 
@@ -265,6 +287,7 @@ jobs:
       - name: Download all platform artifacts
         uses: actions/download-artifact@v7
         with:
+          pattern: release-*
           path: dist-release
           merge-multiple: true
 
