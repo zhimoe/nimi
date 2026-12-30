@@ -587,11 +587,12 @@ proc writeRgbaPng*(pixels: seq[uint8], width, height: int,
   CFRelease(url)
   result = ok
 
-proc renderSceneToPng*(scene: Scene, path: string): bool =
+proc renderSceneToPng*(scene: Scene, path: string, scale: float32 = 1.0'f32): bool =
   ## Offscreen render with CoreGraphics. Used by Tester/readme screenshots;
   ## returns false if CoreGraphics or ImageIO cannot produce the file.
-  let w = max(1, int(scene.width))
-  let h = max(1, int(scene.height))
+  let s = if scale > 0.0'f32: scale else: 1.0'f32
+  let w = max(1, int(round(scene.width * s)))
+  let h = max(1, int(round(scene.height * s)))
   let stride = w * 4
   let pixels = alloc0(stride * h)
   if pixels == nil:
@@ -606,6 +607,8 @@ proc renderSceneToPng*(scene: Scene, path: string): bool =
     CFRelease(space)
     dealloc(pixels)
     return false
+  if s != 1.0'f32:
+    CGContextConcatCTM(ctx, CGAffineTransform(a: CGFloat(s), d: CGFloat(s)))
   drawScene(ctx, scene)
   let image = CGBitmapContextCreateImage(ctx)
   let url = CFURLCreateFromFileSystemRepresentation(

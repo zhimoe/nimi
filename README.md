@@ -26,8 +26,30 @@
 </div>
 
 <p align="center">
-  <img src="site/assets/nimi-notes.png" alt="Nimi Notes — WKWebView 与 Nim 类型化 IPC 桌面笔记应用" width="820" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/design-gallery-dark.png">
+    <img src="site/assets/design-gallery-light.png" alt="Nimi Design Gallery — 自绘原生 UI Design System v0.2（浅色 / 深色自动适配）" width="840" />
+  </picture>
 </p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="site/assets/envman-dark.png">
+        <img src="site/assets/envman.png" alt="EnvMan — 纯 Nim 原生环境变量管理器" width="100%" />
+      </picture>
+      <sub><strong>EnvMan</strong> · 自绘原生 UI（零 WebView · Windows 注册表 / macOS & Linux 演示模式）</sub>
+    </td>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="site/assets/nimi-notes-dark.png">
+        <img src="site/assets/nimi-notes.png" alt="Nimi Notes — 系统 WebView + 类型化 IPC Markdown 笔记" width="100%" />
+      </picture>
+      <sub><strong>Nimi Notes</strong> · 系统 WebView + 类型化 IPC（Markdown 实时预览与原生菜单）</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 

@@ -204,7 +204,7 @@ let content = uiView do ():
         activePage.set(gpSettings)
       spacer()
       divider()
-      row().style(align(saCenter), justify(sjSpaceBetween), padding(Space4, Space2)).children do ():
+      row().style(align(saCenter), justify(sjSpaceBetween), fillWidth(), padding(Space4, Space2)).children do ():
         caption("Tab / Esc supported")
         kbd("⌘K")
 
@@ -284,12 +284,14 @@ let content = uiView do ():
                     checkbox(chkB, "Mixed", key = "ov-mix").mixed(true)
                     radioOption(scopeRadio, "user", "User", key = "ov-r1")
                     radioOption(scopeRadio, "sys", "System", key = "ov-r2")
-                  row().style(gap(Space16), align(saCenter)).children do ():
+                  row().style(gap(Space12), align(saCenter)).children do ():
                     switch(swAutoSave, "Auto-save", key = "ov-sw")
                     slider(sliderVal, 0'f32, 1'f32, key = "ov-sld")
                     caption(proc(): string = $int(sliderVal.get() * 100.0'f32) & "%")
-                  row().style(gap(Space8), align(saCenter)).children do ():
-                    progress(sliderVal, 1'f32, key = "ov-prg")
+                  row().style(gap(Space12), align(saCenter), fillWidth()).children do ():
+                    progress(sliderVal, 1'f32, key = "ov-prg").style(width(180))
+                    caption("Syncing assets · 64%")
+                  row().style(gap(Space6), align(saCenter)).children do ():
                     badge("Neutral", btNeutral)
                     badge("Accent", btAccent)
                     badge("Success", btSuccess)
@@ -742,20 +744,23 @@ let content = uiView do ():
 
 contentRef = content
 
-app.whenReady do ():
-  let w = newWindow(WindowOptions(
-    title: "Nimi Design Gallery",
-    width: 1120,
-    height: 760,
-    content: content
-  ))
-  w.invalidate()
-  if existsEnv("NIMI_SMOKE"):
-    discard renderContent(content, 1120, 760)
-    content.setTheme(darkTheme())
-    discard renderContent(content, 1120, 760)
-    content.setDensity(tdCompact)
-    discard renderContent(content, 1120, 760)
-    app.quit()
+proc galleryContent*(): UiContent = content
 
-app.run()
+when isMainModule:
+  app.whenReady do ():
+    let w = newWindow(WindowOptions(
+      title: "Nimi Design Gallery",
+      width: 1120,
+      height: 760,
+      content: content
+    ))
+    w.invalidate()
+    if existsEnv("NIMI_SMOKE"):
+      discard renderContent(content, 1120, 760)
+      content.setTheme(darkTheme())
+      discard renderContent(content, 1120, 760)
+      content.setDensity(tdCompact)
+      discard renderContent(content, 1120, 760)
+      app.quit()
+
+  app.run()

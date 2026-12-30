@@ -197,8 +197,8 @@ app.whenReady(<span class="kw">proc</span>() =
 )
 app.run()</code></pre>
           <p>
-            已实现 Text、Button、Checkbox、Switch、Slider、Progress、Image、TextInput、TextArea 与 Modal 覆盖层，支持右键、光标形状、<code>.disabled()</code> 与自定义字体。
-            长列表可使用 <code>virtualList</code>，图片与文本采用 O(1) 字节预算 LRU 缓存，<code>Tester</code> 可在无窗口环境验证布局和交互。
+            内置 <strong>Design System v0.2</strong>（冷中性 Slate/Zinc + 经典桌面蓝，支持 Light / Dark / Neutral / Warm / High Contrast 5 套主题、Standard / Compact 双密度与 <code>:focus-visible</code> 柔光焦点环），覆盖全部基础控件（5 种 Button、<code>IconButton</code>、<code>TextInput</code>、<code>SearchField</code>、<code>TextArea</code>、<code>Checkbox</code>、<code>Radio</code>、<code>Switch</code>、<code>Slider</code>、<code>Progress</code>、<code>Badge</code>）与组合组件（<code>card</code>、<code>alert</code>、<code>formField</code>、<code>stepper</code>、<code>segmented</code>、<code>tabs</code>、<code>sidebarItem</code>、<code>accordion</code>、<code>selectDropdown</code>、<code>modalDialog</code>、<code>toastBanner</code>）。
+            长列表可使用 <code>virtualList</code>，图片与文本采用 O(1) 字节预算 LRU 缓存，<code>Tester</code> 与统一只读语义树可在无窗口环境验证布局、交互和无障碍语义。
           </p>
         </section>
 
@@ -211,7 +211,9 @@ app.run()</code></pre>
             <tbody>
               <tr><td><code>src/nimi/core/</code></td><td>app、window、同步/后台/流式 IPC、VFS FileServer、menu、dialog、paths、log、shell</td></tr>
               <tr><td><code>src/nimi/platform/</code></td><td>平台契约（contract / loop / bridge / scheme / accel）与 Darwin / Windows / Linux 后端</td></tr>
-              <tr><td><code>src/nimi/ui/</code></td><td>原生 UI 布局、控件、编辑/IME、虚拟列表、uiView 适配器与 Tester</td></tr>
+              <tr><td><code>src/nimi/reactive/</code></td><td>细粒度信号图（Signal / Memo / Effect / Owner / Async）</td></tr>
+              <tr><td><code>src/nimi/style/</code></td><td>Design System v0.2 调色板/主题、密度与 7 级排版度量、样式即数据</td></tr>
+              <tr><td><code>src/nimi/ui/</code></td><td>保留式信号 UI、基础与组合组件、GPU 原生绘制、语义树、IME、虚拟列表与 Tester</td></tr>
               <tr><td><code>src/nimi/scene/</code></td><td>rect/text/clip/image/imageQuad/polygon 等显示列表</td></tr>
               <tr><td><code>src/nimi/render/</code></td><td>Metal / D3D11 / Vulkan 与 CoreGraphics / GDI / Cairo</td></tr>
               <tr><td><code>src/nimi/text/</code></td><td>CoreText / Pango / GDI 测量、grapheme 与换行</td></tr>
@@ -266,14 +268,15 @@ NIMI_NOTES_DIR="$notes_dir" NIMI_SMOKE=crud \
 
 ./nimi build examples/notes
 hdiutil verify examples/notes/dist/darwin-*/nimi-notes-0.1.0.dmg</code></pre>
-          <p>其他可运行示例：</p>
+          <p>其他可运行示例（共 15 个，全部通过三端静态检查与 <code>NIMI_SMOKE=1</code> 冒烟验证）：</p>
           <ul>
+            <li><code>examples/design-gallery</code> · Native UI Design System v0.2 多分区组件展厅（4 主题、双密度、数据表格与设置工作台）。</li>
+            <li><code>examples/envman</code> · 跨平台原生环境变量管理器（Windows 注册表与 UAC 提权，macOS/Linux 自动演示模式）。</li>
             <li><code>examples/hello</code> · 三平台 WebView、IPC 与页面事件。</li>
             <li><code>examples/counter-native</code> — 原生布局、鼠标、方向键、Tab+Enter。</li>
-            <li><code>examples/widgets-native</code> — Checkbox/Switch/Slider/Progress/Divider。</li>
-            <li><code>examples/form-native</code> — 原生表单、菜单、文件/消息对话框。</li>
+            <li><code>examples/widgets-native</code> — Checkbox/Switch/Slider/Progress/Divider/Image/ScrollView。</li>
+            <li><code>examples/form-native</code> — 原生表单、菜单、文件/消息对话框与 IME。</li>
             <li><code>examples/music</code> · 三平台原生音乐播放器、虚拟列表和系统媒体控制。</li>
-            <li><code>examples/environment</code> · Windows 原生 UI、注册表与 UAC。</li>
           </ul>
         </section>
 
@@ -284,6 +287,7 @@ hdiutil verify examples/notes/dist/darwin-*/nimi-notes-0.1.0.dmg</code></pre>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/README.md" target="_blank" rel="noreferrer">完整文档索引 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/pitfalls.md" target="_blank" rel="noreferrer">代码缺陷与踩坑手册 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/examples/README.md" target="_blank" rel="noreferrer">示例与验证命令 ↗</a>
+            <a href="https://github.com/zhimoe/nimi/blob/main/docs/design-system/README.md" target="_blank" rel="noreferrer">原生 UI 设计规范 v0.2 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/01-architecture.md" target="_blank" rel="noreferrer">架构设计 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/src/nimi/ui/README.md" target="_blank" rel="noreferrer">原生 UI 模块 ↗</a>
             <a href="https://github.com/zhimoe/nimi/blob/main/docs/29-async-ipc.md" target="_blank" rel="noreferrer">异步 IPC 与工作池 ↗</a>
