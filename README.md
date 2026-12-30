@@ -7,7 +7,7 @@
   <p>系统 WebView + 类型化流式 IPC 与自绘原生 UI 双路径，编译为单一原生二进制，无需附带 Chromium 或 Node.js。</p>
 
   <p>
-    <a href="https://github.com/zhimoe/nimi/releases"><img src="https://img.shields.io/badge/release-v0.9.0-e07a3d?style=flat-square" alt="Nimi v0.9.0" /></a>
+    <a href="https://github.com/zhimoe/nimi/releases"><img src="https://img.shields.io/badge/release-v1.0.0-e07a3d?style=flat-square" alt="Nimi v1.0.0" /></a>
     <a href="https://github.com/zhimoe/nimi/actions/workflows/macos.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/macos.yml?branch=main&label=macOS&style=flat-square" alt="macOS CI" /></a>
     <a href="https://github.com/zhimoe/nimi/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/windows.yml?branch=main&label=Windows&style=flat-square" alt="Windows CI" /></a>
     <a href="https://github.com/zhimoe/nimi/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhimoe/nimi/linux.yml?branch=main&label=Linux&style=flat-square" alt="Linux CI" /></a>
@@ -53,7 +53,7 @@
 
 ---
 
-> **当前版本 v0.9.0（`main` 分支）**：macOS、Windows、Linux 三平台均可运行，1.0 前部分公开 API 仍可能演进。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
+> **当前版本 v1.0.0（`main` 分支）**：macOS、Windows、Linux 三平台均可运行，内置 WebView + 类型化流式 IPC 与 Design System v0.2 自绘原生 UI 双路径。平台能力与验收状态见 [开发基线](docs/28-remediation-status.md)，后续规划见 [Backlog](docs/backlog/README.md)。
 
 ## 为什么选择 Nimi
 
